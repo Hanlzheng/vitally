@@ -98,7 +98,7 @@ When a staff member opens the case their window already holds, the full case SHA
 - **THEN** the note is still there after it does
 
 ### Requirement: A case and the case list are read a few reads at a time
-Reading a case and reading the case list SHALL first make, one at a time and in the order they have today, the reads that decide what the person may see: the membership, the season (for staff) and the case, or the cases. The remaining reads SHALL then overlap, with at most six running at once in a window across both. The result SHALL be the same as reading one at a time. When reads fail, the caller SHALL get the error it would have got reading one at a time. A slow or failed read SHALL NOT stop the others from finishing. A refused check SHALL stop the read before any other table is asked for.
+Reading a case and reading the case list SHALL first make, one at a time and in the order they have today, the reads that decide what the person may see: the membership, the season (for staff) and the case, or the cases. The remaining reads SHALL then overlap, with at most six running at once in a window across both. A read that has not answered after 10 seconds SHALL no longer count towards the six. The result SHALL be the same as reading one at a time. When reads fail, the caller SHALL get the error it would have got reading one at a time. A slow or failed read SHALL NOT stop the others from finishing. A refused check SHALL stop the read before any other table is asked for.
 
 #### Scenario: Reads overlap
 - **WHEN** a staff member opens a case

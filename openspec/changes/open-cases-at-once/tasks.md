@@ -1,8 +1,8 @@
 ## 1. Read faster
 
-- [ ] 1.1 `src/read-together.mjs`: named reads started together, six at once, today's first error
-- [ ] 1.2 `getCase` and `listCases` use it, after their checks
-- [ ] 1.3 Time before and after at a simulated 100 ms per read
+- [x] 1.1 `src/read-together.mjs`: named reads started together, six at once, today's first error
+- [x] 1.2 `getCase` and `listCases` use it, after their checks
+- [x] 1.3 Time before and after at a simulated 100 ms per read
 
 ## 2. Open at once
 
