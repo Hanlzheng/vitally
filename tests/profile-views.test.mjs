@@ -34,10 +34,11 @@ const says = (html, sentence) => html.replace(/&#39;/g, "'").includes(sentence);
 const page = (over, list) => myProfilePage(stateOf(over, list));
 const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-test("shows the three sections", () => {
+test("shows the details, this season and Form 13615", () => {
   const html = page();
-  for (const heading of ["Your details", "This season", "Passed a higher certification? Send your new Form 13615"])
-    assert.ok(html.includes(heading), heading);
+  for (const heading of ["Your details", "This season", "Passed a higher certification?"])
+    assert.ok(html.includes(`>${heading}</h2>`), heading);
+  assert.ok(html.includes("Send your new Form 13615."));
   assert.match(html, /<h1>My profile<\/h1>/);
   assert.doesNotMatch(html, /class="overline"/);
   assert.match(html, /<form id="my-profile-form"/);
@@ -52,23 +53,63 @@ test("shows the three sections", () => {
   assert.match(text(html), /Active/);
 });
 
-test("email is read-only with its hint", () => {
+test("the email is text with its hint, and the form sends only the person's own details", () => {
   const html = page();
-  assert.match(html, /<input[^>]*name="email"[^>]*readonly/);
-  assert.match(html, /value="mira@example.org"/);
-  assert.ok(html.includes("Your email is how you sign in. Only a site coordinator can change it."));
+  assert.match(text(html), /Email mira@example\.org Your email is how you sign in\. /);
+  assert.doesNotMatch(html, /my-profile-email|name="email"|Only a site coordinator/);
+  const form = html.match(/<form id="my-profile-form"[\s\S]*?<\/form>/)[0];
+  const names = [...form.matchAll(/ name="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(names)], ["name", "phone", "works", "languages", "otherLanguage", "usualDays"]);
+  assert.ok(!page({ email: "<img src=x>" }).includes("<img"));
 });
 
-test("roles and certificates have no control", () => {
+test("two columns: the details, then the season, the shifts and Form 13615", () => {
   const html = page();
+  const [left, right] = html.split('<div class="profile-side">');
+  assert.ok(right, "the right column is drawn");
+  const ids = (part) => [...part.matchAll(/<section[^>]* id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids(left), ["my-profile-details"]);
+  assert.deepEqual(ids(right), ["my-profile-season", "my-profile-shifts", "my-profile-send"]);
+});
+
+// app.mjs keeps what is typed through a redraw only for a field with an id
+// inside a .staff-form.
+test("what is typed is kept through a redraw: a staff form, an id on every field", () => {
+  const form = page().match(/<form id="my-profile-form"[\s\S]*?<\/form>/)[0];
+  assert.match(form, /^<form [^>]*class="staff-form"/);
+  for (const [input] of form.matchAll(/<input[^>]*>/g)) assert.match(input, / id="[^"]+"/);
+});
+
+test("every control has a name: a label for each box, a legend for each group", () => {
+  const html = page();
+  for (const [id, label] of [
+    ["my-profile-name", "Name"],
+    ["my-profile-phone", "Phone (optional)"],
+    ["my-profile-other-language-input", "Other language"],
+  ])
+    assert.ok(html.includes(`<label for="${id}">${label}</label>`), label);
+  const legends = [...html.matchAll(/<fieldset[^>]*><legend>([^<]*)<\/legend>/g)].map((m) => m[1]);
+  assert.deepEqual(legends, ["Works", "Languages", "Usual days"]);
+});
+
+test("the Other language box shows only while Other is ticked", () => {
+  const row = (html) => html.match(/<div[^>]* id="my-profile-other-language"[^>]*>/)[0];
+  assert.doesNotMatch(row(page()), / hidden/);
+  assert.match(row(page({ languages: ["english"] })), / hidden/);
+});
+
+test("roles and certificates are text joined with commas, with no control", () => {
+  const html = page({ roles: ["preparer", "reviewer"] });
   const section = html.match(/<section[^>]*id="my-profile-season"[\s\S]*?<\/section>/)[0];
   assert.doesNotMatch(section, /<input|<select|<textarea|<button/);
   const plain = text(section);
   assert.match(plain, /Managed by the office/);
-  assert.match(plain, /Preparer/);
-  assert.match(plain, /VSC/);
-  assert.match(plain, /Basic/);
-  assert.match(text(page({ roles: [], certificates: [] })), /No roles this season/);
+  assert.match(plain, /Roles Preparer, Reviewer /);
+  assert.match(plain, /Certificates VSC, Basic /);
+  assert.doesNotMatch(section, /volunteer-chip/);
+  const none = text(page({ roles: [], certificates: [] }));
+  assert.match(none, /Roles No roles this season /);
+  assert.match(none, /Certificates None confirmed /);
 });
 
 test("does not name the site coordinator (Hailey, Nov 22: the line isn't needed)", () => {
@@ -78,7 +119,7 @@ test("does not name the site coordinator (Hailey, Nov 22: the line isn't needed)
 
 test("Upload opens the link in a new tab, and nothing takes its place with no link", () => {
   const html = page();
-  assert.match(html, /<a class="btn secondary" href="https:\/\/example\.org\/upload" target="_blank" rel="noopener">Upload<\/a>/);
+  assert.match(html, /<a id="my-profile-upload" class="profile-upload" href="https:\/\/example\.org\/upload" target="_blank" rel="noopener">Upload<\/a>/);
   assert.match(html, /data-action="mark-upload-sent"[^>]*data-document="form13615"/);
   assert.ok(says(html, "I've uploaded it"));
   const none = page({ uploadUrl: null });
@@ -128,7 +169,8 @@ test("loading and failed states", () => {
   assert.doesNotMatch(stale, /<form|<input/);
   // Busy disables Save.
   const busy = myProfilePage({ ...stateOf(), busy: true });
-  assert.match(busy, /<button type="submit" class="btn primary" disabled>Save<\/button>/);
+  assert.match(busy, /<button type="submit" id="my-profile-save" class="btn primary" disabled>Save<\/button>/);
+  assert.match(busy, /<button[^>]*data-action="mark-upload-sent"[^>]* disabled/);
 });
 
 test("the staff screen routes my-profile for a cleared window and marks the sidebar link current", () => {
@@ -178,7 +220,7 @@ test("shifts: Your shifts this week lists each shift, between This season and th
   assert.ok(html.indexOf("This season") < html.indexOf("Your shifts this week"));
   assert.ok(html.indexOf("Your shifts this week") < html.indexOf("Passed a higher certification?"));
   // Main's sections are still all there, the form and its usual days included.
-  for (const heading of ["Your details", "This season", "Passed a higher certification? Send your new Form 13615"])
+  for (const heading of ["Your details", "This season", "Passed a higher certification?"])
     assert.ok(html.includes(heading), heading);
   assert.match(html, /name="usualDays" value="tue" checked/);
 });
