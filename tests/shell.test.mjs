@@ -943,6 +943,8 @@ const STAFF_ONLY_TOASTS = Object.freeze([
   "Season exported",
   // submitCloseUnsigned: the season-end close
   "The unsigned cases were closed as Dismissed.",
+  // runCaseAction: a dialog whose case is no longer open
+  "Nothing was sent. That case is no longer open.",
   // fillAssistedIntake: the office's fill on Add a case
   "Fictional details filled in. Nothing is saved yet.",
   // runCaseAction SUBMIT, staff branch only
@@ -1112,7 +1114,8 @@ test("app.mjs sends a row's action for the row's case, and a dialog's for the di
   assert.match(row, /if \(stayed && CLAIMS\.includes\(type\)\) await controller\.selectCase\(rowCaseId\)/);
   assert.equal(run.split("selectCase(").length, 2, "no case is opened before the action");
   assert.match(run, /const caseId = state\.dialogContext\?\.caseId \?\? state\.savedCase\?\.id \?\? null;/);
-  assert.match(run, /await controller\.runAction\(type, payload, \{ caseId \}\);\s+if \(!receipt\) return;/);
+  assert.match(run, /state\.dialogContext\?\.caseId && !caseOpen\(\) \? null : await controller\.runAction\(type, payload, \{ caseId \}\);/);
+  assert.match(run, /if \(!receipt\) \{[\s\S]{0,300}if \(!caseOpen\(\) && controller\.getState\(\)\.dialogContext\?\.caseId === caseId\) \{\s+closeDialog\([\s\S]{0,300}\n {6}return;\n {4}\}/, "a dialog whose case has gone closes");
   const log = app.slice(app.indexOf('case "open-log-call":'), app.indexOf('case "open-resolve-help":'));
   assert.match(log, /if \(await controller\.readInPlace\(caseId\)\) openDialog\("log-call", \{ caseId \}, opener\);/);
 });

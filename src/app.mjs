@@ -1540,8 +1540,17 @@ if (!config) {
     // The receipt is the evidence the action landed. Nothing is announced
     // without it: a refusal throws before this line, and a `null` means
     // nothing was sent at all.
-    const receipt = await controller.runAction(type, payload, { caseId });
-    if (!receipt) return;
+    const caseOpen = () => controller.getState().savedCase?.id === caseId;
+    const receipt = state.dialogContext?.caseId && !caseOpen() ? null : await controller.runAction(type, payload, { caseId });
+    if (!receipt) {
+      // The dialog's case is no longer the open one (deleted elsewhere while
+      // the dialog was up, say): its button could never work, so it goes.
+      if (!caseOpen() && controller.getState().dialogContext?.caseId === caseId) {
+        closeDialog("#case-title, #office-queue-title");
+        if (isStaffWindow(state.principal)) notify("warning", "Nothing was sent. That case is no longer open.", by);
+      }
+      return;
+    }
     // Sent: whatever was typed *for this action* is no longer a draft.
     clearFormDrafts(form);
     // The best-time form puts itself away once the change has landed (the

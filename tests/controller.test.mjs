@@ -5602,11 +5602,15 @@ test("a dropped local retry takes its Try again with it", async () => {
   assert.equal(controller.getState().error.code, "OFFLINE");
   assert.equal(controller.getState().retryable, false, "no Try again that does nothing");
   assert.equal(await controller.retryLast(), null);
-  // A newer error drops it too.
+  // A refresh that fails leaves it (the person pressed for the draft), and the
+  // next press that fails drops it.
   controller.noteLocalFailure({ code: "DRAFT", message: "x" }, () => {
     runs += 1;
   });
   await controller.refresh();
+  assert.equal(controller.getState().error.message, "x");
+  assert.equal(controller.getState().retryable, true, "a failed refresh keeps the draft's Try again");
+  controller.noteLocalFailure({ code: "DRAFT", message: "y" });
   assert.equal(controller.getState().retryable, false, "a newer error drops the draft's Try again");
   // And a sign-out.
   controller.noteLocalFailure({ code: "DRAFT", message: "x" }, () => {
@@ -15910,3 +15914,332 @@ for (const [name, leave, screen] of [
     if (screen === "staff-case") assert.equal(controller.getState().savedCase.id, "case-b");
     controller.stop();
   });
+
+// ---- a pressed action's failure stays (review of Task 3) ------------------
+
+const three = () => [
+  ...rowCases(),
+  sampleCase({ id: "case-c", reference: "C", clientNumber: 1080, revision: 3, answers: { tp_first_name: "Lee", tp_last_name: "Park" } }),
+];
+// A is claimed or reminded, its read answered, and its envelope is out.
+async function rowActionOut({ type = "CLAIM_PREPARATION", ...options } = {}) {
+  const built = await onRows({ cases: three(), ...options });
+  const acts = holdActs(built.store);
+  const pressed = pressRow(built.controller, type);
+  pressed.catch(() => {});
+  built.calls[0].resolve(built.record("case-a"));
+  await until(() => acts.length);
+  return { ...built, acts, pressed };
+}
+const NOT_SENT = "#1044 Wei Chen: offline";
+
+test("A's unknown outcome, then B's page fails to open: A's error and envelope stay, and B is read again after A lands", async () => {
+  const { controller, calls, record, acts, pressed } = await rowActionOut();
+  const opened = controller.selectCase("case-b");
+  opened.catch(() => {});
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  const { errorCount } = controller.getState();
+  calls[1].reject(offline());
+  await assert.rejects(opened);
+  let state = controller.getState();
+  assert.deepEqual(state.openingCase, { id: "case-b", status: "failed" });
+  assert.equal(state.error.message, NOT_SENT);
+  assert.equal(state.retryable, true);
+  assert.equal(state.errorCount, errorCount + 1, "the failed open was recorded, so no second notice is made for it");
+  const again = controller.retryLast();
+  assert.equal(acts[1].action, acts[0].action);
+  acts[1].land();
+  await answerReads(calls, record, again);
+  state = controller.getState();
+  assert.equal(state.savedCase.id, "case-b");
+  assert.equal(state.openingCase, null);
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+test("A refused, then B's page fails to open: A's error stays and Try again opens B", async () => {
+  const { controller, calls, record, acts, pressed } = await rowActionOut();
+  const opened = controller.selectCase("case-b");
+  opened.catch(() => {});
+  acts[0].refuse(coded("INELIGIBLE", "Not now."));
+  await assert.rejects(pressed);
+  calls[1].reject(offline());
+  await assert.rejects(opened);
+  assert.equal(controller.getState().error.message, "#1044 Wei Chen: Not now.");
+  assert.equal(controller.getState().retryable, true);
+  const again = controller.retryLast();
+  assert.deepEqual(controller.getState().openingCase, { id: "case-b", status: "loading" });
+  await answerReads(calls, record, again);
+  assert.equal(controller.getState().savedCase.id, "case-b");
+  assert.equal(acts.length, 1);
+  controller.stop();
+});
+
+test("A's unknown outcome stays when B arrives, and when B is found gone", async () => {
+  for (const end of ["arrives", "gone"]) {
+    const { controller, calls, record, acts, pressed } = await rowActionOut();
+    const opened = controller.selectCase("case-b");
+    opened.catch(() => {});
+    acts[0].refuse(offline());
+    await assert.rejects(pressed);
+    if (end === "arrives") calls[1].resolve(record("case-b"));
+    else calls[1].reject(goneError());
+    await opened.catch(() => {});
+    assert.equal(controller.getState().screen, end === "arrives" ? "staff-case" : "office-cases");
+    assert.equal(controller.getState().error.message, NOT_SENT, end);
+    assert.equal(controller.getState().retryable, true, end);
+    void controller.retryLast();
+    assert.equal(acts[1].action, acts[0].action);
+    controller.stop();
+  }
+});
+
+for (const code of ["OFFLINE", "INELIGIBLE"])
+  test(`a row action's ${code} stays through a list refresh and a page's own read that fail`, async () => {
+    const { controller, store, acts, pressed } = await rowActionOut();
+    acts[0].refuse(coded(code, "Not sent."));
+    await assert.rejects(pressed);
+    store.listCases = async () => { throw coded("SERVER_ERROR", "The list."); };
+    await controller.refresh();
+    await store.handlers.onChange({ table: "cases", caseId: "another" });
+    store.listVolunteers = store.listCases;
+    await controller.loadVolunteers();
+    assert.equal(controller.getState().error.message, "Not sent.");
+    if (code === "OFFLINE") {
+      void controller.retryLast();
+      assert.equal(acts[1].action, acts[0].action);
+    }
+    controller.stop();
+  });
+
+for (const code of ["OFFLINE", "CONFLICT"])
+  test(`a reminder's ${code} stays when a case read in place for a dialog lands`, async () => {
+    const { controller, calls, record, acts, pressed } = await rowActionOut({ type: "REMIND" });
+    controller.dismissError();
+    const reading = controller.readInPlace("case-c");
+    acts[0].refuse(coded(code, "offline"));
+    await assert.rejects(pressed);
+    const said = controller.getState().error.message;
+    assert.match(said, /^#1044 Wei Chen: /);
+    calls[1].resolve(record("case-c"));
+    assert.equal(await reading, true);
+    assert.equal(controller.getState().error.message, said);
+    assert.equal(controller.getState().retryable, code === "OFFLINE");
+    if (code === "OFFLINE") {
+      void controller.retryLast();
+      assert.equal(acts[1].action, acts[0].action);
+    }
+    controller.stop();
+  });
+
+// Claims pressed on A and then on C, both envelopes out.
+async function twoOut() {
+  const built = await rowActionOut();
+  const second = built.controller.runRowAction("case-c", "CLAIM_PREPARATION", {});
+  second.catch(() => {});
+  built.calls[1].resolve(built.record("case-c"));
+  await until(() => built.acts.length === 2);
+  return { ...built, second };
+}
+
+test("two row actions at once that both land are each sent for their own row", async () => {
+  const { controller, store, acts, pressed, second } = await twoOut();
+  acts[1].land();
+  acts[0].land();
+  assert.equal((await second).receipt.caseId, "case-c");
+  assert.equal((await pressed).receipt.caseId, "case-a");
+  assert.deepEqual(sentBy(store).map((sent) => [sent.caseId, sent.expectedRevision]), [["case-c", 3], ["case-a", 5]]);
+  controller.stop();
+});
+
+test("C's claim could not be sent, then A's lands: A does not open by itself, and Try again sends C", async () => {
+  const { controller, acts, pressed, second } = await twoOut();
+  acts[1].refuse(offline());
+  await assert.rejects(second);
+  assert.equal(controller.getState().error.message, "#1080 Lee Park: offline", "two were out, so it says which");
+  acts[0].land();
+  const { receipt, stayed, name } = await pressed;
+  assert.ok(receipt);
+  assert.equal(stayed, false, "C's failure is on screen");
+  assert.equal(name, "#1044 Wei Chen");
+  assert.equal(controller.getState().error.message, "#1080 Lee Park: offline");
+  assert.equal(controller.getState().retryable, true);
+  const again = controller.retryLast();
+  assert.equal(acts[2].action, acts[1].action);
+  acts[2].land();
+  await again;
+  assert.equal(controller.getState().error, null);
+  assert.equal(controller.getState().retryable, false);
+  controller.stop();
+});
+
+test("two row actions that both fail are both said, and Try again sends each that may not have landed", async () => {
+  const { controller, acts, pressed, second } = await twoOut();
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  acts[1].refuse(offline());
+  await assert.rejects(second);
+  assert.equal(controller.getState().error.message, "#1044 Wei Chen: offline #1080 Lee Park: offline");
+  const again = controller.retryLast();
+  acts[2].land();
+  await until(() => acts.length === 4);
+  acts[3].land();
+  await again;
+  assert.deepEqual([acts[2].action, acts[3].action], [acts[0].action, acts[1].action]);
+  assert.equal(controller.getState().error, null);
+  assert.equal(controller.getState().retryable, false);
+  controller.stop();
+});
+
+test("A could not be sent and C is refused: both are said, and Try again sends only A", async () => {
+  const { controller, acts, pressed, second } = await twoOut();
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  acts[1].refuse(coded("INELIGIBLE", "Not now."));
+  await assert.rejects(second);
+  assert.equal(controller.getState().error.message, "#1044 Wei Chen: offline #1080 Lee Park: Not now.");
+  assert.equal(controller.getState().retryable, true);
+  const again = controller.retryLast();
+  assert.equal(acts[2].action, acts[0].action);
+  acts[2].land();
+  await again;
+  assert.equal(acts.length, 3);
+  controller.stop();
+});
+
+test("C pressed before A's failure showed keeps it when C is sent after", async () => {
+  const { controller, calls, record, acts, pressed } = await rowActionOut();
+  const second = controller.runRowAction("case-c", "REMIND", {});
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  calls[1].resolve(record("case-c"));
+  await until(() => acts.length === 2);
+  assert.equal(controller.getState().error.message, NOT_SENT);
+  acts[1].land();
+  assert.ok((await second).receipt);
+  assert.equal(controller.getState().error.message, NOT_SENT);
+  assert.equal(controller.getState().retryable, true);
+  controller.stop();
+});
+
+test("a row action pressed after another's failure showed ends it, as before", async () => {
+  const { controller, calls, record, acts, pressed } = await rowActionOut();
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  const second = controller.runRowAction("case-c", "REMIND", {});
+  assert.equal(controller.getState().error, null);
+  calls[1].resolve(record("case-c"));
+  await until(() => acts.length === 2);
+  acts[1].land();
+  await second;
+  assert.equal(controller.getState().error, null);
+  assert.equal(controller.getState().retryable, false);
+  controller.stop();
+});
+
+for (const [name, leave] of [
+  ["went to another page", (controller) => controller.navigate("staff")],
+  ["opened another case", (controller) => controller.selectCase("case-b")],
+])
+  for (const end of ["fails", "is gone", "lands"])
+    test(`a case read in place that ${end} after the person ${name} changes nothing on screen`, async () => {
+      const { controller, calls, record } = await onRows();
+      const reading = controller.readInPlace("case-a");
+      const left = leave(controller);
+      if (left) {
+        calls[1].resolve(record("case-b"));
+        await left;
+      }
+      controller.noteLocalFailure({ code: "SERVER_ERROR", message: "Said meanwhile." });
+      const { screen, errorCount } = controller.getState();
+      if (end === "lands") calls[0].resolve(record("case-a"));
+      else calls[0].reject(end === "fails" ? offline() : goneError());
+      assert.equal(await reading, false);
+      const state = controller.getState();
+      assert.equal(state.screen, screen);
+      assert.equal(state.error.message, "Said meanwhile.");
+      assert.equal(state.errorCount, errorCount);
+      assert.equal(state.savedCase?.id ?? null, left ? "case-b" : end === "lands" ? "case-a" : null);
+      controller.stop();
+    });
+
+test("a case read in place that fails while the person is still there says so", async () => {
+  const { controller, calls } = await onRows();
+  const reading = controller.readInPlace("case-a");
+  calls[0].reject(offline());
+  await assert.rejects(reading);
+  assert.equal(controller.getState().error.message, "offline");
+  controller.stop();
+});
+
+test("a dialog opened and closed meanwhile counts as moving on", async () => {
+  const { controller, calls, record } = await onRows();
+  const pressed = pressRow(controller);
+  controller.openDialog("notifications");
+  controller.closeDialog();
+  assert.equal((await answerReads(calls, record, pressed)).stayed, false);
+  controller.stop();
+});
+
+for (const open of ["case-b", null])
+  test(`a row action's conflict says to open the case, and leaves ${open ? "the open case and what was typed" : "the list"} alone`, async () => {
+    const { controller, calls, acts, pressed } = await rowActionOut({ held: open });
+    if (open) controller.editAnswers({ tp_first_name: "Typed" });
+    const reads = calls.length;
+    acts[0].refuse(coded("CONFLICT", "stale"));
+    await assert.rejects(pressed);
+    const state = controller.getState();
+    assert.equal(state.error.message, "Someone else changed this case. Open it to see the newest version, then try again.");
+    assert.equal(calls.length, reads, "no other case is read for it");
+    assert.equal(state.savedCase?.id ?? null, open);
+    if (open) assert.equal(state.draftAnswers.tp_first_name, "Typed");
+    assert.equal(state.dirty, Boolean(open));
+    controller.stop();
+  });
+
+test("B's page fails to open first, then A's outcome is unknown: a refresh that fails keeps A's Try again", async () => {
+  const { controller, store, calls, acts, pressed } = await rowActionOut();
+  const opened = controller.selectCase("case-b");
+  calls[1].reject(offline());
+  await assert.rejects(opened);
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  store.listCases = async () => { throw coded("SERVER_ERROR", "The list."); };
+  const refreshing = controller.refresh();
+  await until(() => calls.length === 3);
+  calls[2].reject(offline());
+  await refreshing;
+  assert.equal(controller.getState().error.message, NOT_SENT);
+  void controller.retryLast();
+  assert.equal(acts[1].action, acts[0].action);
+  controller.stop();
+});
+
+test("a contact that fails after a row action's failure showed says both, and Try again sends the row's", async () => {
+  const { controller, store, acts, pressed } = await rowActionOut({ held: "case-b" });
+  let refuse;
+  store.logContact = () => new Promise((resolve, reject) => { refuse = reject; });
+  const writing = controller.logContact("case-b", CONTACT_ENTRY);
+  await until(() => refuse);
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  refuse(coded("INELIGIBLE", "No contact."));
+  await assert.rejects(writing);
+  assert.equal(controller.getState().error.message, "offline No contact.");
+  void controller.retryLast();
+  assert.equal(acts[1].action, acts[0].action);
+  controller.stop();
+});
+
+test("a deleted case leaves its dialog's id behind, so the page can close it", async () => {
+  const { controller, store } = await onRows({ held: "case-a" });
+  controller.openDialog("close-case", { caseId: "case-a" });
+  store.getCase = async () => { throw goneError(); };
+  await store.handlers.onChange({ table: "cases", caseId: "case-a" });
+  const state = controller.getState();
+  assert.equal(state.savedCase, null);
+  assert.equal(state.dialogContext.caseId, "case-a");
+  controller.stop();
+});
