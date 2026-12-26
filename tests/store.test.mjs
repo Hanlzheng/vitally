@@ -2747,13 +2747,36 @@ test("a case and the list read together share the six places", async () => {
 });
 
 test("a case read that never answers stops no other read", async () => {
-  const onRead = (table) => (table === "documents" ? new Promise(() => {}) : undefined);
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  const onRead = (table) => (table === "documents" ? held : undefined);
   const client = fakeClient({ access: "staff", onRead });
   const store = createStore(client);
-  void store.getCase("case-1");
+  const opening = store.getCase("case-1");
   await store.listCases();
   for (let turn = 0; turn < 10; turn++) await tick();
   const asked = new Set(client.reads.map((read) => read.table));
   for (const table of ["reviews", "preparer_shaded_fields", "filing_notes"])
     assert.ok(asked.has(table), table);
+  answer();
+  await opening;
+});
+
+test("a list read that fails twice reports the earlier read's error", async () => {
+  const onRead = async (table) => {
+    if (table === "contact_log") return { error: { code: "PGRST301" } };
+    if (table === "preparation_participants") {
+      for (let turn = 0; turn < 5; turn++) await tick();
+      return { error: { code: "42501" } };
+    }
+  };
+  const store = createStore(fakeClient({ access: "staff", onRead }));
+  await assert.rejects(() => store.listCases(), { code: "FORBIDDEN" });
+});
+
+test("an applicant's five case reads overlap", async () => {
+  const seen = liveReads();
+  const store = createStore(fakeClient({ access: "applicant", onRead: seen.onRead }));
+  await store.getCase("case-1");
+  assert.equal(seen.peak, 5);
 });

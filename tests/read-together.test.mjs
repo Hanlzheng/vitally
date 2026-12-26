@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTogether, READS_AT_ONCE } from "../src/read-together.mjs";
+import { createTogether, PLACE_MS, READS_AT_ONCE } from "../src/read-together.mjs";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -17,12 +17,15 @@ test("six reads run at once by default", async () => {
   assert.equal(READS_AT_ONCE, 6);
   let started = 0;
   const together = createTogether();
+  const held = gate();
   const reads = Object.fromEntries(
-    Array.from({ length: 8 }, (_, i) => [`read${i}`, () => { started += 1; return new Promise(() => {}); }]),
+    Array.from({ length: 8 }, (_, i) => [`read${i}`, () => { started += 1; return held.promise; }]),
   );
-  void together(reads);
+  const run = together(reads);
   await tick();
   assert.equal(started, 6);
+  held.resolve();
+  await run;
 });
 
 test("reads overlap, never more than the limit, across calls", async () => {
@@ -57,9 +60,12 @@ test("a failed read frees its place and the others finish", async () => {
 test("a read that never answers holds one place only", async () => {
   const together = createTogether(2);
   const done = [];
-  void together({ stuck: () => new Promise(() => {}), one: async () => done.push(1), two: async () => done.push(2), three: async () => done.push(3) });
+  const stuck = gate();
+  const run = together({ stuck: () => stuck.promise, one: async () => done.push(1), two: async () => done.push(2), three: async () => done.push(3) });
   assert.deepEqual(await together({ other: async () => 4 }), { other: 4 });
   assert.deepEqual(done, [1, 2, 3]);
+  stuck.resolve();
+  await run;
 });
 
 test("a read that throws without returning a promise is a rejection", async () => {
@@ -83,4 +89,36 @@ test("two failed reads leave no rejection unhandled", async () => {
   } finally {
     process.off("unhandledRejection", listen);
   }
+});
+
+test("a read gives its place up after ten seconds", () => {
+  assert.equal(PLACE_MS, 10_000);
+});
+
+test("a read that never answers gives its place up", async () => {
+  const together = createTogether(1, 20);
+  void together({ stuck: () => new Promise(() => {}) });
+  assert.deepEqual(await together({ later: async () => 2 }), { later: 2 });
+});
+
+test("a late answer still reaches its caller, and the limit holds after it", async () => {
+  const together = createTogether(1, 20);
+  const slow = gate();
+  const run = together({ slow: () => slow.promise });
+  assert.deepEqual(await together({ next: async () => 2 }), { next: 2 });
+  slow.resolve(1);
+  assert.deepEqual(await run, { slow: 1 });
+  let live = 0, peak = 0;
+  const read = async () => { peak = Math.max(peak, ++live); await tick(); live -= 1; };
+  await Promise.all([together({ a: read, b: read }), together({ c: read })]);
+  assert.equal(peak, 1);
+});
+
+test("an answered or failed read leaves no timer behind", async () => {
+  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+  const before = timers();
+  const together = createTogether(1);
+  await together({ a: async () => 1 });
+  await assert.rejects(together({ b: async () => { throw new Error("b"); } }), /b/);
+  assert.equal(timers(), before);
 });
