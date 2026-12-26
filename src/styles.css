@@ -6874,6 +6874,33 @@ textarea::placeholder {
     left: 0;
   }
 }
+/* The case page's two draft menus: buttons of their row, side by side on a phone. */
+.draft-menu .menu-button {
+  padding: 10px 16px;
+  border: 1px solid var(--vt-primary-line);
+  border-radius: 8px;
+  background: var(--vt-surface);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.draft-menu .menu-button:hover,
+.draft-menu .menu-button[aria-expanded="true"] {
+  background: var(--vt-background);
+}
+.draft-menu .menu-list {
+  width: 200px;
+}
+/* Opening focuses the first choice: near the bottom of the window, that brings
+   the two under it in as well. */
+.draft-menu .menu-item:first-child {
+  scroll-margin-bottom: 96px;
+}
+@media (max-width: 800px) {
+  .draft-menu .menu-button {
+    gap: 6px;
+    padding-inline: 12px;
+  }
+}
 /* The version-2 Add a case: step headings, one accordion per part, the
    side column and the bottom bar. */
 .breadcrumb ol {

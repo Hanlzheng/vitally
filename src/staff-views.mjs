@@ -1320,20 +1320,37 @@ export function materialsCard(record, rights, ui = {}) {
 }
 
 // The draft 13614-C in three languages and the draft Form 14446 in English
-// and 繁體 (spec 2026-10-04 §7.4; add-form-14446-consent). They reuse 4b2's
-// `view-draft` wiring, which builds from the case's answers and contact fields.
-const draftTools = () =>
-  `<div class="summary-tools">${button("View Draft 13614-C", "view-draft", "secondary", 'data-form="en"')}${button(
-    "简体中文版",
-    "view-draft",
-    "secondary",
-    'data-form="zh-s" lang="zh-Hans"',
-  )}${button("繁體中文版", "view-draft", "secondary", 'data-form="zh-t" lang="zh-Hant"')}${button(
-    "View Draft Form 14446",
-    "view-draft",
-    "secondary",
-    'data-draft="14446" data-form="en"',
-  )}${button("繁體中文版", "view-draft", "secondary", 'data-draft="14446" data-form="zh-t" lang="zh-Hant"')}<p id="draft-ready" class="draft-ready" aria-live="polite"></p></div>`;
+// and 繁體 (spec 2026-10-04 §7.4; add-form-14446-consent), one menu each. The
+// choices reuse 4b2's `view-draft` wiring, which builds from the case's
+// answers and contact fields.
+const DRAFT_LANGUAGES = Object.freeze({
+  en: ["English", "en"],
+  "zh-s": ["简体中文", "zh-Hans"],
+  "zh-t": ["繁體中文", "zh-Hant"],
+});
+const draftMenu = (id, label, forms, openMenu, data = "") =>
+  menu({
+    id,
+    label,
+    open: openMenu === id,
+    className: "draft-menu",
+    items: forms.map((form) => {
+      const [language, lang] = DRAFT_LANGUAGES[form];
+      return {
+        label: language,
+        action: "view-draft",
+        attrs: `${data}data-form="${form}" lang="${lang}" aria-label="${esc(`${label}, ${language}`)}"`,
+      };
+    }),
+  });
+const draftTools = (openMenu) =>
+  `<div class="summary-tools">${draftMenu("draft-13614c", "Draft 13614-C", ["en", "zh-s", "zh-t"], openMenu)}${draftMenu(
+    "draft-14446",
+    "Draft 14446",
+    ["en", "zh-t"],
+    openMenu,
+    'data-draft="14446" ',
+  )}<p id="draft-ready" class="draft-ready" aria-live="polite"></p></div>`;
 
 // The 13614-C shaded section (change add-preparer-13614c-fields, D7, D8):
 // "Fill the shaded section" (the editor) with the download / upload tools
@@ -1422,9 +1439,9 @@ export function shadedPanel(record, rights, ui = {}) {
 }
 
 // What the Intake answers tab holds, shared with the office page. The draft
-// prints the client's phones, so its buttons follow the contact rule.
+// prints the client's phones, so its menus follow the contact rule.
 export function intakeAnswersTab(record, rights, ui = {}, person = null) {
-  return `${answersPanel(record, { person, openPanels: ui.openPanels })}${when(canSeeContact(record, person), draftTools())}${shadedPanel(record, rights, ui)}${contactCard(record, rights, ui)}${materialsCard(record, rights, ui)}`;
+  return `${answersPanel(record, { person, openPanels: ui.openPanels })}${when(canSeeContact(record, person), draftTools(ui.openMenu))}${shadedPanel(record, rights, ui)}${contactCard(record, rights, ui)}${materialsCard(record, rights, ui)}`;
 }
 
 // ---------------------------------------------------------------------------

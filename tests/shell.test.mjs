@@ -524,6 +524,32 @@ test("app.mjs folds the answers, and an action chosen in a menu closes it first"
   assert.match(click, /getAttribute\("role"\) === "menuitem"[\s\S]*closeMenuInPlace\(\)/);
 });
 
+// A browser lets a page open a tab only during the press: nothing between the
+// click and viewDraft's window.open may wait.
+test("a draft chosen in its menu opens its tab inside the press, with the keyboard back on the menu", () => {
+  const app = appSource();
+  const start = app.indexOf('root.addEventListener("click", async (event) => {');
+  const call = "await runNavigation(target.dataset.action, target, by);";
+  const click = app.slice(start, app.indexOf(call, start));
+  assert.ok(start > 0 && click.length > 0);
+  // The two other awaits are the other branches of the same choice.
+  assert.deepEqual(click.match(/await \w+/g), ["await runCaseAction", "await runAssistanceAction"]);
+  assert.match(click, /querySelector\("\.menu-button"\)\.focus\(\);\s*closeMenuInPlace\(\);/);
+  const navigation = app.slice(app.indexOf("async function runNavigation("));
+  assert.doesNotMatch(navigation.slice(0, navigation.indexOf("switch (action)")), /await/);
+  assert.match(navigation, /case "view-draft":\s+await viewDraft\(target\.dataset\.form \?\? "en", by, target\.dataset\.draft \?\? "13614c"\);/);
+  const draft = app.slice(app.indexOf("async function viewDraft("));
+  assert.ok(draft.indexOf('window.open("", "_blank")') < draft.indexOf("await "));
+});
+
+test("the draft menus look like the buttons of their row and keep to 44px", () => {
+  const css = stylesheet();
+  assert.match(css, /\n\.draft-menu \.menu-button\s*\{[^}]*border:\s*1px solid var\(--vt-primary-line\)/);
+  assert.doesNotMatch(css.match(/\n\.draft-menu \.menu-button\s*\{([^}]*)\}/)[1], /height/);
+  // Opened near the bottom of the window, the first choice's focus brings the rest in too.
+  assert.match(css, /\n\.draft-menu \.menu-item:first-child\s*\{\s*scroll-margin-bottom:\s*96px;/);
+});
+
 // No DOM harness here, so the wiring is pinned: what the browser checks proved.
 test("a lost action gives the keyboard to its menu's button, a lost document button to its row's", () => {
   const app = appSource();

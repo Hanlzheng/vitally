@@ -40,6 +40,7 @@ import {
   outcomeGroup,
   shadedPanel,
 } from "../src/staff-views.mjs";
+import { renderAdminCase } from "../src/admin-views.mjs";
 import { contactSummary, contactEntryFromForm, nowInput } from "../src/contact-log.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
 import { CONTACT_FIELDS, MATERIALS_ITEMS, withTaxYear } from "../src/intake-catalogue.mjs";
@@ -2716,29 +2717,56 @@ test("the Documents tab starts with the checklist, above the requests", () => {
   assert.ok(tab.indexOf("doc-checklist") < tab.indexOf('id="documents-title"'));
 });
 
-test("the draft 13614-C buttons show to staff who work on a version-2 case", () => {
+test("the draft menus show to staff who work on a version-2 case", () => {
   const intake = (html) =>
     html.match(/id="case-panel-intake"[^>]*>([\s\S]*?)<div role="tabpanel" id="case-panel-documents"/)[1];
-  const tools = (record, person) => intake(renderStaffCase(record, person));
+  const tools = (record, person, ui) => intake(renderStaffCase(record, person, ui));
   const has = (html) =>
     html.includes('<div class="summary-tools">') &&
-    html.includes('data-form="en"') &&
-    html.includes('data-form="zh-s"') &&
-    html.includes('data-form="zh-t"') &&
+    html.includes('id="menu-draft-13614c"') &&
+    html.includes('id="menu-draft-14446"') &&
     html.includes('<p id="draft-ready" class="draft-ready" aria-live="polite"></p>');
   const office = tools(checklistCase(), SAM);
   assert.ok(has(office));
-  assert.match(office, /data-action="view-draft" data-form="en">View Draft 13614-C</);
-  assert.match(office, />简体中文版</);
-  assert.match(office, />繁體中文版</);
-  assert.match(office, /data-action="view-draft" data-draft="14446" data-form="en"[^>]*>View Draft Form 14446</);
-  assert.match(office, /data-action="view-draft" data-draft="14446" data-form="zh-t" lang="zh-Hant"[^>]*>繁體中文版</);
+  // Closed, the two menus are all there is; the link of a blocked tab is under them.
+  assert.deepEqual(
+    [...office.matchAll(/<button type="button" id="menu-draft-[^>]*aria-expanded="false"[^>]*><span>([^<]*)</g)].map((m) => m[1]),
+    ["Draft 13614-C", "Draft 14446"],
+  );
+  assert.doesNotMatch(office, /view-draft/);
+  assert.ok(office.indexOf('id="menu-draft-14446"') < office.indexOf('id="draft-ready"'));
   // After the answers panel, before the contact card.
   assert.ok(office.indexOf("answers-v2") < office.indexOf("summary-tools"));
   assert.ok(office.indexOf("summary-tools") < office.indexOf("contact-card"));
   assert.ok(has(tools(checklistCase({ preparerId: "alex" }), ALEX)));
   assert.equal(has(tools(checklistCase({ preparerId: "someone-else" }), ALEX)), false);
-  assert.doesNotMatch(tools(checklistCase({ preparerId: "someone-else" }), ALEX), /view-draft|draft-ready/);
+  for (const openMenu of [null, "draft-13614c", "draft-14446"])
+    assert.doesNotMatch(tools(checklistCase({ preparerId: "someone-else" }), ALEX, { openMenu }), /menu-draft|view-draft|draft-ready/);
+});
+
+test("each draft menu offers its form's languages, as actions named by form and language", () => {
+  const choices = (openMenu, render, person) =>
+    [...render(checklistCase({ preparerId: "alex" }), openMenu, person).matchAll(/<button[^>]*data-action="view-draft"[^>]*>.*?<\/button>/g)].map(([html]) => {
+      const attr = (name) => html.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? null;
+      assert.equal(attr("role"), "menuitem");
+      assert.equal(attr("aria-checked"), null, "an action is never shown as chosen");
+      return [attr("data-draft"), attr("data-form"), attr("lang"), attr("aria-label"), html.match(/menu-label">([^<]*)</)[1]];
+    });
+  const staffPage = (record, openMenu, person) => renderStaffCase(record, person, { openMenu });
+  const officePage = (record, openMenu, person) => renderAdminCase(record, { person, openMenu });
+  for (const [render, person] of [[staffPage, ALEX], [officePage, SAM]]) {
+    assert.deepEqual(choices("draft-13614c", render, person), [
+      [null, "en", "en", "Draft 13614-C, English", "English"],
+      [null, "zh-s", "zh-Hans", "Draft 13614-C, 简体中文", "简体中文"],
+      [null, "zh-t", "zh-Hant", "Draft 13614-C, 繁體中文", "繁體中文"],
+    ]);
+    // PCDC has no 简体 Form 14446.
+    assert.deepEqual(choices("draft-14446", render, person), [
+      ["14446", "en", "en", "Draft 14446, English", "English"],
+      ["14446", "zh-t", "zh-Hant", "Draft 14446, 繁體中文", "繁體中文"],
+    ]);
+    assert.deepEqual(choices(null, render, person), []);
+  }
 });
 
 test("staff see an unmarried client's who answers as Yes/No, with the wording the client saw", () => withTaxYear(2025, () => {
