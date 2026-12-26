@@ -56,6 +56,8 @@ An action pressed on a list row (Claim, Claim review, Send a reminder, and any l
 
 After a claim, the claimed case SHALL open only when the person has not opened anything else meanwhile. When they have, their page SHALL stay, and the message that says how the action ended SHALL name the case by its client number and name.
 
+A failed row action's message SHALL stay until the person acts on it, presses another action, or goes elsewhere: a refresh, or a case that opens or fails to open by itself, SHALL NOT replace it. Once the person has signed out, the end of the action SHALL show nothing and SHALL NOT offer to send it again.
+
 #### Scenario: Claim, then open another case
 - **WHEN** a volunteer presses Claim on #1044 Wei Chen and opens #1072 before the claim is sent
 - **THEN** #1044 is claimed, #1072 is not and stays on the page, and the message names #1044 Wei Chen
@@ -67,6 +69,10 @@ After a claim, the claimed case SHALL open only when the person has not opened a
 #### Scenario: A claim that fails after moving on
 - **WHEN** the volunteer has opened #1072 and the claim on #1044 is refused
 - **THEN** the error names #1044 Wei Chen, and #1072 stays open and unclaimed
+
+#### Scenario: Signing out while an action is out
+- **WHEN** a volunteer signs out after pressing Claim and the claim then fails
+- **THEN** the sign-in screen shows no client name, no error and no Try again
 
 #### Scenario: A dialog's button, then another case
 - **WHEN** an admin presses "Mark ready to e-file…" on one row and opens another case before the dialog shows
@@ -100,6 +106,8 @@ When a staff member opens the case their window already holds, the full case SHA
 ### Requirement: A case and the case list are read a few reads at a time
 Reading a case and reading the case list SHALL first make, one at a time and in the order they have today, the reads that decide what the person may see: the membership, the season (for staff) and the case, or the cases. The remaining reads SHALL then overlap, with at most six running at once in a window across both. A read that has not answered after 10 seconds SHALL no longer count towards the six. The result SHALL be the same as reading one at a time. When reads fail, the caller SHALL get the error it would have got reading one at a time. A slow or failed read SHALL NOT stop the others from finishing. A refused check SHALL stop the read before any other table is asked for.
 
+When several live changes ask for the open case, or for the list, at about the same time, they SHALL share one further read that starts after the one already out.
+
 #### Scenario: Reads overlap
 - **WHEN** a staff member opens a case
 - **THEN** after the checks, its sections are read together, never more than six at once
@@ -111,6 +119,10 @@ Reading a case and reading the case list SHALL first make, one at a time and in 
 #### Scenario: One slow read
 - **WHEN** one of a case's reads does not answer for a long time
 - **THEN** every other read of that case, and of a list read started meanwhile, still finishes
+
+#### Scenario: Many changes at once
+- **WHEN** ten live changes to the open case arrive together and the volunteer then opens another case
+- **THEN** the first case is read at most twice, and the second case is read without waiting behind ten re-reads
 
 #### Scenario: An applicant
 - **WHEN** a client opens their own case
