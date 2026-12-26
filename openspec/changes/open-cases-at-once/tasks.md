@@ -1,0 +1,18 @@
+## 1. Read faster
+
+- [ ] 1.1 `src/read-together.mjs`: named reads started together, six at once, today's first error
+- [ ] 1.2 `getCase` and `listCases` use it, after their checks
+- [ ] 1.3 Time before and after at a simulated 100 ms per read
+
+## 2. Open at once
+
+- [ ] 2.1 Controller: the opening state, the last choice wins, late refreshes dropped
+- [ ] 2.2 Controller: failed, gone and already-held cases
+- [ ] 2.3 A row's action, and a dialog opened from a row, go to the row's case only
+- [ ] 2.4 The opening page, the progress pointer and the screen-reader status
+
+## 3. Browser test, docs and checks
+
+- [ ] 3.1 Browser test: slow, failed, second click, going back, presses while opening; screenshots at 390 and 1280 px
+- [ ] 3.2 Front-end guide
+- [ ] 3.3 `npm test` and a full CI run
