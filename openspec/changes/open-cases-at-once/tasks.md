@@ -13,6 +13,6 @@
 
 ## 3. Browser test, docs and checks
 
-- [ ] 3.1 Browser test: slow, failed, second click, going back, presses while opening; screenshots at 390 and 1280 px
-- [ ] 3.2 Front-end guide
+- [x] 3.1 Browser test: slow, failed, second click, going back, presses while opening; screenshots at 390 and 1280 px
+- [x] 3.2 Front-end guide
 - [ ] 3.3 `npm test` and a full CI run

@@ -59,6 +59,10 @@ A row's Claim has the same weakness from the other side: it opens the row's case
 - **Focus:** the press moves focus to the page as any page change does. The arrival redraws without moving it, and the link back keeps its id on both pages.
 - **Ids:** the opening title has no `id="case-title"`, so tests and code that wait for the loaded page can't mistake one for the other.
 
+### D8a: A burst of re-reads shares its reads
+- **Choice:** the open case is re-read one read at a time, and so is the list (`readInTurn`). Callers that ask while a read is out share one further read that starts after it. A case that was left is not read again. A re-read that hangs holds the next one up for 10 seconds at most.
+- **Why:** one action writes several watched rows, and each event re-read the open case. With the shared limit those reads stood in front of the next case: with ten events, opening it took 4.9 s at 100 ms per read, against 2.6 s before this change. With one further read it takes 1.1 s.
+
 ### D9: A row's action carries its own case
 - **Choice:** `runRowAction(caseId, type, payload)` in the controller takes the case from the pressed button. It reads that case for its current revision, without selecting it, and sends the envelope for it through `dispatch`. It answers `{ receipt, stayed, name }`: `stayed` is whether the person is still where they pressed. `app.mjs` opens a claimed case only when they stayed, and otherwise puts the case's number and name in front of the message. A failure is named the same way.
 - **Why:** the case is fixed at the press, so nothing opened meanwhile can receive the action, and the action is still sent.
