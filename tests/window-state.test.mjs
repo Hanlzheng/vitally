@@ -80,6 +80,16 @@ test("only known fields of the right shape survive a round trip", () => {
     assert.ok(!stored.includes(forbidden), forbidden);
 });
 
+test("a stored search comes back only when it can't be a client's name", () => {
+  const read = (search) =>
+    createWindowState({
+      sessionStorage: fakeSession({ [windowStateKey("user-1")]: JSON.stringify({ boardFilters: { status: "review", search } }) }),
+    }).read("user-1").boardFilters.search;
+  for (const kept of ["1044", "#1044", "7k3l", "VT-7K3L", "VT-ABCD-EFGH", "vt-abcd-efgh"]) assert.equal(read(kept), kept);
+  for (const name of ["garcia", "vt-garcia", "abcd", "VT-ABCD", "ABCD-EFGH", "VT-ABCD-EFGHI", "garcia 1044"])
+    assert.equal(read(name), undefined, name);
+});
+
 test("an unreadable record restores nothing and never throws", () => {
   const broken = fakeSession({
     [windowStateKey("user-1")]: "{not json",

@@ -1499,14 +1499,14 @@ test("a searched name is this window's memory only; a client number or an Applic
   await controller.start();
   const stored = () => shared.keys().map((key) => shared.raw(key)).join("\n");
   controller.setBoardFilter("status", "review");
-  for (const name of ["garcia", "García-López", "李华", "garcia 1044", "1044 garcia"]) {
+  for (const name of ["garcia", "García-López", "李华", "garcia 1044", "1044 garcia", "vt-garcia"]) {
     controller.setBoardSearchDraft(name);
     controller.setBoardFilter("search", name);
     assert.equal(controller.getState().boardFilters.search, name);
     assert.ok(!stored().includes(name), name);
     assert.doesNotMatch(stored(), /"search"/, name);
   }
-  for (const kept of ["1044", "#1044", "VT-7K3L-9QWE", "7k3l"]) {
+  for (const kept of ["1044", "#1044", "VT-7K3L-9QWE", "7k3l", "VT-ABCD-EFGH", "vt-abcd-efgh"]) {
     controller.setBoardFilter("search", kept);
     assert.ok(stored().includes(`"search":"${kept}"`), kept);
   }

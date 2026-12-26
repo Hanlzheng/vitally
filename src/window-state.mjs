@@ -32,10 +32,10 @@ const asNames = (value) =>
   Array.isArray(value)
     ? value.filter((entry) => typeof entry === "string")
     : undefined;
-// The one search worth keeping is a client number or an Application ID, whole or
-// in part. Anything else may be a client's name. An ID with no digit in it looks
-// like one, so a reload forgets it too.
-const KEPT_SEARCH = /^(?:#?\d+|(?=.*\d)[a-z\d]{1,4}(?:-[a-z\d]{1,4}){0,2})$/i;
+// The searches worth keeping can't be a client's name: a client number, a whole
+// Application ID, or a part of one with a digit in it. A part with no digit may
+// be a name, so a reload forgets it.
+const KEPT_SEARCH = /^(?:#?\d+|vt-[a-z\d]{4}-[a-z\d]{4}|(?=.*\d)[a-z\d]{1,4}(?:-[a-z\d]{1,4}){0,2})$/i;
 // The board's filters are a small map of plain strings; anything else in there
 // is ignored rather than trusted.
 const asFilters = (value) =>

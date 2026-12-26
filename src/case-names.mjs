@@ -26,7 +26,8 @@ const nameWords = (text) =>
 /**
  * Whether `query` is part of the primary taxpayer's name. Each of its words is
  * part of the first or the last name, in any order. One with Chinese characters
- * is compared without spaces, with the family name first or last.
+ * is compared without spaces, with the family name first or last, and with the
+ * name's Chinese characters alone, for one stored in both scripts ("Hua 华").
  */
 export function nameMatches(answers, query) {
   const words = nameWords(query);
@@ -36,7 +37,10 @@ export function nameMatches(answers, query) {
   const last = text(answers?.tp_last_name);
   if (/\p{Script=Han}/u.test(words.join(""))) {
     const asked = words.join("");
-    return [last + first, first + last].some((name) => name.replaceAll(" ", "").includes(asked));
+    const chinese = (part) => part.replace(/\P{Script=Han}/gu, "");
+    return [last + first, first + last, chinese(last) + chinese(first), chinese(first) + chinese(last)].some((name) =>
+      name.replaceAll(" ", "").includes(asked),
+    );
   }
   return words.every((word) => first.includes(word) || last.includes(word));
 }

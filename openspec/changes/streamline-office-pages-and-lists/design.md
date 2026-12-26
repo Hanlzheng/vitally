@@ -20,9 +20,9 @@ The staff views are pure functions that return HTML; the controller holds state 
 
 **D5. The compact layout is one set of rules for three lists.** The rules move from `.staff-board` to shared class names that each list's table carries, with the list-specific parts (tabs on the board, needed text and waiting time in Follow-ups) kept beside them. Each list keeps its own width at which the table stops fitting. The work board must look the same before and after, pixel for pixel. The old card rules for Follow-ups and All cases go.
 
-**D6. Name search** lives in `case-names.mjs` as `nameMatches(answers, query)`: NFKD, combining marks removed, lower case. Every word of the query must be part of the first or last name; a query with Chinese characters is compared without spaces against last + first and first + last. `matchesBoardSearch` tries the client number, then the name, then the Application ID for a query with a digit, a hyphen or at least four characters.
+**D6. Name search** lives in `case-names.mjs` as `nameMatches(answers, query)`: NFKD, combining marks removed, lower case. Every word of the query must be part of the first or last name; a query with Chinese characters is compared without spaces against last + first and first + last, and against the same with only the Chinese characters of each part, for a name stored in both scripts. `matchesBoardSearch` tries the client number, then the name, then the Application ID for a query with a digit, a hyphen or at least four characters.
 
-**D7. A searched name isn't persisted.** `persistSession` writes `boardFilters.search` only when it holds a digit. Application IDs a person types in full always do in practice; when one doesn't, only a reload loses it.
+**D7. A searched name isn't persisted.** The window's saved state keeps `boardFilters.search` only when it is a client number, a whole Application ID (VT-XXXX-XXXX, with or without a digit, in any letter case), or a part of an ID with a digit in it. Those can't be a client's name. A part with no digit can, and so can anything else, so a reload forgets it. `window-state.mjs` checks this both when it writes and when it reads.
 
 **D8. Tapping a masked phone** focuses it from the click handler too, because a touch browser may not focus a `span` on tap. The reveal stays CSS on focus.
 

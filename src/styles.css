@@ -2758,6 +2758,11 @@ textarea::placeholder {
   color: var(--vt-muted);
   font-size: inherit;
 }
+/* An empty box has nothing to clear: WebKit keeps the button's room, which cuts
+   the placeholder on a phone. */
+.board-search input:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
 /* The box around it shows the focus. */
 .board-search input[type="search"]:focus {
   outline: 0;

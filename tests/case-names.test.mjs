@@ -46,6 +46,12 @@ test("a name is found whatever its accents, hyphens and apostrophes are typed as
   assert.ok(nameMatches({ tp_first_name: "Jose" }, "José"));
 });
 
+test("a name stored in both scripts is found by its Chinese characters alone", () => {
+  const both = { tp_first_name: "Hua 华", tp_last_name: "Li 李" };
+  for (const q of ["李华", "华李", "李 华", "李", "li hua", "Hua 华"]) assert.ok(nameMatches(both, q), q);
+  for (const q of ["李明", "王"]) assert.equal(nameMatches(both, q), false, q);
+});
+
 test("a case with no name is found by no name", () => {
   for (const answers of [undefined, null, {}, { tp_first_name: " ", tp_last_name: 7 }])
     for (const q of ["no", "李", "7", ""]) assert.equal(nameMatches(answers, q), false);
