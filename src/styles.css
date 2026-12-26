@@ -7117,6 +7117,8 @@ html:lang(zh-Hant) {
 /* The pressed button while its press runs (design D5). */
 .btn.is-busy { cursor: progress; }
 .btn.is-busy .icon.spin { width: 16px; height: 16px; margin-right: 6px; }
+/* A case is opening: the pointer shows it, and every press still works. */
+body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important; }
 
 /* ---- The contact log (change add-contact-log): the Log contact form, the
    Contacts tab's entries, and the task's own list. The form is a grid of

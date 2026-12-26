@@ -69,6 +69,7 @@ import {
   trapTarget,
 } from "./ui.mjs";
 import * as views from "./views.mjs";
+import { openingStatus } from "./case-opening.mjs";
 import * as client from "./client-views.mjs";
 import { staffPausedScreen, clientPausedScreen } from "./paused-views.mjs";
 import { createSidebarPeek, peekZone, toggleLabel } from "./sidebar-peek.mjs";
@@ -355,6 +356,9 @@ if (!config) {
     const lang = viewLang(state);
     document.documentElement.lang = lang;
     document.title = t("frame.title", { taxYear: screenTaxYear(state) }, lang);
+    // Written only when it changes, so one open is said once.
+    const said = openingStatus(state);
+    if (openingStatusHost.textContent !== said) openingStatusHost.textContent = said;
     placeMenu(menuBefore);
     // The page behind an open dialog is inert; the dialog and the live
     // regions are not (screen-states). Every render, because a realtime
@@ -914,6 +918,14 @@ if (!config) {
   toastDismiss.innerHTML = icon("close");
   toastHost.append(toastIcon, toastText, toastDismiss);
   root.after(toastHost);
+  // What a screen reader is told while a case opens (change
+  // open-cases-at-once). Beside #app like the toast: made once, never redrawn,
+  // so it is read out, and never inert.
+  const openingStatusHost = document.createElement("div");
+  openingStatusHost.id = "case-opening-status";
+  openingStatusHost.className = "sr-only";
+  openingStatusHost.setAttribute("role", "status");
+  root.after(openingStatusHost);
   let toastCameFrom = null;
   const toast = createToastTimer({
     setTimer: (fn, ms) => window.setTimeout(fn, ms),

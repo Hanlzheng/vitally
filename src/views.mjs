@@ -58,6 +58,7 @@ import {
 import { renderSeasonSettings, changeSidnDialogBody, startSeasonDialogBody, exportSeasonDialogBody, pauseServiceDialogBody } from "./season-settings-views.mjs";
 import { pageHeader, checkInControl } from "./page-header.mjs";
 import { caseTitle } from "./case-names.mjs";
+import { openingBody, openingHeader } from "./case-opening.mjs";
 import {
   scheduleScreen,
   shiftDrawer,
@@ -518,6 +519,20 @@ export function staffScreen(state) {
       : state.screen;
   const main = (() => {
     const addCaseAction = admin ? button(`${icon("plus")} Add a case`, "open-add-case", "primary") : "";
+    // The case page's link back: the list the case was opened from, or this
+    // side's board when that list is not open to them here.
+    const caseBack = () => ({
+      ...(state.caseFrom === "office-cases" && allowed("office-cases")
+        ? { label: "All cases", action: "open-cases" }
+        : state.caseFrom === "office-volunteers" && allowed("office-volunteers")
+          ? { label: "Volunteers", action: "open-volunteers" }
+          : backToBoard(office ? "Follow-ups" : "Work board")),
+      id: "case-back",
+      above: true,
+    });
+    // Its case still being read, or not read at all: nothing to act on yet.
+    if (screen === "staff-case" && state.openingCase)
+      return frame(state, { ...openingHeader(state), back: caseBack() }, openingBody(state));
     if (screen === "staff-case" && state.savedCase) {
       const record = decorateStaffCase(state.savedCase, people);
       const ui = {
@@ -551,17 +566,9 @@ export function staffScreen(state) {
         // The Log contact form's time field starts at now (New York).
         now: Date.now(),
       };
-      // The list the case was opened from, or this side's board when that list
-      // is not open to them here.
-      const back =
-        state.caseFrom === "office-cases" && allowed("office-cases")
-          ? { label: "All cases", action: "open-cases" }
-          : state.caseFrom === "office-volunteers" && allowed("office-volunteers")
-            ? { label: "Volunteers", action: "open-volunteers" }
-            : backToBoard(office ? "Follow-ups" : "Work board");
       return frame(
         state,
-        { titleHtml: caseTitle(record), titleId: "case-title", back: { ...back, id: "case-back", above: true } },
+        { titleHtml: caseTitle(record), titleId: "case-title", back: caseBack() },
         office ? renderAdminCase(record, ui) : renderStaffCase(record, person, ui),
       );
     }

@@ -1872,6 +1872,61 @@ test("case page: the link back, above the title, names the list the case was ope
     assert.deepEqual(back({ ...volunteer, caseFrom }), ["open-board", "Work board"], caseFrom);
 });
 
+// Change open-cases-at-once: the case page while its case is being read.
+const onOpeningPage = (over = {}) =>
+  controlState({ screen: "staff-case", savedCase: null, openingCase: { id: "case-1", status: "loading" }, cases: [headerCase], ...over });
+
+test("opening page: the name, the link back, check-in and the side menu, and nothing to act on", () => {
+  for (const [over, label] of [
+    [{ caseFrom: "office-cases" }, "All cases"],
+    [{ caseFrom: "office-volunteers" }, "Volunteers"],
+    [{ caseFrom: "staff" }, "Follow-ups"],
+    [{ caseFrom: "staff", workspaceSide: "cases" }, "Work board"],
+  ]) {
+    const html = staffScreen(onOpeningPage(over));
+    const link = html.match(/<button[^>]*id="case-back"[^>]*>[^]*?<\/button>/)[0];
+    assert.equal(link.replace(/<[^>]*>/g, "").trim(), label);
+    assert.equal(headerOf(html).match(/<h1>(.*?)<\/h1>/)[1].replace(/<[^>]*>/g, ""), "#1044 Wei Chen", label);
+    assert.ok(html.indexOf(link) < html.indexOf("<h1"), "above the title");
+    assert.ok(headerOf(html).includes('class="check-in-control"'), label);
+    assert.match(html, /<aside id="app-sidebar"/);
+    assert.match(html, /class="case-opening"/);
+    assert.doesNotMatch(html, /case-tabs|data-case-action|staff-header|id="case-title"|<form/);
+  }
+  assert.doesNotMatch(staffScreen(onOpeningPage({ checkIn: { loaded: true, canCheckIn: false } })), /check-in-control/);
+});
+
+test("opening page: a failed open has its own line beside one banner, whose Try again follows retryable", () => {
+  // The banner may hold another case's error, named: the line is this case's.
+  const error = { code: "NETWORK", message: "#1072 No name yet: The server could not be reached." };
+  for (const retryable of [true, false]) {
+    const state = onOpeningPage({ openingCase: { id: "case-1", status: "failed" }, error, retryable });
+    const html = page(state, staffScreen(state));
+    assert.equal((html.match(/class="problem-banner"/g) ?? []).length, 1);
+    assert.equal(html.includes('data-action="retry-action"'), retryable);
+    assert.match(html, /class="unloaded-line"[\s\S]*This case couldn&#39;t open\./);
+    assert.match(html, /id="case-back"/);
+    assert.doesNotMatch(html, /case-opening/);
+  }
+});
+
+test("opening page: with no case opening, the case page is the loaded one", () => {
+  const html = onCasePage({ openingCase: null });
+  assert.equal(titleText(html), "#1044 Wei Chen");
+  assert.match(html, /staff-header/);
+  assert.doesNotMatch(html, /case-opening|unloaded-line/);
+});
+
+// app.mjs has no DOM harness; the browser story proves what these lines do.
+test("opening page: one status element beside #app says it, and the pointer shows progress", () => {
+  const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+  const app = read("../src/app.mjs");
+  assert.match(app, /openingStatusHost\.id = "case-opening-status";\s*openingStatusHost\.className = "sr-only";\s*openingStatusHost\.setAttribute\("role", "status"\);\s*root\.after\(openingStatusHost\);/);
+  assert.match(app, /if \(openingStatusHost\.textContent !== said\) openingStatusHost\.textContent = said;/);
+  const css = read("../src/styles.css");
+  assert.match(css, /body:has\(\.case-opening\), body:has\(\.case-opening\) \* \{ cursor: progress !important; \}/);
+});
+
 test("page header: the setup screen has no control; an uncleared workspace admin's page has the header without one", () => {
   const uncleared = (screen) =>
     controlState({
