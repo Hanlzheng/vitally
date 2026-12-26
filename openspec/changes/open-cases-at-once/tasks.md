@@ -8,7 +8,7 @@
 
 - [x] 2.1 Controller: the opening state, the last choice wins, late refreshes dropped
 - [x] 2.2 Controller: failed, gone and already-held cases
-- [ ] 2.3 A row's action, and a dialog opened from a row, go to the row's case only
+- [x] 2.3 A row's action, and a dialog opened from a row, go to the row's case only
 - [x] 2.4 The opening page, the progress pointer and the screen-reader status
 
 ## 3. Browser test, docs and checks
