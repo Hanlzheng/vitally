@@ -1415,13 +1415,15 @@ if (!config) {
 
   async function reconcile(useMine, by) {
     const state = controller.getState();
-    await controller.reconcileAnswers({
+    const chosen = await controller.reconcileAnswers({
       answers: useMine ? state.draftAnswers : (state.savedCase?.answers ?? {}),
       expectedServerRevision: state.savedCase?.revision,
       // Version 2: the office's side also holds the four contact fields,
       // which the server keeps outside `answers`.
       fromServer: !useMine,
     });
+    // Another case was opened meanwhile: nothing was chosen.
+    if (!chosen) return;
     notify("info", t(useMine ? "toast.reconcile_mine" : "toast.reconcile_office", {}, screenLang()), by);
     // On Add a case the choice's panel goes once made, and its button with it:
     // the keyboard goes to Save draft, the next thing to press.

@@ -774,9 +774,25 @@ export function createController({
   // Screens that are about the selected case. Anywhere else, a case that has
   // gone only clears the selection: the person is somewhere else on purpose.
   const CASE_SCREENS = Object.freeze(["staff-case", "intake", "progress", "reference"]);
-  function forgetGoneCase() {
+  function forgetGoneCase(error) {
+    if (openUnanswered()) return leaveGoneCase(error);
     clearSelection();
     if (CASE_SCREENS.includes(state.screen)) state.screen = homeScreen();
+  }
+
+  // The person pressed a case and has not been answered: its page's own read
+  // is still out, or failed.
+  const openUnanswered = () => Boolean(openRun?.moves) || state.openingCase?.status === "failed";
+  // That case is gone: back to the list they came from, when it is still open
+  // to them, with the error and no Try again.
+  function leaveGoneCase(error) {
+    clearSelection();
+    if (state.screen === "staff-case") state.screen = caseListOpen(state.caseFrom) ? state.caseFrom : homeScreen();
+    noteFailure(error);
+    persistSession();
+    show(true);
+    // A window reloaded on a case page has not read the Roster yet.
+    if (state.screen === "office-volunteers" && state.lists.volunteers !== "ready") void loadVolunteers();
   }
 
   function persistSession() {
@@ -1220,12 +1236,14 @@ export function createController({
     await seasonMovedUnderDialog(state.workspace?.currentSeason);
   }
 
+  // True when the open case was read and applied; false when there is none,
+  // its own open is still out, or it was left meanwhile.
   async function loadSelected() {
-    if (!state.selectedCaseId) return;
+    if (!state.selectedCaseId) return false;
     // Still opening: its own read is out, and reads once more when it lands.
     if (state.openingCase?.status === "loading") {
       openRun.again = true;
-      return;
+      return false;
     }
     // An answer, or a failure, for a case that was left says nothing here.
     const asked = opening;
@@ -1233,26 +1251,39 @@ export function createController({
     try {
       next = await store.getCase(state.selectedCaseId);
     } catch (error) {
-      if (opening !== asked) return;
+      if (opening !== asked) return false;
       throw error;
     }
-    if (opening !== asked) return;
+    if (opening !== asked) return false;
     applyCase(next);
     noteConnected();
     // It had failed to open, and here it is: that failure goes with it.
     if (state.openingCase) {
       state.openingCase = null;
       if (localRetry === openRetry) {
-        dropLocalRetry();
-        state.error = null;
+        // Lists that never loaded still have theirs to try.
+        if (!dataLoaded) setLocalRetry(readUnloaded);
+        else {
+          dropLocalRetry();
+          state.error = null;
+        }
       }
     }
+    return true;
   }
 
   // A re-read that failed too took the place of a failed open's error: the
   // page still offers to open the case again.
   function keepOpenRetry() {
     if (state.openingCase?.status === "failed" && state.error) setLocalRetry(openRetry);
+  }
+
+  // A re-read after a write that landed failed. Whatever it was for, a page
+  // whose case did not open keeps its Try again, or is left when that case is gone.
+  function noteRereadFailure(error) {
+    if (error?.code === "NOT_FOUND" && openUnanswered()) return leaveGoneCase(error);
+    noteFailure(error);
+    keepOpenRetry();
   }
 
   // The public re-fetch: the list plus whatever case is open. Used by the
@@ -1387,13 +1418,16 @@ export function createController({
         failure = failure ?? error;
       }
     }
+    let gone = null;
     try {
       await loadSelected();
     } catch (error) {
       // A case that is gone is not a failure to report: it was closed
-      // and removed. Fall back to the list.
-      if (error?.code === "NOT_FOUND") forgetGoneCase();
-      else failure = failure ?? error;
+      // and removed. Fall back to the list. One the person is opening is
+      // said, after any other failure (below).
+      if (error?.code !== "NOT_FOUND") failure = failure ?? error;
+      else if (openUnanswered()) gone = error;
+      else forgetGoneCase(error);
     }
     // A refusal the person has been shown is theirs to dismiss or to act on.
     // Re-reading is not an answer to it: an unrelated change landing in
@@ -1405,6 +1439,7 @@ export function createController({
       noteFailure(failure);
       noteUnloaded();
     }
+    if (gone && openUnanswered()) leaveGoneCase(gone);
     persistSession();
     show();
     // Also what the reconnect, the focus and the online event come through: a
@@ -1637,7 +1672,7 @@ export function createController({
       if (error?.code !== "NOT_FOUND") {
         noteFailure(error);
         keepOpenRetry();
-      } else forgetGoneCase();
+      } else forgetGoneCase(error);
     }
     show();
   }
@@ -3324,7 +3359,8 @@ export function createController({
   }
 
   // A list that never loaded and whose read failed says so; one that loaded
-  // once keeps what it shows. Try again reads everything again.
+  // once keeps what it shows. Try again reads everything again, after opening
+  // the case when that failed too (`openRetry`).
   function noteUnloaded() {
     let failed = false;
     for (const key of ["cases", "assistance"])
@@ -3334,17 +3370,18 @@ export function createController({
       }
     // A first load can fail after both lists are read (the workspace, say):
     // Try again still reads the rest.
-    if (failed || !dataLoaded)
-      setLocalRetry(async () => {
-        try {
-          await loadData();
-        } catch (error) {
-          noteFailure(error);
-          noteUnloaded();
-        }
-        show();
-      });
+    if (failed || !dataLoaded) setLocalRetry(readUnloaded);
     keepOpenRetry();
+  }
+
+  async function readUnloaded() {
+    try {
+      await loadData();
+    } catch (error) {
+      noteFailure(error);
+      noteUnloaded();
+    }
+    show();
   }
 
   // The window of an account with no membership (or an access this app no
@@ -3465,12 +3502,13 @@ export function createController({
       try {
         await loadSelected();
       } catch (error) {
-        if (error?.code === "NOT_FOUND") forgetGoneCase();
+        if (error?.code === "NOT_FOUND") forgetGoneCase(error);
         else noteFailure(error);
       }
     }
     // After the open case: its own failure drops the local retry, so the
-    // lists' Try again is set last.
+    // lists' Try again (or the one for both, when a case the person opened
+    // meanwhile failed) is set last.
     noteUnloaded();
     persistSession();
     show(focus);
@@ -4247,6 +4285,11 @@ export function createController({
     if (!run.moves) {
       state.error = null;
       if (move) state.screen = next.stage === "draft" ? "intake" : "progress";
+    } else if (state.error?.code === "OFFLINE" && !pendingAction) {
+      // A list that could not be read meanwhile: the connection is back.
+      // Any other error may be a refusal nobody has read yet.
+      dropLocalRetry();
+      state.error = null;
     }
     persistSession();
     // Opening a case is a screen change, drawn above for a staff window; its
@@ -4260,25 +4303,21 @@ export function createController({
   function openFailed(error, id, run) {
     const gone = error?.code === "NOT_FOUND";
     if (!run.moves) {
-      if (gone) forgetGoneCase();
+      if (gone) forgetGoneCase(error);
       noteFailure(error);
       persistSession();
       show();
       return;
     }
-    if (gone) {
-      clearSelection();
-      // Back to the list they came from, when it is still open to them.
-      if (state.screen === "staff-case") state.screen = caseListOpen(state.caseFrom) ? state.caseFrom : homeScreen();
-      noteFailure(error);
-      persistSession();
-      show(true);
-      // A window reloaded on a case page has not read the Roster yet.
-      if (state.screen === "office-volunteers" && state.lists.volunteers !== "ready") void loadVolunteers();
-      return;
-    }
+    if (gone) return leaveGoneCase(error);
     if (state.openingCase) state.openingCase = { id, status: "failed" };
-    openRetry = () => selectCase(id).catch(() => {});
+    openRetry = async () => {
+      await selectCase(id).catch(() => {});
+      // Lists that never loaded are read too, unless the window has no work
+      // to read any more (signed out, paused or not cleared meanwhile).
+      if (!dataLoaded && state.principal && !state.paused && !(staffWindow() && awaitingClearance(state)))
+        await readUnloaded();
+    };
     noteLocalFailure(error, openRetry);
     // Clearance lost: the case went with the work, and so does its Try again.
     if (state.selectedCaseId !== id) dropLocalRetry();
@@ -4299,7 +4338,7 @@ export function createController({
     try {
       await loadSelected();
     } catch (error) {
-      if (error?.code === "NOT_FOUND") forgetGoneCase();
+      if (error?.code === "NOT_FOUND") forgetGoneCase(error);
       else noteFailure(error);
     }
     show();
@@ -4425,6 +4464,7 @@ export function createController({
     // Who asked: a sign-out (or another sign-in) while the create is out
     // replaces both, and that window must not read or select anything for it.
     const { session, principal } = state;
+    const generation = signOuts;
     try {
       const receipt = await store.createCase(request);
       // The case exists, but this window has signed out since: nothing more.
@@ -4437,11 +4477,16 @@ export function createController({
       persistSession();
       try {
         await loadList();
+        // Signed out while the list was read.
+        if (signOuts !== generation) return receipt;
         if (select) {
           await selectCase(receipt.caseId);
-          afterReceipt?.();
+          // Only over the new case: another may have been opened meanwhile, or
+          // the person signed out.
+          if (state.savedCase?.id === receipt.caseId) afterReceipt?.();
         }
       } catch (error) {
+        if (signOuts !== generation) return receipt;
         noteFailure(error);
       }
       persistSession();
@@ -4636,10 +4681,13 @@ export function createController({
       show();
       return { sent: false, reason: "answers" };
     }
+    const caseId = state.selectedCaseId;
     await runAction("SUBMIT", { confirmed: true });
     state.addCaseShowMissing = false;
+    // Sent, but the person has opened another case or left one since: theirs stays.
+    if (state.selectedCaseId !== caseId) return { sent: true };
     try {
-      await selectCase(state.selectedCaseId);
+      await selectCase(caseId);
     } catch {
       // The send landed; the failed read is on screen.
     }
@@ -5228,6 +5276,8 @@ export function createController({
   // result unsaved so the save still goes through the database revision check.
   // `fromServer`: take the office's side from the fresh record,
   // its answers plus the contact record's four fields, not from `answers`.
+  // True once the choice is made; false when its case was left meanwhile, so
+  // nothing was chosen and there is nothing to announce.
   async function reconcileAnswers({ answers, expectedServerRevision, fromServer = false }) {
     if (!state.selectedCaseId)
       throw refuse("NOT_FOUND", "Open an application first.");
@@ -5237,10 +5287,10 @@ export function createController({
     try {
       latest = await store.getCase(state.selectedCaseId);
     } catch (error) {
-      if (opening !== asked) return;
+      if (opening !== asked) return false;
       throw error;
     }
-    if (opening !== asked) return;
+    if (opening !== asked) return false;
     applyCase(latest);
     noteConnected();
     if (Number(latest.revision) !== Number(expectedServerRevision)) {
@@ -5251,6 +5301,7 @@ export function createController({
       );
     }
     reconcileVersionTwo(fromServer ? serverAnswersOf(latest) : pickAnswers(answers), latest);
+    return true;
   }
 
   // The chosen answers are dirty only when a save would change the
@@ -5544,6 +5595,8 @@ export function createController({
   // re-read fails is a stale view, never a failed write. Not retryable: the
   // form keeps what was typed and the person presses the button again.
   async function runContactWrite(request, write, { rereadList = false } = {}) {
+    // An edit names its contact, which is the open case's.
+    const caseId = request.caseId ?? state.savedCase?.id;
     state.busy = true;
     state.error = null;
     show();
@@ -5555,10 +5608,10 @@ export function createController({
         // A new entry moves the case's lastContactAt in the list (Workload's
         // Stalled count); an edit keeps the logged time, so it does not.
         if (rereadList) await loadList();
-        await loadSelected();
-        state.error = null;
+        // Another case's error stays: this write says nothing about it.
+        if ((await loadSelected()) && state.selectedCaseId === caseId) state.error = null;
       } catch (error) {
-        noteFailure(error);
+        noteRereadFailure(error);
       }
       show();
       // A start skipped while this was out (busy) is sent now.
@@ -5614,10 +5667,10 @@ export function createController({
   async function rereadAfterLabelWrite(caseId) {
     try {
       await loadList();
-      if (caseId && caseId === state.selectedCaseId) await loadSelected();
-      state.error = null;
+      // Another case's error stays: this write says nothing about it.
+      if (caseId && caseId === state.selectedCaseId && (await loadSelected())) state.error = null;
     } catch (error) {
-      noteFailure(error);
+      noteRereadFailure(error);
     }
   }
 

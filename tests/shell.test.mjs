@@ -1201,6 +1201,8 @@ test("a press's result message is shown only while the person who pressed is sig
   assert.match(app, /async function runNavigation\(action, target, by\)/);
   assert.match(app, /async function reconcile\(useMine, by\)/);
   assert.match(app, /async function viewDraft\(form, by, kind = "13614c"\)/);
+  // A choice dropped because another case was opened is announced by nothing.
+  assert.match(app, /const chosen = await controller\.reconcileAnswers\(\{[\s\S]*?\}\);\s+(?:\/\/[^\n]*\s+)*if \(!chosen\) return;\s+notify\(/);
   assert.match(app, /await reconcile\(true, by\)/);
   assert.match(app, /await reconcile\(false, by\)/);
   assert.match(app, /await viewDraft\(target\.dataset\.form \?\? "en", by, target\.dataset\.draft \?\? "13614c"\)/);
