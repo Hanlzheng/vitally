@@ -24,8 +24,8 @@ A row's Claim has the same weakness from the other side: it opens the row's case
 
 ### D2: Each open is a run, and only the current run may write
 - **Choice:** `selectCase` makes a run object and keeps it as `openRun`. After its await it stops, silently, when `openRun` is no longer that run. This covers failures too. `clearSelection` (another case, sign-out, lost clearance) ends the run. `navigate` to another page ends it only when the run was moving to the case page.
-- **Why:** reads made in place (`navigate: false`, for a dialog opened from a row) go on when the person changes page, as today.
-- **Consequence for callers:** a run that lost resolves without a case. `openAddCase` goes on to act and must check that the case it asked for is the one held. The two dialog openers already check. Row actions no longer use `selectCase` (D9).
+- **In-place reads** (`navigate: false`, for a dialog opened from a row): once the person has gone elsewhere, the answer or failure changes nothing on screen.
+- **Consequence for callers:** a run that lost resolves without a case. The dialog openers and `openAddCase` go on to act, through `readInPlace`, which says whether the case is held and the person is still where they pressed. Row actions no longer use `selectCase` (D9).
 
 ### D3: A late refresh can't cross cases
 - **Choice:** `loadSelected` notes the `opening` counter, which `clearSelection` moves, and drops an answer or a failure when it has moved. `reconcileAnswers`, the other read of the open case, does the same.
