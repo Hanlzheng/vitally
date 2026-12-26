@@ -12701,7 +12701,17 @@ test(
         shot.overflow.clientWidth,
         `case-opening: the page scrolls sideways at ${MOBILE_WIDTH}px`,
       );
-      // capture() shoots at 720 and 390 px, then goes back to DESKTOP.
+      // capture() shoots at 720 and 390 px, then goes back to DESKTOP, where
+      // the side menu opens again.
+      await waitFor(
+        page,
+        "the side menu to be open again at the desktop width",
+        () =>
+          document.querySelector('[data-action="toggle-sidebar"]')?.getAttribute("aria-expanded") === "true" &&
+          document.querySelector("#app-sidebar")?.hidden === false,
+        undefined,
+        RENDER_MS,
+      );
       await page.screenshot({ path: path.join(SHOTS, `case-opening-${DESKTOP.width}.png`), fullPage: true });
       step("6 opening");
 
@@ -12843,7 +12853,8 @@ test(
       await claim.unroute();
       step("10 claimed the row's case");
 
-      // The refused reads of step 9 are the only errors the console may hold.
+      // The page threw nothing. The console may hold refused or failed
+      // requests, as step 9's reads are, and nothing else.
       assertConsoleQuiet(win, { name: "Mara's window", allow: REFUSAL_LINES });
     } finally {
       t.diagnostic(`leave-case-page steps ${JSON.stringify(marks)}`);

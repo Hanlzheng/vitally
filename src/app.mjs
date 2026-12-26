@@ -1621,7 +1621,7 @@ if (!config) {
     const now = controller.getState();
     if (CLAIMS.includes(type) && isStaffWindow(now.principal) && now.screen === "staff-case" && now.savedCase?.id === caseId)
       controller.navigate("staff-case");
-    if (receipt && STAFF_NOTICES[type]) notify("success", STAFF_NOTICES[type], by);
+    if (STAFF_NOTICES[type]) notify("success", STAFF_NOTICES[type], by);
   }
 
   // ---- assistance actions -----------------------------------------------

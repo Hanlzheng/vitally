@@ -51,3 +51,38 @@ export function createTogether(limit = READS_AT_ONCE, placeMs = PLACE_MS) {
     return Object.fromEntries(out);
   };
 }
+
+// One read of a thing at a time, for a burst of changes to it. While a read is
+// out, every call shares the one further read that starts after it, so no
+// caller is answered by a read that started before it asked. `of()` says what
+// is read now (which opening of a case, say): once that has changed, a new
+// call reads at once, and the old thing's waiting read never starts: its
+// callers get undefined. A read that doesn't answer holds the next one up for
+// `waitMs` at most, as it does a place above.
+export function readInTurn(read, of, waitMs = PLACE_MS) {
+  let out = null; // the last read started: { subject, run, next }
+  const start = (subject) => {
+    const turn = { subject, run: read(), next: null };
+    const free = () => {
+      if (out === turn && !turn.next) out = null;
+    };
+    out = turn;
+    turn.run.then(free, free);
+    return turn.run;
+  };
+  const ended = (run) =>
+    new Promise((go) => {
+      const timer = setTimeout(go, waitMs);
+      const done = () => {
+        clearTimeout(timer);
+        go();
+      };
+      run.then(done, done);
+    });
+  return () => {
+    const subject = of();
+    if (out?.subject !== subject) return start(subject);
+    out.next ??= ended(out.run).then(() => (of() === subject ? start(subject) : undefined));
+    return out.next;
+  };
+}

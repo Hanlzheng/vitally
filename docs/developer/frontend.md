@@ -66,7 +66,8 @@ flowchart TD
   views --> ui["ui.mjs<br/>HTML helpers, escaping, focus"]
   views --> domain["domain.mjs<br/>intake rules, stage wording"]
   store --> errors["errors.mjs<br/>one error mapper"]
-  store --> readTogether["read-together.mjs<br/>six reads at a time"]
+  store --> readTogether["read-together.mjs<br/>six reads at a time,<br/>re-reads in turn"]
+  controller --> readTogether
   controller --> contracts["contracts.mjs<br/>shared vocabulary"]
   store --> sdk["vendor/supabase.mjs"]
 ```
@@ -80,8 +81,9 @@ Dependency rules that keep the pieces testable:
 - **Only the store talks to Supabase.** Only `app.mjs` imports the SDK, and only to create the
   client it hands to the store and auth modules.
 - **The store reads a few things at a time.** `getCase` and `listCases` first make the reads that
-  decide what the person may see, one after another: the membership, the season (for staff), and the
-  case or the cases. The rest run together through one `createTogether`
+  decide what the person may see, one after another. For `getCase` they are the membership, the case
+  and, for staff, the season; for `listCases`, the membership, the season (for staff) and the cases.
+  The rest run together through one `createTogether`
   ([`read-together.mjs`](../../src/read-together.mjs)), at most six at once (`READS_AT_ONCE`) in a
   window, across both calls. A read that has not answered after 10 seconds gives its place up and
   goes on. When reads fail, the caller gets the error that reading one at a time would have met first.
@@ -374,9 +376,10 @@ and the sentence for a screen reader (`#case-opening-status`, beside `#app` and 
 no `savedCase` yet, so there is no tab, form or action. The link back, the side menu and Check in work,
 and the pointer shows progress. A client's window still changes page once the case is read.
 
-- **The last choice wins.** Each open is a run (`openRun`). Opening another case, or going to another
-  page, ends it, and its answer or failure then changes nothing on the page. The one thing still said
-  is that the workspace is paused, or that the person is no longer cleared, when a read in place finds it.
+- **The last choice wins.** Each open is a run (`openRun`). Opening another case ends it, and so does
+  going to another page when the open shows its case page; its answer or failure then changes nothing.
+  A read in place (`readInPlace`) goes on when the person changes page, and only changes nothing on
+  screen. What it still says is that the workspace is paused, or that the person is no longer cleared.
 - **A late refresh can't cross cases.** `loadSelected` drops an answer for a case that was left. While
   a case is opening it doesn't read: it marks the run, which reads once more after the case arrives.
 - **The case the window already holds** shows at once, without "Opening…", and is read again quietly,
@@ -1030,8 +1033,9 @@ How the page says that something worked, failed, is loading or is busy (change
 - the save chip, for a failed save.
 
 The controller keeps one `state.error`: a newer error replaces the one before, including a failed
-save's (the draft stays and goes with the next move or save). The exception is a pressed action's
-failure, which an error from a refresh doesn't replace ([Opening a case](#opening-a-case)). The sign-in screens keep their own
+save's (the draft stays and goes with the next move or save). The exception is the failure of a
+list row's action, or of an action on the open case that a staff window was refused: an error from a
+refresh doesn't replace it ([Opening a case](#opening-a-case)). The sign-in screens keep their own
 in-form alert.
 
 **`refuse` and `noteLocalFailure` (controller).** `refuse(code, message)` is a refusal the window
@@ -1105,6 +1109,11 @@ re-reads it:
 like the other child tables, so they re-read the open case. That is how a contact logged in one
 window shows in another. A contact logged in this window re-reads the list as well as the case
 once the write lands; an edit keeps the logged time, so it re-reads only the case.
+
+Changes often come several at a time. The open case is re-read one read at a time, and so is the list
+(`readInTurn` in [`read-together.mjs`](../../src/read-together.mjs)): everyone who asks while a read is
+out shares one further read that starts after it, so nobody gets an answer from before they asked. A
+case that was left is not read again, and opening another case doesn't wait for its re-read.
 
 Connection status (`online`, `reconnecting`, `offline`) comes from the channel and shows in the
 page header. On reconnect, window focus and the browser's `online` event, the

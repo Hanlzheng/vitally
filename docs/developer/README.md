@@ -76,7 +76,8 @@ src/
   window-state.mjs         Per-window, per-user navigation memory (sessionStorage).
   supabase-store.mjs       The only data adapter: reads, forty-eight of the fifty RPCs, Realtime,
                            row mapping. (The accounts Edge Function calls the other two.)
-  read-together.mjs        Runs the adapter's reads of a case and of the case list six at a time.
+  read-together.mjs        Runs the adapter's reads of a case and of the case list six at a time,
+                           and a burst of re-reads one after another.
   auth.mjs                 Email one-time-code sign-in, resend cooldown, neutral messages.
   contact-log.mjs          The contact log's summary line, labels and New York time helpers.
   contracts.mjs            Shared vocabulary: stages, actions, error codes.

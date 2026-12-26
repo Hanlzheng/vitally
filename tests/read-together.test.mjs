@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTogether, PLACE_MS, READS_AT_ONCE } from "../src/read-together.mjs";
+import { createTogether, PLACE_MS, READS_AT_ONCE, readInTurn } from "../src/read-together.mjs";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -121,4 +121,96 @@ test("an answered or failed read leaves no timer behind", async () => {
   await together({ a: async () => 1 });
   await assert.rejects(together({ b: async () => { throw new Error("b"); } }), /b/);
   assert.equal(timers(), before);
+});
+
+// ---- one re-read at a time (readInTurn) ------------------------------------
+
+// Every read from here on waits for its test: reads[n] = a gate.
+const heldReads = (of = () => 1, waitMs) => {
+  const reads = [];
+  const ask = readInTurn(() => {
+    const one = gate();
+    reads.push(one);
+    return one.promise;
+  }, of, waitMs);
+  return { ask, reads };
+};
+
+test("in turn: calls while a read is out share the one read that starts after it", async () => {
+  const { ask, reads } = heldReads();
+  const first = ask();
+  const later = [ask(), ask(), ask()];
+  await tick();
+  assert.equal(reads.length, 1);
+  reads[0].resolve("old");
+  assert.equal(await first, "old");
+  await tick();
+  assert.equal(reads.length, 2);
+  // Asked while the shared one is out: it started too early for this caller.
+  const last = ask();
+  reads[1].resolve("new");
+  assert.deepEqual(await Promise.all(later), ["new", "new", "new"]);
+  await tick();
+  assert.equal(reads.length, 3);
+  reads[2].resolve("newest");
+  assert.equal(await last, "newest");
+  // Nothing is out: the next call reads at once.
+  void ask();
+  assert.equal(reads.length, 4);
+});
+
+test("in turn: a failure reaches everyone who shared the read, and nobody else", async () => {
+  const { ask, reads } = heldReads();
+  const first = ask();
+  const later = [ask(), ask()];
+  reads[0].reject(new Error("first"));
+  await assert.rejects(first, /first/);
+  await tick();
+  const last = ask();
+  reads[1].reject(new Error("second"));
+  for (const one of later) await assert.rejects(one, /second/);
+  await tick();
+  reads[2].resolve("fine");
+  assert.equal(await last, "fine");
+});
+
+test("in turn: a new subject reads at once, and the old one's waiting read never starts", async () => {
+  let subject = 1;
+  const { ask, reads } = heldReads(() => subject);
+  void ask();
+  const waiting = ask();
+  subject = 2;
+  const next = ask();
+  assert.equal(reads.length, 2, "it does not wait for the old one's read");
+  const nextWaiting = ask();
+  reads[0].resolve("old");
+  assert.equal(await waiting, undefined);
+  assert.equal(reads.length, 2);
+  reads[1].resolve("new");
+  assert.equal(await next, "new");
+  await tick();
+  assert.equal(reads.length, 3);
+  reads[2].resolve("newer");
+  assert.equal(await nextWaiting, "newer");
+});
+
+test("in turn: a read that never answers holds the next one for a limited time", async () => {
+  const { ask, reads } = heldReads(() => 1, 20);
+  void ask();
+  const waiting = ask();
+  await tick();
+  assert.equal(reads.length, 1);
+  await new Promise((go) => setTimeout(go, 60));
+  assert.equal(reads.length, 2);
+  // The late answer ends nothing: the second read is still the one out.
+  reads[0].resolve("late");
+  await tick();
+  const last = ask();
+  assert.equal(reads.length, 2);
+  reads[1].resolve("new");
+  assert.equal(await waiting, "new");
+  await tick();
+  assert.equal(reads.length, 3);
+  reads[2].resolve("newest");
+  assert.equal(await last, "newest");
 });

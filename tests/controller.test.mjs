@@ -14973,6 +14973,7 @@ for (const via of ["a refresh", "a live change"])
 test("a case that is gone returns to the list it was opened from, with the error", async () => {
   const { controller, calls, renders } = await onAllCases();
   const opening = controller.selectCase("case-a");
+  const drawn = renders.count;
   calls[0].reject(goneError());
   await assert.rejects(opening, (error) => error.code === "NOT_FOUND");
   const state = controller.getState();
@@ -14981,7 +14982,9 @@ test("a case that is gone returns to the list it was opened from, with the error
   assert.equal(state.retryable, false);
   assert.equal(state.selectedCaseId, null);
   assert.equal(state.openingCase, null);
-  assert.equal(renders.focus.at(-1), true);
+  // The list takes the keyboard; reading it again after that does not.
+  assert.equal(renders.focus[drawn], true);
+  assert.equal(renders.focus.slice(drawn + 1).includes(true), false);
   controller.stop();
 });
 
@@ -16467,3 +16470,258 @@ test("a row action whose re-read ends after the next user signed in leaves that 
   assert.equal(controller.getState().error, null);
   controller.stop();
 });
+
+// ---- a burst of live changes (design D3, the final review) -----------------
+
+const changeA = (store, table = "documents") => store.handlers.onChange({ table, caseId: "case-a" });
+const burst = (store, n = 6, table) => Array.from({ length: n }, () => changeA(store, table));
+const settle = async () => { for (let i = 0; i < 5; i += 1) await tick(); };
+
+test("six changes to the open case read it at most twice", async () => {
+  const { controller, store, calls, record } = await onAllCases({ held: "case-a" });
+  const changes = burst(store);
+  await settle();
+  assert.equal(calls.length, 1, "one read is out");
+  calls[0].resolve(record("case-a"));
+  await until(() => calls.length === 2);
+  calls[1].resolve({ ...record("case-a"), revision: 12 });
+  await Promise.all(changes);
+  await settle();
+  assert.equal(calls.length, 2);
+  assert.equal(controller.getState().savedCase.revision, 12);
+  controller.stop();
+});
+
+test("an action's own re-read during a burst shows the revision it made", async () => {
+  const { controller, store, calls, record } = await onAllCases({ held: "case-a" });
+  const before = record("case-a");
+  const changes = burst(store, 3);
+  await until(() => calls.length);
+  const acting = controller.runAction("REMIND", {});
+  await until(() => store.writes.length);
+  await settle();
+  assert.equal(calls.length, 1);
+  // The read that started before the action answers as the case was then.
+  calls[0].resolve(before);
+  await until(() => calls.length === 2);
+  assert.equal(controller.getState().busy, true, "the action's page is not ready yet");
+  calls[1].resolve(record("case-a"));
+  await Promise.all([acting, ...changes]);
+  assert.equal(calls.length, 2);
+  assert.equal(controller.getState().busy, false);
+  assert.equal(controller.getState().savedCase.revision, before.revision + 1);
+  controller.stop();
+});
+
+test("a shared read that fails tells every caller, and the one before it only its own", async () => {
+  const { controller, store, calls, record } = await onAllCases({ held: "case-a" });
+  const { errorCount } = controller.getState();
+  const changes = burst(store, 4);
+  await until(() => calls.length);
+  calls[0].reject(offline());
+  await until(() => calls.length === 2);
+  assert.equal(controller.getState().errorCount, errorCount + 1);
+  calls[1].reject(offline());
+  await Promise.all(changes);
+  assert.equal(controller.getState().errorCount, errorCount + 4);
+  // The next change reads again.
+  const next = changeA(store);
+  await until(() => calls.length === 3);
+  calls[2].resolve({ ...record("case-a"), revision: 12 });
+  await next;
+  assert.equal(controller.getState().savedCase.revision, 12);
+  controller.stop();
+});
+
+for (const next of ["another case", "another case and then it again", "nothing: they sign out"])
+  test(`a burst on A, then ${next}: nothing waits, and A's waiting read is never sent`, async () => {
+    const { controller, store, calls, record } = await onAllCases({ held: "case-a" });
+    const changes = burst(store);
+    await until(() => calls.length);
+    await settle();
+    const opened = [];
+    if (next.startsWith("another")) opened.push(controller.selectCase("case-b"));
+    if (next.endsWith("again")) opened.push(controller.selectCase("case-a"));
+    if (next.startsWith("nothing")) await controller.signOut();
+    const sent = ["case-a", ...(next.startsWith("another") ? ["case-b"] : []), ...(next.endsWith("again") ? ["case-a"] : [])];
+    assert.deepEqual(calls.map((call) => call.id), sent, "the open starts at once");
+    calls[0].resolve({ ...record("case-a"), revision: 99 });
+    await Promise.all(changes);
+    await settle();
+    assert.deepEqual(calls.map((call) => call.id), sent);
+    assert.equal(controller.getState().savedCase, null, "nothing of the old read shows");
+    for (const call of calls) call.resolve(record(call.id));
+    await Promise.all(opened);
+    const state = controller.getState();
+    assert.equal(state.savedCase?.id, opened.length ? sent.at(-1) : undefined);
+    assert.notEqual(state.savedCase?.revision, 99);
+    assert.equal(state.error, null);
+    controller.stop();
+  });
+
+test("the held case opened again during a burst reads at once, and the burst still reads after", async () => {
+  const { controller, store, calls, record } = await onAllCases({ held: "case-a" });
+  const changes = burst(store, 3);
+  await until(() => calls.length);
+  const opening = controller.selectCase("case-a");
+  assert.equal(calls.length, 2, "it does not wait for the re-read that is out");
+  calls[1].resolve(record("case-a"));
+  await opening;
+  calls[0].resolve(record("case-a"));
+  await until(() => calls.length === 3);
+  calls[2].resolve({ ...record("case-a"), revision: 12 });
+  await Promise.all(changes);
+  assert.equal(calls.length, 3);
+  assert.equal(controller.getState().savedCase.revision, 12);
+  controller.stop();
+});
+
+test("changes before and after a case arrives take one more read each time, not one per change", async () => {
+  const { controller, store, calls, record } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  await Promise.all(burst(store, 3));
+  assert.equal(calls.length, 1);
+  calls[0].resolve(record("case-a"));
+  await until(() => calls.length === 2);
+  const changes = burst(store, 3);
+  await settle();
+  assert.equal(calls.length, 2);
+  calls[1].resolve(record("case-a"));
+  await until(() => calls.length === 3);
+  calls[2].resolve({ ...record("case-a"), revision: 12 });
+  await Promise.all([opening, ...changes]);
+  assert.equal(calls.length, 3);
+  assert.equal(controller.getState().savedCase.revision, 12);
+  controller.stop();
+});
+
+test("a burst that finds the case gone goes back to the list once", async () => {
+  const { controller, store, calls } = await onAllCases({ held: "case-a" });
+  controller.navigate("staff-case");
+  const changes = burst(store, 3);
+  await until(() => calls.length);
+  calls[0].reject(goneError());
+  await settle();
+  for (const call of calls) call.reject(goneError());
+  await Promise.all(changes);
+  const state = controller.getState();
+  assert.equal(state.selectedCaseId, null);
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error, null);
+  assert.ok(calls.length <= 2);
+  controller.stop();
+});
+
+test("six changes to cases read the list at most twice, and each caller gets a read made after it asked", async () => {
+  const { controller, store, record } = await onAllCases();
+  const lists = [];
+  store.listCases = () => new Promise((resolve, reject) => lists.push({ resolve, reject }));
+  const changes = Array.from({ length: 6 }, () => store.handlers.onChange({ table: "cases", caseId: "case-b" }));
+  await settle();
+  assert.equal(lists.length, 1);
+  lists[0].resolve([record("case-a")]);
+  await until(() => lists.length === 2);
+  lists[1].resolve([record("case-b")]);
+  await Promise.all(changes);
+  assert.equal(lists.length, 2);
+  assert.deepEqual(controller.getState().cases.map(({ id }) => id), ["case-b"]);
+  controller.stop();
+});
+
+test("a list read for a user who signed out never shows, and the next user's doesn't wait for it", async () => {
+  const built = await rowActionOut({ type: "REMIND", auth: { ...idleAuth(), verifyCode: async () => ({ id: "user-2" }) } });
+  const { controller, store, calls, record } = built;
+  const { listCases } = store;
+  const lists = [];
+  store.listCases = () => new Promise((resolve) => lists.push(resolve));
+  const changes = Array.from({ length: 2 }, () => store.handlers.onChange({ table: "cases", caseId: "case-b" }));
+  await until(() => lists.length);
+  await controller.signOut();
+  store.listCases = listCases;
+  await answerReads(calls, record, nextUser(built));
+  const shown = controller.getState().cases.length;
+  assert.ok(shown > 0);
+  assert.equal(lists.length, 1);
+  lists[0]([]);
+  await Promise.all(changes);
+  assert.equal(lists.length, 1);
+  assert.equal(controller.getState().cases.length, shown);
+  controller.stop();
+});
+
+// ---- the other findings of the final review --------------------------------
+
+test("a client's refused action gives way to a later refresh's error, as it always did", async () => {
+  const store = fakeStore({ cases: [sampleCase({ id: "case-a", stage: "submitted", revision: 1 })] });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-a");
+  store.failNext = coded("INELIGIBLE", "Not now.");
+  await assert.rejects(controller.runAction("RESPOND_DOCUMENT", {}));
+  assert.equal(controller.getState().error.message, "Not now.");
+  failingList(store);
+  await controller.refresh();
+  assert.equal(controller.getState().error.message, "The list.");
+  controller.stop();
+});
+
+for (const list of ["is read", "can't be read"])
+  test(`a case that is gone: its list ${list} again, and the error stays`, async () => {
+    const { controller, store, calls } = await onAllCases();
+    store.records.delete("case-a");
+    if (list === "can't be read") failingList(store);
+    const opening = controller.selectCase("case-a");
+    calls[0].reject(goneError());
+    await assert.rejects(opening);
+    await settle();
+    const state = controller.getState();
+    assert.equal(state.screen, "office-cases");
+    assert.equal(state.error.message, "This case is gone.");
+    assert.equal(state.retryable, false);
+    assert.deepEqual(state.cases.map(({ id }) => id), list === "is read" ? ["case-b"] : ["case-a", "case-b"]);
+    controller.stop();
+  });
+
+test("a Send whose person signed out meanwhile does not say it was sent", async () => {
+  const { controller, store } = await startOffice({ answers: { tp_first_name: "Mei" } });
+  await controller.openAddCase();
+  controller.editAnswers(makeSampleAnswers());
+  controller.togglePanel("confirmed");
+  const act = store.act;
+  let land;
+  store.act = async (action) => {
+    if (action.type === "SUBMIT") await new Promise((resolve) => { land = resolve; });
+    return act(action);
+  };
+  const sending = controller.saveOfficeDraft({ send: true });
+  await until(() => land);
+  await controller.signOut();
+  land();
+  assert.deepEqual(await sending, { sent: false, reason: "left" });
+  assert.equal(controller.getState().screen, "access");
+  controller.stop();
+});
+
+for (const [name, write] of [
+  ["a contact", (controller) => controller.logContact("case-b", CONTACT_ENTRY)],
+  ["a help request", (controller) => controller.runAssistanceAction("CLAIM", "item-1")],
+  ["a label", (controller) => controller.toggleCaseLabel("case-b", "label-a", true)],
+])
+  test(`${name} written after a row action's failure takes its envelope: a later error can't send it`, async () => {
+    const { controller, store, calls, record, acts, pressed } = await rowActionOut({
+      held: "case-b",
+      assistance: [{ id: "item-1", revision: 1, status: "open" }],
+    });
+    acts[0].refuse(offline());
+    await assert.rejects(pressed);
+    assert.equal(controller.getState().retryable, true);
+    await answerReads(calls, record, write(controller));
+    assert.equal(controller.getState().error, null);
+    failingList(store);
+    await answerReads(calls, record, controller.refresh());
+    assert.equal(controller.getState().error.message, "The list.");
+    assert.equal(controller.getState().retryable, false);
+    assert.equal(await controller.retryLast(), null);
+    assert.equal(acts.length, 1);
+    controller.stop();
+  });
