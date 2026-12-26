@@ -3,7 +3,7 @@
 ### Requirement: Follow-ups and All cases are compact when their tables don't fit
 Whenever the Follow-ups or All cases list is too narrow for its table (a phone, a tablet, or a laptop window with the side menu open), it SHALL use the work board's compact layout: the client number and name together, then one small grey line, then the labels, with a thin line between rows, no box around a row, and the row's button small and outlined at the right.
 
-- **Follow-ups** SHALL keep the task type, how long the task has waited (still amber or red when late), what is needed, the language, the contact preference, and every action with the reason when one can't be used. A help request with no case SHALL show its name or words in place of the client.
+- **Follow-ups** SHALL keep the task type, how long the task has waited (still amber or red when late), what is needed, the language, the contact preference, the case's stage in plain words on the grey line, and every action with the reason when one can't be used. When the stage's words are the same as the task type's, only screen readers SHALL get the stage. A help request with no case SHALL show its name or words in place of the client.
 - **All cases** SHALL keep the stage, the phone, the preparer and the reviewer, side by side where there is room, and the language, service and day of last update on the grey line.
 
 Screen readers SHALL still hear what each value is. Every button on these lists SHALL be at least 44 px tall while they are compact. From 360 px, nothing SHALL be cut off or scroll sideways, with long names and several labels too. Where the table fits, the lists SHALL show their tables. Each task type's tag in Follow-ups SHALL have a background and stay on one line, in the table and in the compact layout.
@@ -11,6 +11,10 @@ Screen readers SHALL still hear what each value is. Every button on these lists 
 #### Scenario: A task on a phone
 - **WHEN** an admin opens Follow-ups at 390 px, and #1054 Hua Li has waited 4 days for documents
 - **THEN** the row starts "#1054 Hua Li" on one line, then a small grey line, then the "Waiting for documents" tag on one line, what is needed, and its action at the right
+
+#### Scenario: The stage of a case in Follow-ups
+- **WHEN** an admin at 390 px reads a "Call the client" row whose case is being prepared, and a "Rejected" row
+- **THEN** the first row's grey line holds "Filing in progress (preparing)", and the second shows "Rejected" once, as its tag
 
 #### Scenario: All cases on a tablet
 - **WHEN** an admin opens All cases at 720 px

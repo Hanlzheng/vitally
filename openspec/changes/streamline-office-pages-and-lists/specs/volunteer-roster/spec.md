@@ -49,7 +49,7 @@ The Roster SHALL list every volunteer with a roster entry for the workspace's cu
 - "Form 13615 to review" when their Form 13615 sent date is set, and "Photo ID to review" when their photo ID sent date is set, whether or not they are cleared;
 - an Edit button.
 
-Only what needs attention SHALL be colored: Not cleared, an upload to review, and an account that isn't active. The row SHALL NOT show the name the volunteer signed in with; the Edit drawer does.
+Apart from the Remote mark, only what needs attention SHALL be colored: Not cleared, an upload to review, and an account that isn't active. The row SHALL NOT show the name the volunteer signed in with; the Edit drawer does.
 
 A volunteer with no roles SHALL show "No roles recorded", and one with no certificates SHALL show "None recorded". Each volunteer's row SHALL say whether they are cleared and, if not, why. The page SHALL show no season label. Roster records, including the sent dates, SHALL stay readable only by workspace admins.
 

@@ -23,7 +23,7 @@ When the site's `public-config.json` holds `"training": true`, every page SHALL 
 - **THEN** no page shows the strip
 
 ### Requirement: The training strip covers nothing
-The strip SHALL be plain text with no button. It SHALL stay at the top while the page scrolls, and SHALL NOT cover, or be covered by, the side menu, its button, a page's header or a page's controls, at any width from 360 px, with the side menu open or closed. It SHALL NOT be printed.
+The strip SHALL be plain text with no button. It SHALL stay at the top while the page scrolls, and SHALL NOT cover, or be covered by, the side menu, its button, a page's header or a page's controls, at any width from 360 px, with the side menu open or closed. The one exception is the very bottom of a staff page, where the page's footer pushes the side menu up, as it does without the strip. It SHALL NOT be printed.
 
 #### Scenario: The side menu on a phone
 - **WHEN** a volunteer opens the side menu at 390 px on the training site

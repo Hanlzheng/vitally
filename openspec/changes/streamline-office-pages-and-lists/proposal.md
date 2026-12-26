@@ -57,6 +57,7 @@ My profile, Season settings, Post an update and the Roster take more room and mo
 - `staff-page-layout`: compact Follow-ups and All cases, the Roster's menus, the case title
 - `staff-case-work`: finding by name, revealing a phone by tapping, a menu for each draft form
 - `draft-14446`: where staff find the draft
+- `service-pause`: a paused window shows the training strip too
 - `client-intake`: one scenario names the case page's Draft 13614-C menu
 
 ## Impact

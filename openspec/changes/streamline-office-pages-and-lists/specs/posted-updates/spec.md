@@ -28,6 +28,10 @@ A ceiling admin, cleared or not, SHALL have a "Post an update" link in the sideb
 
 Where there is room, the form and the Preview SHALL be side by side; otherwise the Preview SHALL be under the form. The Posted updates table SHALL show every column and action without scrolling sideways, as short lines where it doesn't fit. A Preview SHALL show the update as volunteers will see it, updated as the admin types, with a line naming the audience and whether confirmation is asked. When an existing update is edited, the form SHALL be filled with it and SHALL offer Cancel. A posted update's form SHALL also offer "Ask everyone to read it again". A successful save SHALL clear the form and show a confirmation message. A failed save SHALL keep what was typed. When an edit is refused with `CONFLICT` because another admin saved the update first, the screen SHALL read the update again, keep what was typed, take the update's current revision and status for the next save, and say "Another admin changed this update" with their current title and message. Saving again SHALL replace their version with the typed one; Cancel SHALL leave theirs. This SHALL hold for draft, posted and unpublished edits.
 
+#### Scenario: Enter in the title
+- **WHEN** an admin presses Enter in the Title box
+- **THEN** the update is saved as a draft, and nothing is posted
+
 #### Scenario: Post an update
 - **WHEN** an admin fills in an IRS policy update to All volunteers that asks for confirmation, and presses Post update
 - **THEN** it is posted, the form is cleared, a message says it was posted, and it appears at the top of the Posted updates table
