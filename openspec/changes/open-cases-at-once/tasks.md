@@ -15,4 +15,4 @@
 
 - [x] 3.1 Browser test: slow, failed, second click, going back, presses while opening; screenshots at 390 and 1280 px
 - [x] 3.2 Front-end guide
-- [ ] 3.3 `npm test` and a full CI run
+- [x] 3.3 `npm test` and a full CI run
