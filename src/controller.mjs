@@ -1757,9 +1757,11 @@ export function createController({
     show();
   }
 
-  // Both filter menus go back to everybody; the search stays.
-  function clearVolunteerFilters() {
-    state.volunteerFilters = { ...state.volunteerFilters, role: "all", show: "all" };
+  // The named filter menus go back to everybody; the search stays.
+  function clearVolunteerFilters(keys) {
+    const next = { ...state.volunteerFilters };
+    for (const key of keys) next[key] = "all";
+    state.volunteerFilters = next;
     state.openMenu = null;
     show();
   }

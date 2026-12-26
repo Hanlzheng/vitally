@@ -1612,7 +1612,8 @@ test("app.mjs wires the Roster's search, filter menus and Other language", () =>
     app,
     /case "set-volunteer-filter":\s*controller\.setVolunteerFilter\(target\.dataset\.filter, target\.dataset\.value\);\s*focusFilterButton\(\[target\.dataset\.filter\]\);/,
   );
-  assert.match(app, /case "clear-volunteer-filters":\s*controller\.clearVolunteerFilters\(\);\s*focusFilterButton\(\["role", "show"\]\);/);
+  const clear = app.slice(app.indexOf('case "clear-volunteer-filters":'), app.indexOf('case "clear-volunteer-filters":') + 250);
+  assert.match(clear, /const keys = target\.dataset\.keys\.split\(","\);\s*controller\.clearVolunteerFilters\(keys\);\s*focusFilterButton\(keys\);/);
   // The Other box shows or hides its field at once, and after every redraw
   // that put a tick back.
   const sync = app.slice(app.indexOf("function syncVolunteerOther("), app.indexOf("function syncVolunteerOther(") + 500);

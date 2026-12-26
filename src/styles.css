@@ -4651,9 +4651,6 @@ textarea::placeholder {
   .volunteer-find {
     flex: 1 1 100%;
   }
-  .volunteer-tabs:has(+ .volunteer-roster) .volunteer-tab {
-    min-height: var(--vt-tap);
-  }
 }
 /* The Workload's search. */
 .volunteer-toolbar {
@@ -4786,6 +4783,10 @@ textarea::placeholder {
   font-size: 16px;
   font-weight: 600;
 }
+/* The table's box scrolls sideways, which would clip a ring drawn outside. */
+.volunteer-edit .btn.text:focus-visible {
+  outline-offset: -3px;
+}
 /* Where the six columns don't fit, a volunteer is a few short lines: the name
    and Edit, then each field after its name. The headers are clipped, for
    screen readers only. */
@@ -4900,6 +4901,11 @@ textarea::placeholder {
 .volunteer-tab.current {
   border-bottom-color: var(--vt-primary);
   color: var(--vt-primary-hover);
+}
+@media (max-width: 600px) {
+  .volunteer-tab {
+    min-height: var(--vt-tap);
+  }
 }
 .volunteer-tab:focus-visible,
 .workload-sort:focus-visible,

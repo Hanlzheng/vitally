@@ -7304,19 +7304,26 @@ test("choosing a Roster filter closes its menu, and Clear leaves the search", as
   assert.equal(controller.getState().openMenu, null);
   controller.setVolunteerFilter("show", "uploads");
   controller.setOpenMenu("filter-show");
-  controller.clearVolunteerFilters();
+  controller.clearVolunteerFilters(["role", "show"]);
   assert.equal(controller.getState().openMenu, null);
   assert.deepEqual(controller.getState().volunteerFilters, { search: "mira", role: "all", show: "all" });
   controller.stop();
 });
 
-test("an open Roster menu stays open while the list is read again", async () => {
-  const { controller } = build({ store: rosterStore() });
+test("an open Roster menu stays open while the list is read again, also when the read fails", async () => {
+  const store = rosterStore();
+  const { controller } = build({ store });
   await controller.start();
   controller.navigate("office-volunteers");
   await controller.loadVolunteers();
   controller.setOpenMenu("filter-role");
   await controller.loadVolunteers();
+  assert.equal(controller.getState().openMenu, "filter-role");
+  assert.equal(controller.getState().lists.volunteers, "ready");
+  // And when that read fails: the list it had is still there.
+  store.failRead = Object.assign(new Error("offline"), { code: "OFFLINE" });
+  await controller.loadVolunteers();
+  assert.equal(controller.getState().error.code, "OFFLINE");
   assert.equal(controller.getState().openMenu, "filter-role");
   assert.equal(controller.getState().lists.volunteers, "ready");
   controller.stop();

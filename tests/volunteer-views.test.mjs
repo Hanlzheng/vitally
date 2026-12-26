@@ -251,6 +251,7 @@ test("a filter that is on tints its button and brings Clear; the search alone do
   assert.match(menuButtonOf(html, "role"), /class="menu-button is-on"[^>]*aria-label="Role: Preparer"/);
   assert.match(menuButtonOf(html, "show"), /class="menu-button"[^>]*aria-label="Show: Everyone"/);
   assert.equal(html.match(/data-action="clear-volunteer-filters"/g).length, 1);
+  assert.match(html, /id="clear-filters" data-keys="role,show"/);
   assert.doesNotMatch(html, /set-board-filter|data-action="clear-filters"|<select/);
   assert.doesNotMatch(renderRoster([volunteer()], { filters: { search: "mi" } }), /clear-volunteer-filters/);
 });

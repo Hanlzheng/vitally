@@ -3110,10 +3110,12 @@ if (!config?.configured) {
         controller.setVolunteerFilter(target.dataset.filter, target.dataset.value);
         focusFilterButton([target.dataset.filter]);
         break;
-      case "clear-volunteer-filters":
-        controller.clearVolunteerFilters();
-        focusFilterButton(["role", "show"]);
+      case "clear-volunteer-filters": {
+        const keys = target.dataset.keys.split(",");
+        controller.clearVolunteerFilters(keys);
+        focusFilterButton(keys);
         break;
+      }
       case "toggle-sidebar":
         {
           // Pinning needs no peek call: the render's applyPeek → setPinned(true)
