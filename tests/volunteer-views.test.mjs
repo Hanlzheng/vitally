@@ -104,7 +104,8 @@ test("the table has the spec's columns and a count", () => {
   });
   assert.match(html, /class="board-table people-table"/);
   const headers = [...html.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1].replace(/&#39;|&#x27;/g, "'"));
-  assert.deepEqual(headers, ["Volunteer", "Roles", "Certificates", "Languages", "Account", "Cleared", "Edit"]);
+  assert.deepEqual(headers, ["Volunteer", "Roles", "Certificates", "Languages", "Account", "Cleared"]);
+  assert.match(html, /<th scope="col"><span class="sr-only">Edit<\/span><\/th>/);
   assert.match(html, /2 of 2 volunteers/);
   assert.match(html, /data-action="open-edit-volunteer" data-volunteer-id="v-1"/);
 });
@@ -138,7 +139,7 @@ test("a row shows the Remote badge, the roles, the certificates and the language
   assert.match(d, /IT&amp;QR/);
   assert.match(d, /Mandarin/);
   assert.match(d, /Tagalog/);
-  assert.match(d, /mira@example\.test · 215-555-0101/);
+  assert.match(d, /mira@example\.test · <span class="volunteer-phone">215-555-0101<\/span>/);
   assert.doesNotMatch(html, /inactive/i);
 });
 
@@ -207,18 +208,80 @@ test("a list loading, a list that failed, and a filter with no matches each say 
   assert.match(byRole, /Nobody matches\./);
 });
 
-test("the toolbar has the role filter and the search box", () => {
-  const html = renderRoster([volunteer()], { list: "ready", filters: { search: "mi", role: "preparer" } });
-  assert.match(html, /<select[^>]*data-volunteer-filter="role"/);
-  for (const label of ["All roles", "Greeter", "Intaker", "Preparer", "Reviewer", "Admin"])
-    assert.match(html, new RegExp(`<option value="[a-z]+"[^>]*>${label}</option>`));
-  assert.match(html, /<option value="preparer" selected>Preparer<\/option>/);
-  assert.match(html, /<input[^>]*id="volunteer-search"/);
-  const search = html.match(/<input[^>]*id="volunteer-search"[^>]*>/)[0];
-  assert.match(search, /name="volunteerSearch"/);
-  assert.match(search, /type="search"/);
-  assert.match(search, /aria-label="Search volunteers"/);
-  assert.match(search, /value="mi"/);
+// The choices of one open filter menu: [value, ticked, words, count].
+const choicesOf = (html, key) =>
+  [
+    ...html
+      .match(new RegExp(`id="menu-filter-${key}-list"[^]*?</div>`))[0]
+      .matchAll(
+        /data-action="set-volunteer-filter" data-filter="(\w+)" data-value="(\w+)"[^>]*aria-checked="(\w+)"[^]*?class="menu-label">([^<]*)<[^]*?class="menu-count">(\d+)</g,
+      ),
+  ].map(([, filter, value, ticked, words, count]) => {
+    assert.equal(filter, key);
+    return [value, ticked === "true", words, Number(count)];
+  });
+const menuButtonOf = (html, key) => html.match(new RegExp(`<button[^>]*id="menu-filter-${key}"[^>]*>`))?.[0] ?? "";
+
+test("the role menu starts at All roles and counts each choice under the search and the other filter", () => {
+  const sentAt = "2026-11-20T15:00:00Z";
+  const list = [
+    volunteer({ id: "a", name: "Mira One", roles: ["preparer", "reviewer"], form13615SentAt: sentAt }),
+    volunteer({ id: "b", name: "Mira Two", roles: ["greeter"] }),
+    volunteer({ id: "c", name: "Noor", email: "noor@example.test", roles: ["preparer"], form13615SentAt: sentAt }),
+  ];
+  const plain = renderRoster(list, { filters: {}, openMenu: "filter-role" });
+  assert.match(menuButtonOf(plain, "role"), /class="menu-button"[^>]*aria-expanded="true" aria-label="Role: All roles"/);
+  assert.deepEqual(choicesOf(plain, "role"), [
+    ["all", true, "All roles", 3],
+    ["greeter", false, "Greeter", 1],
+    ["intaker", false, "Intaker", 0],
+    ["preparer", false, "Preparer", 2],
+    ["reviewer", false, "Reviewer", 1],
+    ["admin", false, "Admin", 0],
+  ]);
+  const narrowed = renderRoster(list, { filters: { search: "mira", show: "uploads", role: "greeter" }, openMenu: "filter-role" });
+  assert.deepEqual(
+    choicesOf(narrowed, "role").map(([value, , , count]) => [value, count]),
+    [["all", 1], ["greeter", 0], ["intaker", 0], ["preparer", 1], ["reviewer", 1], ["admin", 0]],
+  );
+});
+
+test("a filter that is on tints its button and brings Clear; the search alone does not", () => {
+  const html = renderRoster([volunteer()], { filters: { search: "mi", role: "preparer" } });
+  assert.match(menuButtonOf(html, "role"), /class="menu-button is-on"[^>]*aria-label="Role: Preparer"/);
+  assert.match(menuButtonOf(html, "show"), /class="menu-button"[^>]*aria-label="Show: Everyone"/);
+  assert.equal(html.match(/data-action="clear-volunteer-filters"/g).length, 1);
+  assert.doesNotMatch(html, /set-board-filter|data-action="clear-filters"|<select/);
+  assert.doesNotMatch(renderRoster([volunteer()], { filters: { search: "mi" } }), /clear-volunteer-filters/);
+});
+
+test("one row holds the menus, the search, Export CSV and Add a volunteer", () => {
+  const html = renderRoster([volunteer()], { filters: { search: "mi" } });
+  const row = html.slice(html.indexOf('class="volunteer-tools"'), html.indexOf('class="board-table-wrap"'));
+  const order = ['id="menu-filter-role"', 'id="menu-filter-show"', 'id="volunteer-search"', "export-roster-csv", "open-add-volunteer"];
+  const at = order.map((needle) => row.indexOf(needle));
+  assert.ok(at.every((place) => place >= 0), String(at));
+  assert.deepEqual([...at].sort((x, y) => x - y), at);
+  const search = row.match(/<input[^>]*id="volunteer-search"[^>]*>/)[0];
+  for (const part of ['name="volunteerSearch"', 'type="search"', 'placeholder="Name, email or phone"', 'aria-label="Name, email or phone"', 'value="mi"'])
+    assert.ok(search.includes(part), part);
+});
+
+test("Add a volunteer is in the Roster's row in every state of the list, once, and not in the page header", () => {
+  const uncleared = { ...cleared({ isAdmin: true }), cleared: false, missing: [{ kind: "photoId" }] };
+  const states = {
+    ready: {},
+    empty: { volunteers: [] },
+    "no match": { volunteerFilters: { search: "zzz", role: "all" } },
+    loading: { volunteers: [], lists: { volunteers: "loading" } },
+    failed: { volunteers: [], lists: { volunteers: "failed" } },
+    uncleared: { principal: { userId: "u1", workspaceId: "w1", access: "staff", personId: "p-sam", clearance: uncleared } },
+  };
+  for (const [name, state] of Object.entries(states)) {
+    const html = staffScreen(baseState(state));
+    assert.equal(html.match(/data-action="open-add-volunteer"/g)?.length, 1, name);
+    assert.ok(html.indexOf('data-action="open-add-volunteer"') > html.indexOf('class="volunteer-tools"'), name);
+  }
 });
 
 test("the Add drawer: every field by its name, works On site, email enabled", () => {
@@ -315,7 +378,7 @@ test("roster row shows the account column", () => {
     ["none", "invited", "active", "deactivated"].map((status, i) => withStatus(status, { id: `v-${i}`, name: `Person ${i}` })),
     { list: "ready", filters: {} },
   );
-  const cells = rowsOf(html).map((row) => row.match(new RegExp("</td><td>(Not created|Invited|Active|Deactivated)</td>"))?.[1]);
+  const cells = rowsOf(html).map((row) => row.match(/<td data-label="Account">(?:<span[^>]*>)?(Not created|Invited|Active|Deactivated)</)?.[1]);
   assert.deepEqual(cells, ["Not created", "Invited", "Active", "Deactivated"]);
 });
 
@@ -433,16 +496,15 @@ test("the drawer says the last account result, and the confirmation asks before 
   assert.match(html, /Deactivate this account?/);
 });
 
-test("Signed in as shows in the row's Account cell and in the drawer, escaped", () => {
+test("Signed in as shows in the drawer, escaped, and not in the row", () => {
   const signed = withStatus("active", { signedInName: "Mira <b>P</b>" });
   const [row] = rowsOf(renderRoster([signed], { list: "ready", filters: {} }));
-  assert.match(row, /<td>Active<span class="volunteer-signed-in">Signed in as Mira &lt;b&gt;P&lt;\/b&gt;<\/span><\/td>/);
+  assert.match(row, /<td data-label="Account">Active<\/td>/);
+  assert.doesNotMatch(row, /Signed in as/);
   const section = accountPart(volunteerDrawerBody({ volunteer: signed, isNew: false, ui: {} }));
   assert.match(section, /<p class="volunteer-signed-in">Signed in as Mira &lt;b&gt;P&lt;\/b&gt;<\/p>/);
   assert.doesNotMatch(section, /<b>P/);
   // No name given yet: no line.
-  const [plain] = rowsOf(renderRoster([withStatus("invited")], { list: "ready", filters: {} }));
-  assert.doesNotMatch(plain, /Signed in as/);
   assert.doesNotMatch(accountPart(drawerFor("invited")), /Signed in as/);
 });
 
@@ -699,16 +761,36 @@ test("the drawer's Admin tick follows whether the signed-in person is a site coo
 
 // ---- uploads to review (change add-clearance-uploads) ----
 
-test("the toolbar has a Show select", () => {
-  const html = renderRoster([volunteer()], { list: "ready", filters: { show: "uploads" } });
-  assert.match(html, /<select id="volunteer-show-filter" data-volunteer-filter="show">/);
-  const options = [...html.match(/id="volunteer-show-filter"[^]*?<\/select>/)[0].matchAll(/<option value="([^"]*)"( selected)?>([^<]*)</g)];
-  assert.deepEqual(options.map((m) => [m[1], Boolean(m[2]), m[3]]), [
-    ["all", false, "Everyone"],
-    ["uploads", true, "Uploads to review"],
+test("the Show menu offers Everyone and Uploads to review", () => {
+  const list = [volunteer({ id: "a", photoIdSentAt: "2026-11-20T15:00:00Z" }), volunteer({ id: "b" })];
+  const html = renderRoster(list, { filters: { show: "uploads" }, openMenu: "filter-show" });
+  assert.deepEqual(choicesOf(html, "show"), [
+    ["all", false, "Everyone", 2],
+    ["uploads", true, "Uploads to review", 1],
   ]);
-  const plain = renderRoster([volunteer()], { list: "ready", filters: {} });
-  assert.match(plain, /<option value="all" selected>Everyone/);
+  assert.match(menuButtonOf(html, "show"), /is-on/);
+});
+
+test("only what needs attention carries the attention class", () => {
+  const attention = (v) =>
+    [...renderRoster([v], { filters: {} }).matchAll(/class="volunteer-attention">([^<]*)</g)].map((match) => match[1]);
+  const account = (status) => ({ account: { status, revision: 1 } });
+  assert.deepEqual(attention(volunteer(account("active"))), []);
+  assert.deepEqual(attention(volunteer({ ...account("active"), roles: [], certificates: [] })), []);
+  assert.deepEqual(attention(volunteer(account("invited"))), ["Invited"]);
+  assert.deepEqual(attention(volunteer(account("none"))), ["Not created"]);
+  assert.deepEqual(attention(volunteer(account("deactivated"))), ["Deactivated"]);
+  assert.deepEqual(
+    attention(volunteer({ ...account("active"), cleared: false, missing: ["form13615"], form13615SentAt: "2026-11-20T15:00:00Z" })),
+    ["Not cleared", "Form 13615 to review"],
+  );
+});
+
+test("roles and certificates are plain text, and Edit is a text button named for the volunteer", () => {
+  const [row] = rowsOf(renderRoster([volunteer({ roles: ["preparer", "reviewer"], certificates: ["vsc", "itqr"] })], { filters: {} }));
+  assert.match(row, /<td data-label="Roles">Preparer, Reviewer<\/td><td data-label="Certificates">VSC, IT&amp;QR<\/td>/);
+  assert.doesNotMatch(row, /chip/);
+  assert.match(row, /<button[^>]*class="btn text"[^>]*aria-label="Edit Mira Patel"[^>]*>Edit<\/button>/);
 });
 
 test("the Show filter narrows the rows", () => {
@@ -725,11 +807,11 @@ test("a row says Form 13615 to review and Photo ID to review", () => {
   const sentAt = "2026-11-20T15:00:00Z";
   const rows = (v) => renderRoster([v], { list: "ready", filters: {} });
   const uncleared = rows(volunteer({ cleared: false, missing: ["form13615"], form13615SentAt: sentAt }));
-  assert.match(uncleared, /Not cleared<\/span> <span class="muted">Form 13615 missing<\/span> <span class="volunteer-to-review">Form 13615 to review<\/span>/);
+  assert.match(uncleared, /Not cleared<\/span> <span class="muted">Form 13615 missing<\/span> <span class="volunteer-attention">Form 13615 to review<\/span>/);
   const clearedRow = rows(volunteer({ cleared: true, photoIdSentAt: sentAt }));
-  assert.match(clearedRow, /Cleared<\/span> <span class="volunteer-to-review">Photo ID to review<\/span>/);
+  assert.match(clearedRow, /Cleared<\/span> <span class="volunteer-attention">Photo ID to review<\/span>/);
   assert.match(rows(volunteer({ form13615SentAt: sentAt, photoIdSentAt: sentAt })), /Form 13615 to review, Photo ID to review/);
-  assert.doesNotMatch(rows(volunteer()), /volunteer-to-review/);
+  assert.doesNotMatch(rows(volunteer()), /to review</);
 });
 
 test("the drawer shows Form 13615 sent Nov 20 with Mark reviewed", () => {
@@ -946,11 +1028,11 @@ test("the volunteer dialog for a pick is the Add drawer filled from the earlier 
 });
 
 test("the Roster's Export CSV is on with rows and off when nothing passes the filters", () => {
-  const on = renderRoster([volunteer()], { list: "ready", filters: {}, exportable: true });
+  const on = renderRoster([volunteer()], { list: "ready", filters: {} });
   const onButton = on.match(/<button[^>]*data-action="export-roster-csv"[^>]*>[\s\S]*?<\/button>/)[0];
   assert.match(onButton, /Export CSV/);
   assert.doesNotMatch(onButton, /disabled/);
-  const off = renderRoster([volunteer()], { list: "ready", filters: { search: "zzz" }, exportable: true });
+  const off = renderRoster([volunteer()], { list: "ready", filters: { search: "zzz" } });
   assert.match(off.match(/<button[^>]*data-action="export-roster-csv"[^>]*>/)[0], /disabled/);
   const page = staffScreen(baseState());
   assert.match(page, /data-action="export-roster-csv"/);

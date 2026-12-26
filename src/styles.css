@@ -4554,48 +4554,114 @@ textarea::placeholder {
 }
 
 /* Volunteers: the Roster */
-/* The page reuses .board-table and the drawer .office-drawer; these are only
-   what they lack. The chips are neutral on purpose: the records grant nothing,
-   so no colour may read as cleared or missing. */
+/* One row of tools, then a plain table. Colour marks only what needs
+   attention, and the words say it too. */
 .volunteer-roster {
-  padding: 20px 22px;
+  padding: 14px 24px 18px;
   border-color: var(--vt-line);
   border-radius: var(--vt-radius);
-}
-.volunteer-roster h2 {
-  font-size: 17px;
-  letter-spacing: 0;
-  margin-bottom: 14px;
 }
 .volunteer-roster .board-foot {
   margin: 10px 0 0;
   font-size: 13px;
   color: var(--vt-muted);
 }
+/* The menus at the left; the search and the two buttons at the right, or on a
+   line of their own when they don't fit beside the menus. The row is no
+   container: an open menu longer than a short page couldn't be scrolled to. */
+.volunteer-tools,
+.volunteer-tools-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.volunteer-tools {
+  margin: 0 0 8px;
+}
+.volunteer-tools .filter-menus {
+  flex: 1 1 auto;
+  margin: 0 0 0 -12px;
+}
+.volunteer-tools .btn:not(.text) {
+  min-height: 40px;
+  padding: 6px 14px;
+  gap: 6px;
+}
+.volunteer-tools > .btn {
+  margin-left: auto;
+}
+.volunteer-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 15.6em;
+  max-width: 100%;
+  height: 40px;
+  padding-left: 10px;
+  border: 1px solid var(--vt-line);
+  border-radius: 10px;
+  background: var(--vt-surface);
+  color: var(--vt-muted);
+}
+.volunteer-find:focus-within {
+  border-color: var(--vt-primary);
+  box-shadow: 0 0 0 2px var(--vt-primary-soft);
+}
+.volunteer-find .icon {
+  flex: none;
+}
+.volunteer-find input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font-size: 15px;
+}
+.volunteer-find input::placeholder {
+  color: var(--vt-muted);
+  font-size: inherit;
+}
+/* The box around it shows the focus. */
+.volunteer-find input[type="search"]:focus {
+  outline: 0;
+  box-shadow: none;
+}
+@media (max-width: 800px) {
+  .volunteer-tools .btn:not(.text) {
+    min-height: var(--vt-tap);
+  }
+  .volunteer-find {
+    height: calc(var(--vt-tap) + 2px); /* 44 px inside the border */
+  }
+  .volunteer-find input[type="search"] {
+    font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  .volunteer-roster {
+    padding: 14px 16px 16px;
+  }
+  .volunteer-tools-end,
+  .volunteer-find {
+    flex: 1 1 100%;
+  }
+  .volunteer-tabs:has(+ .volunteer-roster) .volunteer-tab {
+    min-height: var(--vt-tap);
+  }
+}
+/* The Workload's search. */
 .volunteer-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
   margin: 0 0 14px;
-}
-.volunteer-toolbar .pool-filter {
-  flex: 0 1 220px;
-  min-width: 0;
-  margin: 0;
-}
-.volunteer-toolbar .pool-filter > span {
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 4px;
-  color: var(--vt-muted);
-}
-.volunteer-toolbar #volunteer-search {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-.volunteer-toolbar .volunteer-export {
-  margin-left: auto;
 }
 /* The Add drawer's returning-volunteer picker. */
 .returning-picker,
@@ -4656,41 +4722,116 @@ textarea::placeholder {
   font-size: 12px;
   color: var(--vt-muted);
 }
-.volunteer-roster .volunteer-row th {
-  font-weight: 600;
+.volunteer-roster .board-table-wrap {
+  container: roster-table / inline-size;
+  border: 0;
+  border-radius: 0;
 }
-.volunteer-roster .volunteer-contact {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--vt-muted);
+.volunteer-roster .board-table {
+  font-size: 16px;
 }
-/* "Signed in as …" under the account status, on its own line like the contact line. */
-.volunteer-roster td .volunteer-signed-in {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--vt-muted);
+.volunteer-roster .board-table thead th {
+  padding: 8px 14px 8px 0;
+  border-bottom: 1px solid var(--vt-line);
+  background: none;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .volunteer-roster .board-table td,
 .volunteer-roster .board-table tbody th {
+  padding: 9px 14px 9px 0;
   white-space: normal;
 }
-.volunteer-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+.volunteer-roster .board-table tbody tr:first-child > * {
+  border-top: 0;
 }
-.volunteer-chip {
+.volunteer-roster .volunteer-row th {
+  min-width: 190px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.volunteer-roster .volunteer-row td {
+  overflow-wrap: break-word;
+}
+.volunteer-roster .volunteer-contact {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--vt-muted);
+}
+/* A phone number or a status moves to the next line whole. */
+.volunteer-roster .volunteer-phone,
+.volunteer-attention {
   display: inline-block;
-  padding: 2px 8px;
-  border: 1px solid var(--vt-line);
-  border-radius: 999px;
-  background: var(--vt-background);
-  color: var(--vt-ink);
-  font-size: 12px;
+}
+.volunteer-roster td[data-label="Account"] {
   white-space: nowrap;
+}
+.volunteer-roster .volunteer-row .muted {
+  font-size: 14px;
+}
+.volunteer-attention {
+  color: var(--vt-age-soon-ink);
+  font-weight: 600;
+}
+.volunteer-roster .board-table .volunteer-edit {
+  padding-right: 0;
+  text-align: right;
+}
+.volunteer-edit .btn.text {
+  min-height: 40px;
+  padding: 0 6px;
+  color: var(--vt-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+/* Where the six columns don't fit, a volunteer is a few short lines: the name
+   and Edit, then each field after its name. The headers are clipped, for
+   screen readers only. */
+@container roster-table (max-width: 760px) {
+  .volunteer-roster .board-table,
+  .volunteer-roster .board-table tbody {
+    display: block;
+  }
+  .volunteer-roster .board-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .volunteer-roster .volunteer-row {
+    position: relative;
+    display: block;
+    padding: 10px 0;
+    border-top: 1px solid var(--vt-line);
+  }
+  .volunteer-roster .board-table .volunteer-row > * {
+    display: block;
+    padding: 2px 0;
+    border: 0;
+  }
+  .volunteer-roster .board-table .volunteer-row th {
+    min-width: 0;
+    padding-right: 60px;
+  }
+  .volunteer-roster .volunteer-row td[data-label]::before {
+    color: var(--vt-muted);
+    content: attr(data-label) ": ";
+    font-size: 14px;
+  }
+  .volunteer-roster .board-table .volunteer-row .volunteer-edit {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    padding: 0;
+  }
+  .volunteer-edit .btn.text {
+    min-width: var(--vt-tap);
+    min-height: var(--vt-tap);
+  }
 }
 .remote-badge {
   display: inline-block;
@@ -4717,20 +4858,8 @@ textarea::placeholder {
   gap: 8px 12px;
   margin-top: 18px;
 }
-/* Uploads to review (change add-clearance-uploads, design D7): the Roster's
-   note stands out from the muted missing list, in the attention colours the
-   Workload's stalled chip uses; the drawer's sent line keeps its Mark reviewed
-   beside the text. */
-.volunteer-to-review {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 5px;
-  background: var(--vt-attention-bg);
-  color: var(--vt-age-soon-ink);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
+/* The drawer's sent line keeps its Mark reviewed beside the text (change
+   add-clearance-uploads, design D7). */
 .volunteer-sent {
   display: flex;
   flex-wrap: wrap;

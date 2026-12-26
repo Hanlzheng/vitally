@@ -55,8 +55,18 @@ export function menu({ id, label, items, open = false, on = false, name = "", cl
  *
  * @param {string}  args.defaultValue the choice that narrows nothing
  * @param {boolean} args.always       for a filter whose two choices are a real choice
+ * @param {string}  args.action       for a list whose filters aren't the board's
  */
-export function filterMenu({ key, value, options, open = false, name = "", defaultValue = "all", always = false }) {
+export function filterMenu({
+  key,
+  value,
+  options,
+  open = false,
+  name = "",
+  defaultValue = "all",
+  always = false,
+  action = "set-board-filter",
+}) {
   const on = value !== defaultValue;
   if (!on && !open && !always && options.length < 3) return "";
   // A saved choice that no row has any more: still shown and ticked, at 0.
@@ -69,7 +79,7 @@ export function filterMenu({ key, value, options, open = false, name = "", defau
     on,
     items: listed.map(([option, label, count, indent = false]) => ({
       label,
-      action: "set-board-filter",
+      action,
       attrs: `data-filter="${esc(key)}" data-value="${esc(option)}"`,
       count,
       checked: option === value,
@@ -79,8 +89,8 @@ export function filterMenu({ key, value, options, open = false, name = "", defau
 }
 
 // Turns off one list's filters (`keys`), and nobody else's.
-export const clearFilters = (keys, on) =>
-  on ? button("Clear", "clear-filters", "text", `id="clear-filters" data-keys="${esc(keys.join(","))}"`) : "";
+export const clearFilters = (keys, on, { action = "clear-filters" } = {}) =>
+  on ? button("Clear", action, "text", `id="clear-filters" data-keys="${esc(keys.join(","))}"`) : "";
 
 // Which of `items` is `was` after a redraw, or -1. Each is `{id, radio, key,
 // label}`, `key` the item's data. A choice is what it chooses. An action is its

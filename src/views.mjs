@@ -433,10 +433,9 @@ const rosterPage = (state, { workload = false } = {}) => {
       : renderRoster(state.volunteers ?? [], {
           list: state.lists?.volunteers ?? "ready",
           filters: state.volunteerFilters ?? {},
-          exportable: true,
+          openMenu: state.openMenu ?? null,
         });
-  const actions = tab === "roster" ? button(`${icon("plus")} Add a volunteer`, "open-add-volunteer", "primary") : "";
-  return frame(state, { title: "Volunteers", actions }, `${when(workload, volunteerTabs(tab, { workload }))}${panel}`);
+  return frame(state, { title: "Volunteers" }, `${when(workload, volunteerTabs(tab, { workload }))}${panel}`);
 };
 
 // Post an update (change add-posted-updates): for a workspace admin, cleared or not.

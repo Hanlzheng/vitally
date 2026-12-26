@@ -104,6 +104,13 @@ test("Clear names the filters it turns off, and shows only when one is on", () =
   );
 });
 
+test("a list outside the work lists names its own actions", () => {
+  const html = languages({ action: "set-volunteer-filter" });
+  assert.equal([...html.matchAll(/data-action="set-volunteer-filter" data-filter="language"/g)].length, 3);
+  assert.doesNotMatch(html, /set-board-filter/);
+  assert.match(clearFilters(["role", "show"], true, { action: "clear-volunteer-filters" }), /data-action="clear-volunteer-filters"/);
+});
+
 // What app.mjs reads from an item before and after a redraw.
 const action = (label, key = `{"action":"mark-card","status":"${label}"}`, id = "menu-doc-w2-0") => ({ id, radio: false, key, label });
 const choice = (value, id) => ({ id, radio: true, key: `{"value":"${value}"}`, label: value });

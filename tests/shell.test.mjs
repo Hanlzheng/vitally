@@ -1600,14 +1600,19 @@ test("app.mjs opens the volunteer drawer clean, for Add and for Edit", () => {
   assert.match(open, /openDialog\("volunteer", id \? \{ volunteerId: id \} : null, describeFocus\(target\)\)/);
 });
 
-test("app.mjs wires the Roster's search, role filter and Other language", () => {
+test("app.mjs wires the Roster's search, filter menus and Other language", () => {
   const app = appSource();
   assert.match(app, /field\.name === "volunteerSearch"/);
   assert.match(app, /controller\.setVolunteerFilter\("search", field\.value\)/);
   assert.match(app, /#volunteer-search/);
   assert.match(app, /setSelectionRange\(/);
-  assert.match(app, /select\[data-volunteer-filter\]/);
-  assert.match(app, /controller\.setVolunteerFilter\(field\.dataset\.volunteerFilter, field\.value\)/);
+  assert.doesNotMatch(app, /data-volunteer-filter/);
+  // A choice or Clear gives the keyboard back to a menu's button.
+  assert.match(
+    app,
+    /case "set-volunteer-filter":\s*controller\.setVolunteerFilter\(target\.dataset\.filter, target\.dataset\.value\);\s*focusFilterButton\(\[target\.dataset\.filter\]\);/,
+  );
+  assert.match(app, /case "clear-volunteer-filters":\s*controller\.clearVolunteerFilters\(\);\s*focusFilterButton\(\["role", "show"\]\);/);
   // The Other box shows or hides its field at once, and after every redraw
   // that put a tick back.
   const sync = app.slice(app.indexOf("function syncVolunteerOther("), app.indexOf("function syncVolunteerOther(") + 500);
@@ -1662,7 +1667,8 @@ test("the Roster's styles: a hidden Other language field is really hidden, on to
   const hexes = (block.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).filter((hex) => hex.toLowerCase() !== "#fff");
   assert.deepEqual(hexes, []);
   assert.doesNotMatch(block, /border-(left|right)\s*:/, "no vertical lines in the table");
-  assert.doesNotMatch(block, /(?<![-\w])width:\s*\d+px/, "no fixed widths");
+  // 1px: the column headers, clipped where the table doesn't fit.
+  assert.doesNotMatch(block, /(?<![-\w])width:\s*(?!1px)\d+px/, "no fixed widths");
 });
 
 // The Workload (change add-volunteer-workload): app.mjs maps each of its

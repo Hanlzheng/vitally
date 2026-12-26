@@ -1752,6 +1752,14 @@ export function createController({
   function setVolunteerFilter(key, value) {
     if (key !== "search" && key !== "role" && key !== "show") return;
     state.volunteerFilters = { ...state.volunteerFilters, [key]: String(value ?? "") };
+    state.openMenu = null;
+    show();
+  }
+
+  // Both filter menus go back to everybody; the search stays.
+  function clearVolunteerFilters() {
+    state.volunteerFilters = { ...state.volunteerFilters, role: "all", show: "all" };
+    state.openMenu = null;
     show();
   }
 
@@ -6529,6 +6537,7 @@ export function createController({
     cancelInvitation,
     completeSiteCheck,
     setVolunteerFilter,
+    clearVolunteerFilters,
     pickReturningVolunteer,
     unpickReturningVolunteer,
     setReturningSearch,

@@ -7295,6 +7295,33 @@ test("setVolunteerFilter keeps the search and the role", async () => {
   controller.stop();
 });
 
+test("choosing a Roster filter closes its menu, and Clear leaves the search", async () => {
+  const { controller } = build({ store: rosterStore() });
+  await controller.start();
+  controller.setVolunteerFilter("search", "mira");
+  controller.setOpenMenu("filter-role");
+  controller.setVolunteerFilter("role", "reviewer");
+  assert.equal(controller.getState().openMenu, null);
+  controller.setVolunteerFilter("show", "uploads");
+  controller.setOpenMenu("filter-show");
+  controller.clearVolunteerFilters();
+  assert.equal(controller.getState().openMenu, null);
+  assert.deepEqual(controller.getState().volunteerFilters, { search: "mira", role: "all", show: "all" });
+  controller.stop();
+});
+
+test("an open Roster menu stays open while the list is read again", async () => {
+  const { controller } = build({ store: rosterStore() });
+  await controller.start();
+  controller.navigate("office-volunteers");
+  await controller.loadVolunteers();
+  controller.setOpenMenu("filter-role");
+  await controller.loadVolunteers();
+  assert.equal(controller.getState().openMenu, "filter-role");
+  assert.equal(controller.getState().lists.volunteers, "ready");
+  controller.stop();
+});
+
 test("a volunteer with a problem is not sent, and the drawer says why", async () => {
   const store = rosterStore();
   const { controller } = build({ store });

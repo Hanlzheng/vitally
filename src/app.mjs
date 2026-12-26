@@ -3105,6 +3105,15 @@ if (!config?.configured) {
         focusFilterButton(keys);
         break;
       }
+      // The Roster's own filters, which are not the work lists'.
+      case "set-volunteer-filter":
+        controller.setVolunteerFilter(target.dataset.filter, target.dataset.value);
+        focusFilterButton([target.dataset.filter]);
+        break;
+      case "clear-volunteer-filters":
+        controller.clearVolunteerFilters();
+        focusFilterButton(["role", "show"]);
+        break;
       case "toggle-sidebar":
         {
           // Pinning needs no peek call: the render's applyPeek → setPinned(true)
@@ -3664,11 +3673,6 @@ if (!config?.configured) {
     }
     if (field.matches?.("input[data-site-day]")) {
       syncSiteDays();
-      return;
-    }
-    if (field.matches?.("select[data-volunteer-filter]")) {
-      controller.setVolunteerFilter(field.dataset.volunteerFilter, field.value);
-      root.querySelector(`#${field.id}`)?.focus();
       return;
     }
     if (field.closest?.("#volunteer-form") && field.name === "certificate") {
