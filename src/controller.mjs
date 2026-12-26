@@ -46,6 +46,8 @@ import { readWorkspaceSide, writeWorkspaceSide } from "./workspace-side.mjs";
 import { volunteerProblem, profileProblem, withoutLostRoles, roleNeedsMessage, openWorkMessage, accountMessage, ADMIN_ROLE_MESSAGE, REMOVE_SELF_MESSAGE, REMOVE_SITE_COORDINATOR_MESSAGE } from "./volunteer-roster.mjs";
 import { emptyUpdateForm, toUpdateRequest, validateUpdate } from "./posted-updates.mjs";
 import { nowInput } from "./contact-log.mjs";
+import { caseName } from "./case-names.mjs";
+import { clientNumberLabel } from "./ui.mjs";
 import { seasonRefusalLines } from "./season-settings-views.mjs";
 import { seasonExportZip } from "./season-export.mjs";
 import { CHECK_IN_REFUSALS, hhmm } from "./volunteer-check-in.mjs";
@@ -698,6 +700,14 @@ export function createController({
   let openRun = null;
   // Try again of a case that failed to open: it opens the same case.
   let openRetry = null;
+  // Moves each time the person goes to another page or opens a case
+  // (`placeNow`).
+  let place = 0;
+  // A case action's refusal, recorded while another case's page had failed to
+  // open: it stays when that case comes back by itself (`loadSelected`).
+  let refusal = null;
+  // The cases with a list row's action out (`runRowAction`).
+  const rowActions = new Set();
   // A case action's envelope -> the opening it was sent from. Every "is this
   // still the draft the save was for?" compares openings, never case ids;
   // the opening stays out here because the envelope is the RPC's contract
@@ -1280,7 +1290,7 @@ export function createController({
         if (!dataLoaded) setLocalRetry(readUnloaded);
         else {
           dropLocalRetry();
-          state.error = null;
+          if (state.error !== refusal) state.error = null;
         }
       }
     }
@@ -3858,6 +3868,7 @@ export function createController({
   // Signing out drops every record this window holds, not just the session.
   function forgetUser() {
     signOuts += 1;
+    rowActions.clear();
     dropLocalRetry();
     // The next user's first Check again asks afresh.
     clearanceCheck = null;
@@ -4054,6 +4065,7 @@ export function createController({
     // read in place goes on.
     else if (state.openingCase) clearSelection();
     else if (openRun?.moves) openRun = null;
+    if (screen !== state.screen) place += 1;
     state.screen = screen;
     state.labelMenu = null;
     state.openMenu = null;
@@ -4264,6 +4276,7 @@ export function createController({
     // Another case opens on its Overview; the same case keeps its tab, which is
     // what a reload restores.
     const from = state.screen;
+    place += 1;
     if (state.selectedCaseId !== id) state.caseTab = "overview";
     // The case this window holds shows at once, and is read again quietly.
     const held = state.savedCase?.id === id;
@@ -4314,6 +4327,27 @@ export function createController({
     show(move && !run.moves);
     if (run.again) await refreshOpened();
     void startScreeningIfDue();
+  }
+
+  // Answers whether the person is still where they are now: they have gone to
+  // no other page, opened no case and opened no dialog since.
+  function placeNow() {
+    const at = place;
+    const { screen, dialog, workspaceSide: side } = state;
+    return () =>
+      place === at &&
+      state.screen === screen &&
+      state.workspaceSide === side &&
+      (state.dialog === null || state.dialog === dialog);
+  }
+
+  // Reads a case in place, for a dialog or a page that is about it. True when
+  // it is the case now held and the person is still where they pressed.
+  async function readInPlace(id) {
+    const reading = selectCase(id, { navigate: false });
+    const stayed = placeNow();
+    await reading;
+    return stayed() && state.savedCase?.id === id;
   }
 
   function openFailed(error, id, run) {
@@ -4539,7 +4573,7 @@ export function createController({
   async function openAddCase({ caseId = null } = {}) {
     requireStaffWindow("Only a volunteer can start an assisted application.");
     if (caseId) {
-      await selectCase(caseId, { navigate: false });
+      if (!(await readInPlace(caseId))) return;
       state.officeDraft = false;
       state.openAddSubsteps = ["before.ready"];
     } else if (state.workspace) {
@@ -5041,7 +5075,8 @@ export function createController({
     commitDraft(mergeIntoDraft(state.draftAnswers, { [group]: kept.length ? kept : null }));
   }
 
-  async function dispatch(action, { save = false, omit = null } = {}) {
+  // `about`: what an error says first, asked when it fails (`runRowAction`).
+  async function dispatch(action, { save = false, omit = null, about = null } = {}) {
     sentFrom.set(action, opening);
     state.busy = true;
     state.error = null;
@@ -5089,29 +5124,26 @@ export function createController({
         throw error;
       }
       if (save) state.saveState = "failed";
+      const said =
+        error?.code === "CONFLICT"
+          ? staffWindow() ? STAFF_CONFLICT_MESSAGE : CONFLICT_MESSAGE
+          : (error?.message ?? "Something went wrong.");
+      const message = `${about?.() ?? ""}${said}`;
       if (UNKNOWN_OUTCOME.includes(error?.code)) {
         // The server may already have applied it. The retry must be the same
         // envelope so the stored receipt answers instead of a second action.
-        pendingAction = { action, save, omit };
-        noteFailure(error);
+        pendingAction = { action, save, omit, about };
+        noteFailure(error, { message });
         // After noteFailure, which drops any older local retry and its flag.
         state.retryable = true;
       } else {
         pendingAction = null;
         state.retryable = false;
-        noteFailure(
-          error,
-          error?.code === "CONFLICT"
-            ? {
-                message:
-                  staffWindow()
-                    ? STAFF_CONFLICT_MESSAGE
-                    : CONFLICT_MESSAGE,
-              }
-            : undefined,
-        );
+        noteFailure(error, { message });
+        refusal = state.error;
         if (error?.code === "CONFLICT")
           await loadSelected().catch(() => {});
+        keepOpenRetry();
       }
       show();
       if (!pendingAction) void startScreeningIfDue();
@@ -5380,6 +5412,52 @@ export function createController({
       payload: payload ?? {},
     };
     return await dispatch(action);
+  }
+
+  // An action pressed on a list row (change open-cases-at-once, design D9). The
+  // case is the row's, fixed at the press: it is read here for its revision
+  // and never selected, so a case opened meanwhile can't receive the action.
+  // Answers `{ receipt, stayed, name }`: whether the person is still where
+  // they pressed, and the row's client number and name. The receipt is null
+  // when nothing was sent: this case's row action is still out, or they signed
+  // out. A failure says the name first once they have moved on.
+  async function runRowAction(caseId, type, payload) {
+    if (!CASE_ACTIONS.includes(type))
+      throw refuse("VALIDATION", "This step is not available.");
+    const stayed = placeNow();
+    const generation = signOuts;
+    const record = state.cases.find((entry) => entry?.id === caseId);
+    const name = record ? `${clientNumberLabel(record)} ${caseName(record)}` : "";
+    const about = () => (name && !stayed() ? `${name}: ` : "");
+    const unsent = { receipt: null, stayed: false, name };
+    if (rowActions.has(caseId)) return unsent;
+    rowActions.add(caseId);
+    try {
+      // As `runAction` does, so it pins the revision the start leaves behind.
+      if (screeningInFlight?.caseId === caseId) await screeningInFlight.promise.catch(() => {});
+      if (signOuts !== generation) return unsent;
+      let expectedRevision;
+      if (state.savedCase?.id === caseId) expectedRevision = pinRevision();
+      else {
+        try {
+          expectedRevision = Number((await store.getCase(caseId)).revision);
+        } catch (error) {
+          if (signOuts !== generation) return unsent;
+          noteLocalFailure({ code: error?.code, message: `${about()}${error?.message ?? "Something went wrong."}` });
+          refusal = state.error;
+          keepOpenRetry();
+          show();
+          throw error;
+        }
+        if (signOuts !== generation) return unsent;
+        noteConnected();
+      }
+      const action = { actionId: newActionId(), caseId, expectedRevision, type, payload: payload ?? {} };
+      const receipt = await dispatch(action, { about });
+      return { receipt, stayed: stayed(), name };
+    } finally {
+      rowActions.delete(caseId);
+    }
   }
 
   // A document card's mark or group (spec 2026-10-04 §6.3). On a draft, a
@@ -6614,8 +6692,11 @@ export function createController({
       show();
       return null;
     }
-    const { action, save, omit } = pendingAction;
-    if (!save || !formOpen()) return await dispatch(action, { save, omit });
+    const { action, save, omit, about } = pendingAction;
+    if (!save || !formOpen()) {
+      const receipt = await dispatch(action, { save, omit, about });
+      return about ? { ...receipt, about: about() } : receipt;
+    }
     // A save: one at a time, like any other.
     if (substepSaveInFlight) return null;
     takeFlag();
@@ -6803,6 +6884,8 @@ export function createController({
     saveAnswers,
     reconcileAnswers,
     runAction,
+    runRowAction,
+    readInPlace,
     setDocumentCard,
     setDocumentGroup,
     saveShadedSection,

@@ -1515,11 +1515,6 @@ if (!config) {
       }
       if (controller.getState().dirty && !(await controller.saveAnswers())) return;
     }
-    // A control on the work board names the case it belongs to. Opening it
-    // first is what gives the action its case id and its expected revision.
-    const boardCaseId = target.dataset.caseId;
-    if (boardCaseId && state.savedCase?.id !== boardCaseId)
-      await controller.selectCase(boardCaseId, { navigate: false });
     // The payload rules are a pure function of the control and its form.
     // The two forms with checkbox groups read repeated names as lists; every
     // other form keeps its reader.
@@ -1527,10 +1522,26 @@ if (!config) {
       ? formValuesWithLists
       : (formElement) => Object.fromEntries(new FormData(formElement));
     const { payload } = payloadFor(type, target.dataset, form ? readValues(form) : {});
+    // A list row's control names its case, and the action goes to that one
+    // whatever is opened meanwhile. A claim then opens it, unless the person
+    // has moved on: their page stays, and the message names the case.
+    const rowCaseId = target.dataset.caseId;
+    if (rowCaseId) {
+      const { receipt, stayed, name } = await controller.runRowAction(rowCaseId, type, payload);
+      if (!receipt) return;
+      const named = !stayed && name ? `${name}: ` : "";
+      if (STAFF_NOTICES[type]) notify("success", named + STAFF_NOTICES[type], by);
+      // A failure to open it is on its page.
+      if (stayed && CLAIMS.includes(type)) await controller.selectCase(rowCaseId).catch(() => {});
+      return;
+    }
+    // The case it was pressed for: the open dialog's, or the page's.
+    const caseId = state.dialogContext?.caseId ?? state.savedCase?.id ?? null;
     // The receipt is the evidence the action landed. Nothing is announced
-    // without it: a refusal throws before this line, and a `null` would mean
+    // without it: a refusal throws before this line, and a `null` means
     // nothing was sent at all.
-    const receipt = await controller.runAction(type, payload);
+    const receipt = await controller.runAction(type, payload, { caseId });
+    if (!receipt) return;
     // Sent: whatever was typed *for this action* is no longer a draft.
     clearFormDrafts(form);
     // The best-time form puts itself away once the change has landed (the
@@ -1580,11 +1591,9 @@ if (!config) {
       notify("success", t("toast.document_sent", {}, screenLang()), by);
       return;
     }
-    // A claim opens the case that was just taken on.
-    if (
-      CLAIMS.includes(type) &&
-      isStaffWindow(controller.getState().principal)
-    )
+    // A claim on the case page starts its page afresh, unless they have left it.
+    const now = controller.getState();
+    if (CLAIMS.includes(type) && isStaffWindow(now.principal) && now.screen === "staff-case" && now.savedCase?.id === caseId)
       controller.navigate("staff-case");
     if (receipt && STAFF_NOTICES[type]) notify("success", STAFF_NOTICES[type], by);
   }
@@ -2984,16 +2993,16 @@ if (!config) {
         // From the case page the button carries no case id and the dialog
         // opens at once. From a Follow-ups row it does: that case is read in
         // place (no navigation, so screening never starts from the queue)
-        // and the dialog opens only if it is the one now loaded.
+        // and the dialog opens only if it is the one now loaded and the
+        // person has not gone anywhere else. The dialog keeps its case's id.
         const opener = describeFocus(target);
         const caseId = target.dataset.caseId;
         const name = CASE_DIALOGS[target.dataset.action];
         if (caseId) {
           controller.dismissError();
-          await controller.selectCase(caseId, { navigate: false });
-          if (controller.getState().savedCase?.id !== caseId) break;
+          if (!(await controller.readInPlace(caseId))) break;
         }
-        openDialog(name, null, opener);
+        openDialog(name, { caseId: caseId ?? controller.getState().savedCase?.id ?? null }, opener);
         break;
       }
       case "open-close-unsigned":
@@ -3009,9 +3018,7 @@ if (!config) {
         const caseId = target.dataset.caseId;
         controller.dismissError();
         // A queue row carries no follow-up tasks, so the case is read in place.
-        await controller.selectCase(caseId, { navigate: false });
-        if (controller.getState().savedCase?.id === caseId)
-          openDialog("log-call", { caseId }, opener);
+        if (await controller.readInPlace(caseId)) openDialog("log-call", { caseId }, opener);
         break;
       }
       case "open-resolve-help":
@@ -3336,7 +3343,8 @@ if (!config) {
         // the controller answers null and says so on screen. "Sent again."
         // would be a claim that something left this window.
         const sent = await controller.retryLast();
-        if (sent && !sent.local) notify("success", t("toast.sent_again", {}, screenLang()), by);
+        const named = sent?.about ?? "";
+        if (sent && !sent.local) notify("success", named + t("toast.sent_again", {}, screenLang()), by);
         break;
       }
       case "retry-connection":

@@ -474,7 +474,7 @@ test("app.mjs handles every version-2 action and no longer moves the form by ste
   assert.ok(draftCatch.startsWith("} catch (error) {"), "the catch block was found");
   assert.doesNotMatch(draftCatch, /notify\(/, "a draft failure never toasts");
   assert.doesNotMatch(viewDraftFn, /const failure/);
-  assert.match(app, /const sent = await controller\.retryLast\(\);\s*if \(sent && !sent\.local\) notify\("success", t\("toast\.sent_again"/);
+  assert.match(app, /const sent = await controller\.retryLast\(\);\s*const named = sent\?\.about \?\? "";\s*if \(sent && !sent\.local\) notify\("success", named \+ t\("toast\.sent_again"/);
   assert.match(app, /addEventListener\("afterprint"/);
   for (const gone of [/goToStep\(/, /goToV2Step/, /"go-step"/, /still-title/, /\bstepStatus\(/, /rail-step-\$\{step\}-status/, /formStep/, /setFormStep/, /"edit-"/])
     assert.doesNotMatch(app, gone);
@@ -1100,6 +1100,23 @@ test("src/ fetches site files through siteUrl, never page-relative", () => {
   assert.doesNotMatch(views, /src="src\//);
 });
 
+// Change open-cases-at-once, design D9: tests/controller.test.mjs covers what
+// runRowAction and readInPlace do; this keeps the page going through them.
+test("app.mjs sends a row's action for the row's case, and a dialog's for the dialog's case", () => {
+  const app = appSource();
+  const run = app.slice(app.indexOf("async function runCaseAction("), app.indexOf("// ---- assistance actions"));
+  const row = run.slice(run.indexOf("if (rowCaseId) {"), run.indexOf("// The case it was pressed for"));
+  assert.match(run, /const \{ payload \} = payloadFor\([^\n]+\n[\s\S]*?const rowCaseId = target\.dataset\.caseId;/, "the payload is built before the row's case is read");
+  assert.match(row, /await controller\.runRowAction\(rowCaseId, type, payload\);\s+if \(!receipt\) return;/);
+  assert.match(row, /!stayed && name \? .+ : ""/, "the message names the case once they have moved on");
+  assert.match(row, /if \(stayed && CLAIMS\.includes\(type\)\) await controller\.selectCase\(rowCaseId\)/);
+  assert.equal(run.split("selectCase(").length, 2, "no case is opened before the action");
+  assert.match(run, /const caseId = state\.dialogContext\?\.caseId \?\? state\.savedCase\?\.id \?\? null;/);
+  assert.match(run, /await controller\.runAction\(type, payload, \{ caseId \}\);\s+if \(!receipt\) return;/);
+  const log = app.slice(app.indexOf('case "open-log-call":'), app.indexOf('case "open-resolve-help":'));
+  assert.match(log, /if \(await controller\.readInPlace\(caseId\)\) openDialog\("log-call", \{ caseId \}, opener\);/);
+});
+
 // Cleanup (version-2 save path): a Save that saved nothing for the open case
 // resolves to null. Save, Save & exit and Submit's save first then neither
 // say "Saved", nor leave, nor submit.
@@ -1439,7 +1456,7 @@ test("app.mjs opens, closes and announces the two e-file confirmations", () => {
   assert.match(app, /"open-mark-efiled": "mark-efiled"/);
   assert.match(app, /"open-record-filing-result": "record-filing-result"/);
   assert.match(app, /"open-return-to-signing": "return-to-signing"/);
-  assert.match(opener, /if \(caseId\) \{\s+controller\.dismissError\(\);\s+await controller\.selectCase\(caseId, \{ navigate: false \}\);\s+if \(controller\.getState\(\)\.savedCase\?\.id !== caseId\) break;\s+\}\s+openDialog\(name, null, opener\);/);
+  assert.match(opener, /if \(caseId\) \{\s+controller\.dismissError\(\);\s+if \(!\(await controller\.readInPlace\(caseId\)\)\) break;\s+\}\s+openDialog\(name, \{ caseId: caseId \?\? controller\.getState\(\)\.savedCase\?\.id \?\? null \}, opener\);/);
   // After a confirm the keyboard goes back to the opener, or, when its row has
   // left the queue, to the case title or the queue heading, whichever screen it is.
   assert.match(app, /if \(type === "MARK_READY_TO_EFILE" && receipt\) closeDialog\("#case-title, #office-queue-title"\);/);
