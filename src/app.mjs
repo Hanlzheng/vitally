@@ -3522,10 +3522,20 @@ if (!config?.configured) {
     true,
   );
 
+  // A masked phone shows its number while it has focus. A touch browser may not
+  // focus a span on a tap, or take the focus off it on a tap elsewhere. A locked
+  // mask has no tabindex: nothing happens.
+  document.addEventListener("pointerup", (event) => {
+    const open = document.activeElement;
+    if (event.pointerType === "touch" && open?.matches(".phone-mask") && !open.contains(event.target)) open.blur();
+  });
+
   root.addEventListener("click", async (event) => {
     // Who pressed, before anything is awaited (see `notify`).
     const by = signedInUserId();
     const shown = controller.getState().errorCount;
+    const phone = event.target.closest(".phone-mask[tabindex]");
+    if (phone && document.activeElement !== phone) phone.focus({ preventScroll: true });
     const caseTarget = event.target.closest("[data-case-action]");
     const assistTarget = event.target.closest("[data-assistance-action]");
     // A submit button inside a form is handled by the submit event, where the

@@ -3330,6 +3330,9 @@ export function createController({
     show();
   }
 
+  // Whose board filters and search this window holds.
+  let boardOwner = null;
+
   // Identity first, and only then the subscription: a refused or unreachable
   // principal must never open a channel, and staff reads happen only when the
   // principal says staff.
@@ -3409,6 +3412,13 @@ export function createController({
     state.authError = null;
     windowState.clearAccess();
     state.workspaceSide = readWorkspaceSide(principal.userId, { storage: localStorage }) ?? "office";
+    // Another account signed in without a sign-out here: the last one's search,
+    // maybe a client's name, isn't this one's.
+    if (boardOwner && boardOwner !== principal.userId) {
+      state.boardFilters = {};
+      state.boardSearchDraft = undefined;
+    }
+    boardOwner = principal.userId;
     restoreSession();
     // A staff window lands on the work board and a client on their applications,
     // unless this window was already somewhere this principal may be.
@@ -4077,7 +4087,8 @@ export function createController({
 
   // The work board's filters, one choice at a time. They are this window's
   // view of the same list everybody else sees, so they are stored beside the
-  // selection rather than sent anywhere.
+  // selection rather than sent anywhere. A search for a name isn't stored
+  // (window-state.mjs).
   function setBoardFilter(name, value) {
     if (name) setBoardFilters({ [name]: String(value ?? "") });
   }

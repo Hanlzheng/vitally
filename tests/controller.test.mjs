@@ -1492,6 +1492,56 @@ test("the board search draft survives a re-render but not a filter change", asyn
   controller.stop();
 });
 
+test("a searched name is this window's memory only; a client number or an Application ID is kept", async () => {
+  const shared = fakeSession();
+  const store = staffStore();
+  const { controller } = build({ store, sessionStorage: shared });
+  await controller.start();
+  const stored = () => shared.keys().map((key) => shared.raw(key)).join("\n");
+  controller.setBoardFilter("status", "review");
+  for (const name of ["garcia", "García-López", "李华", "garcia 1044", "1044 garcia"]) {
+    controller.setBoardSearchDraft(name);
+    controller.setBoardFilter("search", name);
+    assert.equal(controller.getState().boardFilters.search, name);
+    assert.ok(!stored().includes(name), name);
+    assert.doesNotMatch(stored(), /"search"/, name);
+  }
+  for (const kept of ["1044", "#1044", "VT-7K3L-9QWE", "7k3l"]) {
+    controller.setBoardFilter("search", kept);
+    assert.ok(stored().includes(`"search":"${kept}"`), kept);
+  }
+  // A name takes the last search's place in what is kept: neither comes back.
+  controller.setBoardFilter("language", "Cantonese");
+  controller.setBoardFilter("search", "garcia");
+  controller.stop();
+  const again = build({ store, sessionStorage: shared });
+  await again.controller.start();
+  assert.deepEqual(again.controller.getState().boardFilters, { status: "review", language: "Cantonese" });
+  again.controller.stop();
+});
+
+test("another account in this window starts without the last one's search", async () => {
+  const shared = fakeSession();
+  const store = staffStore();
+  const { controller } = build({ store, sessionStorage: shared });
+  await controller.start();
+  controller.setBoardFilter("search", "garcia");
+  controller.setBoardSearchDraft("garcia j");
+  controller.stop();
+  const first = await store.getPrincipal();
+  store.getPrincipal = async () => ({ ...first, userId: "p2" });
+  await controller.start();
+  assert.equal(controller.getState().principal.userId, "p2");
+  assert.deepEqual(controller.getState().boardFilters, {});
+  assert.equal(controller.getState().boardSearchDraft, undefined);
+  controller.setBoardFilter("search", "garcia");
+  controller.setBoardSearchDraft("garcia j");
+  await controller.signOut();
+  assert.deepEqual(controller.getState().boardFilters, {});
+  assert.equal(controller.getState().boardSearchDraft, undefined);
+  controller.stop();
+});
+
 test("starting a new application is explicit, idempotent and selects the new case", async () => {
   const store = fakeStore();
   let next = 0;

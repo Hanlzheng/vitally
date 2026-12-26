@@ -2647,3 +2647,23 @@ test("app.mjs closes the side menu when the window becomes narrow, and gives it 
   assert.match(app, /narrow: \(\) => narrow\.matches,/);
   assert.match(app, /narrow\.addEventListener\("change",[\s\S]{0,500}controller\.setSidebar\(false, \{ remember: false \}\)[\s\S]{0,300}controller\.restoreSidebar\(\)/);
 });
+
+test("a press on a masked phone focuses it, and a tap elsewhere lets it go", () => {
+  const app = readFileSync(fileURLToPath(new URL("../src/app.mjs", import.meta.url)), "utf8");
+  // A locked mask has no tabindex, so a press on it finds nothing.
+  assert.match(
+    app,
+    /const phone = event\.target\.closest\("\.phone-mask\[tabindex\]"\);\s*if \(phone && document\.activeElement !== phone\) phone\.focus\(\{ preventScroll: true \}\);/,
+  );
+  assert.match(
+    app,
+    /if \(event\.pointerType === "touch" && open\?\.matches\("\.phone-mask"\) && !open\.contains\(event\.target\)\) open\.blur\(\);/,
+  );
+});
+
+test("no staff text tells a phone to hover", () => {
+  for (const name of ["staff-views", "pool-views", "office-views", "admin-views", "volunteer-views", "views", "app"]) {
+    const source = readFileSync(fileURLToPath(new URL(`../src/${name}.mjs`, import.meta.url)), "utf8");
+    assert.doesNotMatch(source, /hover over|tab to a number/i, name);
+  }
+});

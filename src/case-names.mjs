@@ -10,6 +10,37 @@ export const joinedName = (answers) =>
     .filter(Boolean)
     .join(" ");
 
+// What a name is compared as: compatibility forms folded, accents and
+// apostrophes gone, lower case, and only its letters and digits, word by word.
+// Đ, Ł and Ø are letters of their own to Unicode, not a letter and an accent.
+const PLAIN = Object.freeze({ đ: "d", ł: "l", ø: "o" });
+const nameWords = (text) =>
+  String(text ?? "")
+    .normalize("NFKD")
+    .replace(/[\p{M}'’‘]/gu, "")
+    .toLowerCase()
+    .replace(/[đłø]/g, (letter) => PLAIN[letter])
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/**
+ * Whether `query` is part of the primary taxpayer's name. Each of its words is
+ * part of the first or the last name, in any order. One with Chinese characters
+ * is compared without spaces, with the family name first or last.
+ */
+export function nameMatches(answers, query) {
+  const words = nameWords(query);
+  if (!words.length) return false;
+  const text = (part) => (typeof part === "string" ? nameWords(part).join(" ") : "");
+  const first = text(answers?.tp_first_name);
+  const last = text(answers?.tp_last_name);
+  if (/\p{Script=Han}/u.test(words.join(""))) {
+    const asked = words.join("");
+    return [last + first, first + last].some((name) => name.replaceAll(" ", "").includes(asked));
+  }
+  return words.every((word) => first.includes(word) || last.includes(word));
+}
+
 export const caseName = (record) => joinedName(record?.answers) || "No name yet";
 
 /** The case page's title, as HTML. */

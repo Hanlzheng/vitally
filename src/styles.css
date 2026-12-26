@@ -2751,7 +2751,7 @@ textarea::placeholder {
 .board-search {
   display: flex;
   align-items: center;
-  width: 270px;
+  width: 300px;
   max-width: 100%;
   height: 40px;
   margin-left: auto;
@@ -3643,6 +3643,25 @@ textarea::placeholder {
     grid-row: 1;
     order: 0;
     justify-self: end;
+  }
+  /* The case page: Check in stays beside a name that fits on one line with it.
+     A longer name has the full width, and the control goes under it. */
+  .page-header:has(#case-title) {
+    display: flex;
+    gap: 6px 12px;
+  }
+  .page-heading > .page-back {
+    flex: 0 0 100%;
+  }
+  .app-main .page-heading > #case-title {
+    flex: 1 1 auto;
+    max-width: 100%;
+    font-size: 24px;
+    line-height: 1.2;
+  }
+  .page-header:has(#case-title) .checked-in {
+    flex: 0 0 100%;
+    margin-top: 0;
   }
 }
 /* end staff page header */

@@ -499,7 +499,7 @@ test("search results replace the tab, and empty states say what to do", () => {
   assert.match(board({ person: ALEX, filters: { search: "ZZZZ", language: "Polish" } }), />Show all languages</);
   assert.doesNotMatch(quiet, />Clear|Show all|Show every/);
   // The finished-case hint is always there.
-  assert.match(quiet, /find one by its client number or Application ID/);
+  assert.match(quiet, /find one by name, client number or Application ID/);
 });
 
 const boardChoice = (html, key, value) =>
@@ -1789,6 +1789,34 @@ test("the board search finds a client number in the current season, or an Applic
   assert.equal(matchesBoardSearch({ reference: "VT-AAAA-AAAA", clientNumber: null }, "93", 2025), false);
 });
 
+test("the board search finds a name, and an Application ID only by what can't be a short name", () => {
+  const jose = { tp_first_name: "José", tp_last_name: "García" };
+  const digits = { reference: "VT-7K3L-9QWE", clientNumber: 12, season: 2026, answers: jose };
+  const letters = { reference: "VT-ABCD-EFGH", clientNumber: 1044, season: 2026, answers: {} };
+  const found = (record, query) => matchesBoardSearch(record, query, 2026);
+  for (const q of ["garcia jose", "jo", "vt-7k3l", "7K3L", "7k", "9qwe"]) assert.equal(found(digits, q), true, q);
+  for (const q of ["1044", "#1044", "abcd", "vt-ab"]) assert.equal(found(letters, q), true, q);
+  // Up to three letters are looked for in names only.
+  for (const q of ["ab", "vt", "abc", "-", ""]) assert.equal(found(letters, q), false, q);
+  assert.equal(found({ ...letters, answers: { tp_first_name: "Abby" } }, "ab"), true);
+  // Digits are a client number and nothing else, in this season only.
+  assert.equal(found({ reference: "VT-1044-AAAA", clientNumber: 7, season: 2026, answers: { tp_first_name: "1044" } }, "1044"), false);
+  assert.equal(found({ ...letters, season: 2025 }, "1044"), false);
+});
+
+test("a name search reaches a case on no tab, and only the page's text and the box hold the name", () => {
+  const cases = [
+    boardCase({ id: "f-1", reference: "VT-FFFF-0001", stage: "efiled", answers: { tp_first_name: "José", tp_last_name: "García" } }),
+    boardCase({ id: "f-2", reference: "VT-FFFF-0002", stage: "preparation_ready", answers: { tp_first_name: "Wei", tp_last_name: "Chen" } }),
+  ];
+  const html = renderStaffBoard(cases, PEOPLE, { person: ALEX, filters: { search: "garc" } });
+  assert.match(html, /Search results/);
+  assert.match(html, /Showing 1 of 2 cases/);
+  assert.match(html, /data-reference="VT-FFFF-0001"/);
+  const none = renderStaffBoard([], PEOPLE, { person: ALEX, filters: { search: "zeferino" }, searchDraft: "zeferino" });
+  assert.deepEqual(none.match(/[\w-]+="[^"]*zeferino[^"]*"/g), ['value="zeferino"']);
+});
+
 test("searching a client number through the board finds a case on no tab", () => {
   const numbered = [
     boardCase({ id: "n-1", reference: "VT-NNNN-0093", stage: "received", clientNumber: 93, season: 2025 }),
@@ -1912,7 +1940,7 @@ test("in a board row the case link comes before the phone", () => {
 test("the board's note says why names show, how to find the rest, and that phones stay masked", () => {
   assert.ok(
     phoneBoard(ALEX).includes(
-      ">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by its client number or Application ID. Phone numbers stay masked: on cases you work on, hover over or tab to a number to see it.</p>",
+      ">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by name, client number or Application ID. Phone numbers stay masked: on cases you work on, select a number to see it.</p>",
     ),
   );
 });
@@ -1925,10 +1953,10 @@ test("the page's own title is the board's only heading, until a search", () => {
   assert.match(renderStaffBoard([], PEOPLE, { person: ALEX, list: "loading" }), /^<section class="panel staff-board" aria-label="Cases"><p/);
 });
 
-test("the board search box asks for a client number or an Application ID", () => {
+test("the board search box asks for a name, a client number or an Application ID", () => {
   const html = board({ person: ALEX });
-  assert.match(html, /<label class="sr-only" for="field-board-search">Find a client # or Application ID<\/label>/);
-  assert.match(html, /id="field-board-search"[^>]*placeholder="Client # or Application ID"/);
+  assert.match(html, /<label class="sr-only" for="field-board-search">Find a case by name, client # or Application ID<\/label>/);
+  assert.match(html, /id="field-board-search"[^>]*placeholder="Name, client # or Application ID"/);
   // The magnifier inside the box is the button; it has no visible word.
   const find = html.match(/<button id="board-search-submit"[^>]*>([^]*?)<\/button>/);
   assert.match(find[0], /type="submit" aria-label="Find"/);

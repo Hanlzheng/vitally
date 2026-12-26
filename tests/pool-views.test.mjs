@@ -389,7 +389,7 @@ test("the pool goes through the rule: a volunteer's unclaimed row, and no person
 test("the pool's note says why names show and phones stay masked", () => {
   assert.match(
     phonePool(ADMIN),
-    /Names are shown so you can recognize returning clients\. Phone numbers stay masked until you hover over or tab to them, so they don't show on a shared screen\./,
+    /Names are shown so you can recognize returning clients\. Phone numbers stay masked, so they don't show on a shared screen: select a number to see it\./,
   );
 });
 

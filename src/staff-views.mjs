@@ -22,7 +22,7 @@ import { defaultTaxYear } from "./tax-year.mjs";
 import { canLabelCase, canManageLabels, labelNameTaken, LABEL_COLORS } from "./case-labels.mjs";
 import { formatAnswer, sendable } from "./intake-form.mjs";
 import { clearFilters, filterMenu, menu } from "./menu.mjs";
-import { caseLink } from "./case-names.mjs";
+import { caseLink, nameMatches } from "./case-names.mjs";
 import { exitFormSource, exitFormNote } from "./exit-form-source.mjs";
 import { cardsFor, CARD_SUBSTEPS } from "./document-cards.mjs";
 import { serverAnswersV2, variantOf } from "./intake-views.mjs";
@@ -523,8 +523,11 @@ const inLanguageAndService = (record, chosen) =>
 
 // A query of digits (optionally after one "#") is a client number, matched
 // exactly and only in the current season once the workspace has told us which
-// that is (part 7 adds season changes). Anything else is an Application ID.
+// that is (part 7 adds season changes). Anything else is a name. It is looked
+// for in the Application ID too, unless it is only a few letters: those would
+// turn up by chance in other cases' IDs.
 const CLIENT_NUMBER_QUERY = /^#?(\d+)$/;
+const ID_QUERY = /^(?=.*[a-z\d])(?:.*[\d-]|.{4})/i;
 export function matchesBoardSearch(record, search, currentSeason = null) {
   const query = String(search ?? "").trim();
   const number = CLIENT_NUMBER_QUERY.exec(query);
@@ -533,7 +536,10 @@ export function matchesBoardSearch(record, search, currentSeason = null) {
       record?.clientNumber === Number(number[1]) &&
       (currentSeason == null || record?.season === currentSeason)
     );
-  return String(record?.reference ?? "").toUpperCase().includes(query.toUpperCase());
+  return (
+    nameMatches(record?.answers, query) ||
+    (ID_QUERY.test(query) && String(record?.reference ?? "").toUpperCase().includes(query.toUpperCase()))
+  );
 }
 
 const onTab = (record, chosen, personId) =>
@@ -543,7 +549,7 @@ const onTab = (record, chosen, personId) =>
 /**
  * The records one set of choices leaves on screen. A search looks across every
  * stage, tab or no tab, so a volunteer can reopen a submitted, approved or
- * closed case by its Application ID.
+ * closed case by its name, client number or Application ID.
  */
 export function filterCases(cases = [], filters, person = null, currentSeason = null) {
   const chosen = boardFilters(filters);
@@ -617,7 +623,7 @@ function boardTabs(chosen, counts) {
 // Enter or the magnifier searches; the magnifier is the form's submit button.
 function searchForm(chosen, ui = {}) {
   const value = ui.searchDraft !== undefined ? ui.searchDraft : chosen.search;
-  return `<form id="board-search-form" class="board-search" role="search"><label class="sr-only" for="field-board-search">Find a client # or Application ID</label><input id="field-board-search" name="boardSearch" type="search" value="${esc(value)}" placeholder="Client # or Application ID" autocomplete="off"><button id="board-search-submit" type="submit" aria-label="Find">${icon("search")}</button></form>`;
+  return `<form id="board-search-form" class="board-search" role="search"><label class="sr-only" for="field-board-search">Find a case by name, client # or Application ID</label><input id="field-board-search" name="boardSearch" type="search" value="${esc(value)}" placeholder="Name, client # or Application ID" autocomplete="off"><button id="board-search-submit" type="submit" aria-label="Find">${icon("search")}</button></form>`;
 }
 
 const who = (id, name, personId) =>
@@ -746,7 +752,7 @@ export function renderStaffBoard(cases = [], people = [], ui = {}) {
   )}</div>${when(
     !person,
     `<p class="staff-reason" role="note">${icon("user")} ${esc(NO_LINKED_VOLUNTEER)} Until then this board is read-only.</p>`,
-  )}${body}<p class="field-note board-note">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by its client number or Application ID. Phone numbers stay masked: on cases you work on, hover over or tab to a number to see it.</p></section>`;
+  )}${body}<p class="field-note board-note">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by name, client number or Application ID. Phone numbers stay masked: on cases you work on, select a number to see it.</p></section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -763,7 +769,7 @@ export const htmlRow = (label, html) =>
 
 // A client phone on a staff screen (D5, DESIGN.md §8): always masked first.
 // `allowed` is `canSeeContact`, the only rule. An allowed viewer reveals the
-// number on hover or focus (CSS only); it is a text node, never an attribute,
+// number on hover or focus (CSS only; app.mjs focuses it on a tap); it is a text node, never an attribute,
 // so screen readers read it. Anyone else gets the last four digits and a lock,
 // and the full number never reaches the page. `id` (allowed only) lets a
 // redraw put focus back, so a revealed number stays revealed. An empty phone

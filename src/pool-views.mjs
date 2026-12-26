@@ -241,5 +241,5 @@ export function renderCasePool(cases = [], people = [], ui = {}) {
         .map((record) => poolRow(record, now, person))
         .join("")}</tbody></table></div>`
     : emptyState({ icon: "folder", text: narrowed ? "No case matches these filters." : "No cases yet this season." });
-  return `<section class="panel case-pool" aria-label="Cases"><div class="filter-row"><div class="filter-menus" role="group" aria-label="Filters">${menus}</div>${actions}</div><p class="pool-summary" role="status">Showing ${shown.length} of ${all.length} cases</p>${body}<p class="field-note board-note">${icon("lock")} Names are shown so you can recognize returning clients. Phone numbers stay masked until you hover over or tab to them, so they don't show on a shared screen.</p></section>`;
+  return `<section class="panel case-pool" aria-label="Cases"><div class="filter-row"><div class="filter-menus" role="group" aria-label="Filters">${menus}</div>${actions}</div><p class="pool-summary" role="status">Showing ${shown.length} of ${all.length} cases</p>${body}<p class="field-note board-note">${icon("lock")} Names are shown so you can recognize returning clients. Phone numbers stay masked, so they don't show on a shared screen: select a number to see it.</p></section>`;
 }
