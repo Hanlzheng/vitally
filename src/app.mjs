@@ -1539,7 +1539,12 @@ if (!config) {
     // has moved on: their page stays, and the message names the case.
     const rowCaseId = target.dataset.caseId;
     if (rowCaseId) {
-      const { receipt, stayed, name } = await controller.runRowAction(rowCaseId, type, payload);
+      // Ending an earlier error redraws before anything is busy, which forgets
+      // the pressed button (`markPressed`): it is put back for the send.
+      const button = pressed;
+      const sending = controller.runRowAction(rowCaseId, type, payload);
+      pressed = button;
+      const { receipt, stayed, name } = await sending;
       if (!receipt) return;
       const named = !stayed && name ? `${name}: ` : "";
       if (STAFF_NOTICES[type]) notify("success", named + STAFF_NOTICES[type], by);

@@ -1109,7 +1109,7 @@ test("app.mjs sends a row's action for the row's case, and a dialog's for the di
   const run = app.slice(app.indexOf("async function runCaseAction("), app.indexOf("// ---- assistance actions"));
   const row = run.slice(run.indexOf("if (rowCaseId) {"), run.indexOf("// The case it was pressed for"));
   assert.match(run, /const \{ payload \} = payloadFor\([^\n]+\n[\s\S]*?const rowCaseId = target\.dataset\.caseId;/, "the payload is built before the row's case is read");
-  assert.match(row, /await controller\.runRowAction\(rowCaseId, type, payload\);\s+if \(!receipt\) return;/);
+  assert.match(row, /const button = pressed;\s+const sending = controller\.runRowAction\(rowCaseId, type, payload\);\s+pressed = button;\s+const \{[^}]+\} = await sending;\s+if \(!receipt\) return;/, "the pressed button survives the redraw that ends an earlier error");
   assert.match(row, /!stayed && name \? .+ : ""/, "the message names the case once they have moved on");
   assert.match(row, /if \(stayed && CLAIMS\.includes\(type\)\) await controller\.selectCase\(rowCaseId\)/);
   assert.equal(run.split("selectCase(").length, 2, "no case is opened before the action");

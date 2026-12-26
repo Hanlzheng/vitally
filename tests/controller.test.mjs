@@ -16273,3 +16273,197 @@ for (const [name, press, land] of [
     assert.equal(acts[1].action, acts[0].action);
     controller.stop();
   });
+
+// ---- a row action after its page (second review of Task 3) ----------------
+
+// Whoever signs in next in this window.
+async function nextUser({ controller, store }) {
+  store.principal = { ...store.principal, userId: "p2" };
+  await controller.verifyCode("123456");
+  await until(() => controller.getState().session === "present");
+}
+const failingList = (store) => {
+  store.listCases = async () => { throw coded("SERVER_ERROR", "The list."); };
+};
+
+for (const [name, send] of [
+  ["a row's action", (built) => pressRow(built.controller, "REMIND")],
+  ["the open case's action", (built) => built.controller.runAction("REMIND", {})],
+  ["a row's action sent again", async (built) => {
+    const first = pressRow(built.controller, "REMIND");
+    const { refuse } = built.acts.shift();
+    refuse(offline());
+    await assert.rejects(first);
+    built.again = true;
+    return built.controller.retryLast();
+  }],
+])
+  for (const end of ["fails", "lands"])
+    test(`${name} that ${end} after the person signed out says nothing, and the next user can't send it`, async () => {
+      const built = await onRows({ held: "case-a", auth: { ...idleAuth(), verifyCode: async () => ({ id: "user-2" }) } });
+      const { controller, store, calls, record } = built;
+      built.acts = holdActs(store);
+      const sending = send(built);
+      await until(() => built.acts.length && (built.again || !name.endsWith("again")));
+      await controller.signOut();
+      assert.equal(controller.getState().busy, false, "the sign-in screen's buttons work");
+      const { errorCount } = controller.getState();
+      if (end === "fails") built.acts[0].refuse(offline());
+      else built.acts[0].land();
+      const answer = await sending;
+      assert.equal(name === "a row's action" ? answer.receipt : answer, null);
+      const signedOut = controller.getState();
+      assert.equal(signedOut.screen, "access");
+      assert.equal(signedOut.error, null);
+      assert.equal(signedOut.errorCount, errorCount);
+      assert.equal(signedOut.retryable, false);
+      await answerReads(calls, record, nextUser(built));
+      failingList(store);
+      await controller.refresh();
+      assert.equal(controller.getState().error.message, "The list.");
+      assert.equal(controller.getState().retryable, false);
+      assert.equal(await controller.retryLast(), null);
+      assert.equal(built.acts.length, 1, "nothing was sent again");
+      controller.stop();
+    });
+
+for (const end of ["fails", "lands"])
+  test(`a row action that ${end} after the next user signed in leaves that user's own action out`, async () => {
+    const built = await rowActionOut({ auth: { ...idleAuth(), verifyCode: async () => ({ id: "user-2" }) } });
+    const { controller, store, calls, record, acts, pressed } = built;
+    await controller.signOut();
+    await answerReads(calls, record, nextUser(built));
+    controller.navigate("office-cases");
+    const theirs = pressRow(controller);
+    await answerReads(calls, record, until(() => acts.length === 2));
+    let listReads = 0;
+    const { listCases } = store;
+    store.listCases = (...args) => { listReads += 1; return listCases(...args); };
+    if (end === "fails") acts[0].refuse(offline());
+    else acts[0].land();
+    assert.equal((await pressed).receipt, null);
+    assert.equal(listReads, 0, "nothing is read again for it");
+    assert.equal(controller.getState().busy, true, "theirs is still out");
+    assert.equal(controller.getState().error, null);
+    assert.equal((await pressRow(controller)).receipt, null, "and is not sent twice");
+    assert.equal(acts.length, 2);
+    acts[1].land();
+    assert.ok((await answerReads(calls, record, theirs)).receipt);
+    controller.stop();
+  });
+
+test("a row's press redraws the page first only to end an error", async () => {
+  const { controller, renders, seen } = await onRows();
+  const before = renders.count;
+  void pressRow(controller).catch(() => {});
+  assert.equal(renders.count, before);
+  controller.noteLocalFailure({ code: "SERVER_ERROR", message: "Earlier." });
+  seen.length = 0;
+  void controller.runRowAction("case-b", "REMIND", {}).catch(() => {});
+  assert.deepEqual(seen.map((state) => state.error), [null]);
+  controller.stop();
+});
+
+for (const [name, leave] of [
+  ["dismissed", (controller) => controller.dismissError()],
+  ["left for another page", (controller) => controller.navigate("staff")],
+  ["left for the case this window holds", (controller) => controller.selectCase("case-b")],
+])
+  test(`a row action's failure ${name} takes its envelope: a later error can't send it`, async () => {
+    const { controller, store, calls, record, acts, pressed } = await rowActionOut({ held: "case-b" });
+    acts[0].refuse(offline());
+    await assert.rejects(pressed);
+    assert.equal(controller.getState().retryable, true);
+    await answerReads(calls, record, Promise.resolve(leave(controller)));
+    assert.equal(controller.getState().error, null);
+    failingList(store);
+    await answerReads(calls, record, controller.refresh());
+    assert.equal(controller.getState().error.message, "The list.");
+    assert.equal(controller.getState().retryable, false);
+    assert.equal(await controller.retryLast(), null);
+    assert.equal(acts.length, 1);
+    controller.stop();
+  });
+
+test("a second row's press takes the first one's envelope: a later error can't send it", async () => {
+  const { controller, store, calls, record, acts, pressed } = await rowActionOut();
+  acts[0].refuse(offline());
+  await assert.rejects(pressed);
+  void controller.runRowAction("case-c", "REMIND", {}).catch(() => {});
+  failingList(store);
+  await controller.refresh();
+  assert.equal(controller.getState().error.message, "The list.");
+  assert.equal(controller.getState().retryable, false);
+  assert.equal(await controller.retryLast(), null);
+  assert.equal(acts.length, 1);
+  controller.stop();
+});
+
+test("a client who opens another application ends the last one's refusal", async () => {
+  const store = fakeStore({
+    cases: ["case-a", "case-b"].map((id) => sampleCase({ id, stage: "preparing", revision: 2 })),
+  });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-a");
+  store.act = async () => { throw coded("INELIGIBLE", "Not now."); };
+  await assert.rejects(controller.runAction("WITHDRAW", {}));
+  assert.equal(controller.getState().error.message, "Not now.");
+  await controller.selectCase("case-b");
+  assert.equal(controller.getState().screen, "progress");
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("a row action's conflict on its own case's page says the newest version is shown, and shows it", async () => {
+  const { controller, store, calls, record, acts, pressed } = await rowActionOut();
+  await answerReads(calls, record, controller.selectCase("case-a"));
+  store.records.set("case-a", { ...record("case-a"), revision: 9 });
+  acts[0].refuse(coded("CONFLICT", "stale"));
+  await assert.rejects(answerReads(calls, record, pressed));
+  const state = controller.getState();
+  assert.equal(
+    state.error.message,
+    "#1044 Wei Chen: Someone else changed this case. The newest version is shown — check it and try again.",
+  );
+  assert.equal(state.savedCase.revision, 9);
+  controller.stop();
+});
+
+test("an assignment that lands after the person signed out reads nothing and says nothing", async () => {
+  const store = workloadStore();
+  const { controller } = build({ store });
+  await controller.start();
+  controller.navigate("office-volunteers");
+  await controller.setVolunteerTab("workload");
+  controller.openAssign("case-w1", "preparer");
+  const acts = holdActs(store);
+  const assigning = controller.assignCase("v-1");
+  await controller.signOut();
+  const rosterReads = volunteerReads(store);
+  acts[0].land();
+  assert.equal(await assigning, null);
+  assert.equal(volunteerReads(store), rosterReads);
+  controller.stop();
+});
+
+test("a row action whose re-read ends after the next user signed in leaves that user's own action out", async () => {
+  const built = await rowActionOut({ type: "REMIND", auth: { ...idleAuth(), verifyCode: async () => ({ id: "user-2" }) } });
+  const { controller, store, calls, record, acts, pressed } = built;
+  const { listCases } = store;
+  let answerList;
+  store.listCases = () => new Promise((resolve) => { answerList = resolve; });
+  acts[0].land();
+  await until(() => answerList);
+  await controller.signOut();
+  store.listCases = listCases;
+  await answerReads(calls, record, nextUser(built));
+  controller.navigate("office-cases");
+  void pressRow(controller).catch(() => {});
+  await answerReads(calls, record, until(() => acts.length === 2));
+  answerList([]);
+  assert.equal((await pressed).receipt, null);
+  assert.equal(controller.getState().busy, true, "theirs is still out");
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});

@@ -717,6 +717,13 @@ export function createController({
   function clearReadError() {
     if (!rowFailed()) state.error = null;
   }
+  // The person has left a row action's failure: its envelope goes with it, so
+  // no later error's Try again can send it.
+  function dropRowRetry() {
+    if (!pendingAction?.about) return;
+    pendingAction = null;
+    state.retryable = false;
+  }
   // The cases with a list row's action out (`runRowAction`).
   const rowActions = new Set();
   // A case action's envelope -> the opening it was sent from. Every "is this
@@ -1989,6 +1996,7 @@ export function createController({
     let receipt;
     try {
       receipt = await dispatch(action);
+      if (!receipt) return null;
     } catch (error) {
       // Not after NOT_CLEARED, which has dropped the work: no case is read.
       if (canSeeWorkload()) {
@@ -3884,6 +3892,8 @@ export function createController({
   // Signing out drops every record this window holds, not just the session.
   function forgetUser() {
     signOuts += 1;
+    // What is still out is the old user's (`dispatch`): it holds no button.
+    state.busy = false;
     rowActions.clear();
     dropLocalRetry();
     // The next user's first Check again asks afresh.
@@ -4086,6 +4096,7 @@ export function createController({
     state.labelMenu = null;
     state.openMenu = null;
     state.error = null;
+    dropRowRetry();
     state.dialog = null;
     state.dialogContext = null;
     endNotifications();
@@ -4175,6 +4186,7 @@ export function createController({
 
   function dismissError() {
     dropLocalRetry();
+    dropRowRetry();
     state.error = null;
     show();
   }
@@ -4311,6 +4323,7 @@ export function createController({
       state.screen = "staff-case";
       state.error = null;
       dropLocalRetry();
+      dropRowRetry();
       if (!held) state.openingCase = { id, status: "loading" };
     }
     persistSession();
@@ -4337,7 +4350,9 @@ export function createController({
     applyCase(next);
     noteConnected();
     if (!run.moves) {
-      if (stayed()) clearReadError();
+      // A client's open is a press: it ends whatever error was there.
+      if (move) state.error = null;
+      else if (stayed()) clearReadError();
       if (move) state.screen = next.stage === "draft" ? "intake" : "progress";
     } else if (run.readError && state.error === run.readError.error) {
       // Only the refresh's own error goes. A write's failure stays, whatever
@@ -5100,6 +5115,9 @@ export function createController({
   // `about`: what an error says first, asked when it fails (`runRowAction`).
   async function dispatch(action, { save = false, omit = null, about = null } = {}) {
     sentFrom.set(action, opening);
+    // Signed out while it is out: nothing of it is this window's, so it
+    // resolves to null and changes nothing.
+    const generation = signOuts;
     state.busy = true;
     // Another row's failure may have shown since this row was pressed.
     if (about) clearReadError();
@@ -5108,6 +5126,7 @@ export function createController({
     show();
     try {
       const receipt = await store.act(action);
+      if (signOuts !== generation) return null;
       if (!rowFailed()) {
         pendingAction = null;
         state.retryable = false;
@@ -5132,6 +5151,7 @@ export function createController({
       // The action is done. A re-read that fails afterwards is a stale view,
       // never a failed action, and must not put the envelope back in hand.
       await refresh();
+      if (signOuts !== generation) return null;
       if (typed) keepLaterEdits(action, typed);
       state.busy = false;
       show();
@@ -5140,6 +5160,7 @@ export function createController({
       void startScreeningIfDue();
       return receipt;
     } catch (error) {
+      if (signOuts !== generation) return null;
       state.busy = false;
       // A save that fails after another case was opened (or its case opened
       // again) is not the open draft's failure: its chip, its banner and its
@@ -5150,9 +5171,11 @@ export function createController({
         throw error;
       }
       if (save) state.saveState = "failed";
+      // On its own case's page, the re-read below shows the newest version.
+      const elsewhere = about && !(state.screen === "staff-case" && action.caseId === state.selectedCaseId);
       const said =
         error?.code === "CONFLICT"
-          ? about ? STAFF_ROW_CONFLICT_MESSAGE : staffWindow() ? STAFF_CONFLICT_MESSAGE : CONFLICT_MESSAGE
+          ? elsewhere ? STAFF_ROW_CONFLICT_MESSAGE : staffWindow() ? STAFF_CONFLICT_MESSAGE : CONFLICT_MESSAGE
           : (error?.message ?? "Something went wrong.");
       const message = `${about?.() ?? ""}${said}`;
       if (UNKNOWN_OUTCOME.includes(error?.code)) {
@@ -5463,8 +5486,11 @@ export function createController({
     rowActions.add(caseId);
     // Another action: a failure already on screen goes now, a later one stays.
     dropLocalRetry();
-    state.error = null;
-    show();
+    dropRowRetry();
+    if (state.error) {
+      state.error = null;
+      show();
+    }
     try {
       // As `runAction` does, so it pins the revision the start leaves behind.
       if (screeningInFlight?.caseId === caseId) await screeningInFlight.promise.catch(() => {});
@@ -5487,9 +5513,10 @@ export function createController({
       }
       const action = { actionId: newActionId(), caseId, expectedRevision, type, payload: payload ?? {} };
       const receipt = await dispatch(action, { about });
+      if (signOuts !== generation) return unsent;
       return { receipt, stayed: stayed() && !rowFailed(), name };
     } finally {
-      rowActions.delete(caseId);
+      if (signOuts === generation) rowActions.delete(caseId);
     }
   }
 
@@ -6729,7 +6756,7 @@ export function createController({
     if (!save || !formOpen()) {
       state.error = null;
       const receipt = await dispatch(action, { save, omit, about });
-      return about ? { ...receipt, about: about() } : receipt;
+      return about && receipt ? { ...receipt, about: about() } : receipt;
     }
     // A save: one at a time, like any other.
     if (substepSaveInFlight) return null;
