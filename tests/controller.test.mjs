@@ -2761,12 +2761,13 @@ test("switching cases switches the tax year", async () => {
     assert.deepEqual(years("case-2026"), [2025]);
     assert.deepEqual(years("case-2027"), [2026]);
     // Back to the 2026 case: the workspace's year (2026) differs from the
-    // case's (2025), so only the assignment itself can have set it.
+    // case's (2025), so only the assignment itself can have set it. The page
+    // is drawn once before the case is read, so the write comes after that one.
     const mark = seen.length;
     writes.length = 0;
     await controller.selectCase("case-2026");
-    const undrawn = writes.filter((entry) => entry.open === "case-2026" && entry.renders === mark);
-    assert.ok(undrawn.length > 0, "a session write came between the assignment and the draw");
+    const undrawn = writes.filter((entry) => entry.open === "case-2026" && entry.renders === mark + 1);
+    assert.ok(undrawn.length > 0, "a session write came between the assignment and its draw");
     assert.deepEqual([...new Set(undrawn.map((entry) => entry.year))], [2025]);
   } finally {
     controller.stop();
@@ -14750,4 +14751,467 @@ test("resumeService is busy while the call is out, and not after a refusal", asy
   await resuming;
   assert.equal(controller.getState().busy, false);
   assert.equal(reloads.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// The case page opens before the case is read (change open-cases-at-once)
+// ---------------------------------------------------------------------------
+
+// Every getCase from here on waits for its test: calls[n] = { id, resolve, reject }.
+const holdCase = (store) => {
+  const calls = [];
+  store.getCase = (id) => new Promise((resolve, reject) => calls.push({ id, resolve, reject }));
+  return calls;
+};
+const goneError = () => Object.assign(new Error("This case is gone."), { code: "NOT_FOUND" });
+const openCases = () =>
+  ["case-a", "case-b"].map((id) => sampleCase({ id, reference: id, answers: { tp_first_name: id } }));
+
+// An admin's window on All cases, with every read of a case held. `held`
+// opens that case first.
+async function onAllCases({ held = null, ...options } = {}) {
+  const store = adminStaffStore({ cases: openCases() });
+  const seen = [];
+  const built = build({
+    store,
+    ...options,
+    onRender: () => seen.push(built.controller.getState()),
+  });
+  const { controller } = built;
+  await controller.start();
+  controller.navigate("office-cases");
+  if (held) {
+    await controller.selectCase(held);
+    controller.navigate("office-cases");
+  }
+  seen.length = 0;
+  return { ...built, store, seen, calls: holdCase(store), record: (id) => store.records.get(id) };
+}
+
+test("a staff window goes to the case page before the case is read", async () => {
+  const { controller, renders, calls, record } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  let state = controller.getState();
+  assert.equal(state.screen, "staff-case");
+  assert.deepEqual(state.openingCase, { id: "case-a", status: "loading" });
+  assert.equal(state.savedCase, null);
+  assert.equal(state.caseFrom, "office-cases");
+  assert.equal(renders.focus.at(-1), true);
+  state.openingCase.status = "changed";
+  assert.equal(controller.getState().openingCase.status, "loading", "getState hands out a copy");
+  calls[0].resolve(record("case-a"));
+  await opening;
+  state = controller.getState();
+  assert.equal(state.openingCase, null);
+  assert.equal(state.savedCase.id, "case-a");
+  assert.equal(renders.focus.at(-1), false, "the arrival leaves the keyboard alone");
+  controller.stop();
+});
+
+test("the opening state is never saved with the window", async () => {
+  const { controller, sessionStorage } = await onAllCases();
+  void controller.selectCase("case-a");
+  const saved = JSON.parse(sessionStorage.raw("vitally:client:v1:p1"));
+  assert.equal(saved.screen, "staff-case");
+  assert.equal(saved.selectedCaseId, "case-a");
+  assert.equal("openingCase" in saved, false);
+  controller.stop();
+});
+
+test("opening B from A's page leaves nothing of A", async () => {
+  const { controller, calls, record } = await onAllCases({ held: "case-a" });
+  controller.navigate("staff-case");
+  assert.equal(controller.getState().savedCase.id, "case-a");
+  const opening = controller.selectCase("case-b");
+  const state = controller.getState();
+  assert.equal(state.savedCase, null);
+  assert.deepEqual(state.draftAnswers, {});
+  assert.deepEqual(state.openingCase, { id: "case-b", status: "loading" });
+  calls[0].resolve(record("case-b"));
+  await opening;
+  assert.equal(controller.getState().savedCase.id, "case-b");
+  controller.stop();
+});
+
+for (const late of ["answers", "fails"])
+  test(`a quick second click: B stays when A ${late} after it`, async () => {
+    const { controller, calls, record } = await onAllCases();
+    const first = controller.selectCase("case-a");
+    controller.navigate("office-cases");
+    const second = controller.selectCase("case-b");
+    calls[1].resolve(record("case-b"));
+    await second;
+    const { errorCount } = controller.getState();
+    if (late === "answers") calls[0].resolve(record("case-a"));
+    else calls[0].reject(offline());
+    await first;
+    const state = controller.getState();
+    assert.equal(state.savedCase.id, "case-b");
+    assert.equal(state.selectedCaseId, "case-b");
+    assert.equal(state.screen, "staff-case");
+    assert.equal(state.error, null);
+    assert.equal(state.errorCount, errorCount);
+    controller.stop();
+  });
+
+for (const late of ["answer", "failure"])
+  test(`going back while a case opens: the late ${late} changes nothing`, async () => {
+    const { controller, calls, record } = await onAllCases();
+    const opening = controller.selectCase("case-a");
+    controller.navigate("staff");
+    if (late === "answer") calls[0].resolve(record("case-a"));
+    else calls[0].reject(offline());
+    await opening;
+    const state = controller.getState();
+    assert.equal(state.screen, "staff");
+    assert.equal(state.selectedCaseId, null);
+    assert.equal(state.savedCase, null);
+    assert.equal(state.openingCase, null);
+    assert.equal(state.error, null);
+    controller.stop();
+  });
+
+test("a case read in place goes on when the person changes page, and never shows as opening", async () => {
+  const { controller, calls, record, seen } = await onAllCases();
+  const reading = controller.selectCase("case-a", { navigate: false });
+  assert.equal(controller.getState().openingCase, null);
+  controller.navigate("staff");
+  controller.navigate("office-cases");
+  calls[0].resolve(record("case-a"));
+  await reading;
+  assert.equal(controller.getState().savedCase.id, "case-a");
+  assert.equal(controller.getState().screen, "office-cases");
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every((state) => state.openingCase === null));
+  controller.stop();
+});
+
+test("a case that fails to open says so, and Try again opens it", async () => {
+  const { controller, calls, record } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  calls[0].reject(offline());
+  await assert.rejects(opening, (error) => error.code === "OFFLINE");
+  let state = controller.getState();
+  assert.equal(state.screen, "staff-case");
+  assert.deepEqual(state.openingCase, { id: "case-a", status: "failed" });
+  assert.equal(state.retryable, true);
+  assert.equal(state.error.message, "offline");
+  const retried = controller.retryLast();
+  state = controller.getState();
+  assert.deepEqual(state.openingCase, { id: "case-a", status: "loading" });
+  assert.equal(state.error, null);
+  calls[1].resolve(record("case-a"));
+  await retried;
+  state = controller.getState();
+  assert.equal(state.savedCase.id, "case-a");
+  assert.equal(state.openingCase, null);
+  assert.equal(state.error, null);
+  assert.equal(state.caseFrom, "office-cases", "the list is still the one it was opened from");
+  controller.stop();
+});
+
+test("leaving the page of a case that failed to open forgets it", async () => {
+  const { controller, calls } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  calls[0].reject(offline());
+  await assert.rejects(opening);
+  controller.navigate("office-cases");
+  const state = controller.getState();
+  assert.equal(state.openingCase, null);
+  assert.equal(state.selectedCaseId, null);
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+test("a refresh that succeeds after a failed open shows the case and ends the error", async () => {
+  const { controller, calls, record } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  calls[0].reject(offline());
+  await assert.rejects(opening);
+  const refreshing = controller.refresh();
+  while (calls.length < 2) await tick();
+  assert.equal(controller.getState().openingCase.status, "failed", "a refresh never shows Opening…");
+  calls[1].resolve(record("case-a"));
+  await refreshing;
+  const state = controller.getState();
+  assert.equal(state.savedCase.id, "case-a");
+  assert.equal(state.openingCase, null);
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+// Still offline: focus and a live change re-read too, and fail again.
+for (const via of ["a refresh", "a live change"])
+  test(`${via} that fails after a failed open keeps Try again, and the next success ends the error`, async () => {
+    const { controller, store, calls, record } = await onAllCases();
+    const opening = controller.selectCase("case-a");
+    calls[0].reject(offline());
+    await assert.rejects(opening);
+    const again =
+      via === "a refresh" ? controller.refresh() : store.handlers.onChange({ table: "documents", caseId: "case-a" });
+    while (calls.length < 2) await tick();
+    calls[1].reject(offline());
+    await again;
+    let state = controller.getState();
+    assert.deepEqual(state.openingCase, { id: "case-a", status: "failed" });
+    assert.equal(state.error.code, "OFFLINE");
+    assert.equal(state.retryable, true);
+    const refreshing = controller.refresh();
+    while (calls.length < 3) await tick();
+    calls[2].resolve(record("case-a"));
+    await refreshing;
+    state = controller.getState();
+    assert.equal(state.savedCase.id, "case-a");
+    assert.equal(state.error, null);
+    assert.equal(state.retryable, false);
+    controller.stop();
+  });
+
+test("a case that is gone returns to the list it was opened from, with the error", async () => {
+  const { controller, calls, renders } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  calls[0].reject(goneError());
+  await assert.rejects(opening, (error) => error.code === "NOT_FOUND");
+  const state = controller.getState();
+  assert.equal(state.screen, "office-cases");
+  assert.equal(state.error.code, "NOT_FOUND");
+  assert.equal(state.retryable, false);
+  assert.equal(state.selectedCaseId, null);
+  assert.equal(state.openingCase, null);
+  assert.equal(renders.focus.at(-1), true);
+  controller.stop();
+});
+
+test("a case that is gone goes home when no list opened it", async () => {
+  const { controller, calls } = await onAllCases();
+  // Season settings is no list of cases.
+  controller.navigate("office-settings");
+  assert.equal(controller.getState().caseFrom, null);
+  const opening = controller.selectCase("case-a");
+  calls[0].reject(goneError());
+  await assert.rejects(opening);
+  assert.equal(controller.getState().screen, "staff");
+  assert.equal(controller.getState().error.code, "NOT_FOUND");
+  controller.stop();
+});
+
+test("a case that is gone goes home when its list is not open to them any more", async () => {
+  const store = bothSidesStore({ cases: openCases() });
+  const { controller } = build({ store, localStorage: fakeSession() });
+  await controller.start();
+  controller.navigate("office-cases");
+  await controller.selectCase("case-a");
+  // All cases is the Office side's.
+  await controller.setWorkspaceSide("cases");
+  store.records.delete("case-b");
+  await assert.rejects(controller.selectCase("case-b"));
+  assert.equal(controller.getState().caseFrom, "office-cases");
+  assert.equal(controller.getState().screen, "staff");
+  controller.stop();
+});
+
+test("a case that is gone goes back to a Roster this window had not read yet, and reads it", async () => {
+  // A window reloaded on a case page that was opened from Volunteers.
+  const sessionStorage = fakeSession({
+    "vitally:client:v1:p1": JSON.stringify({ screen: "staff-case", selectedCaseId: "case-a", caseFrom: "office-volunteers" }),
+  });
+  const store = adminStaffStore({ cases: openCases().slice(0, 1) });
+  store.listRoster = async () => ({ volunteers: [{ id: "v1", name: "Avery" }], earlier: [] });
+  const { controller } = build({ store, sessionStorage });
+  await controller.start();
+  assert.notEqual(controller.getState().lists.volunteers, "ready");
+  await assert.rejects(controller.selectCase("case-b"));
+  await tick();
+  const state = controller.getState();
+  assert.equal(state.screen, "office-volunteers");
+  assert.equal(state.lists.volunteers, "ready");
+  assert.equal(state.error.code, "NOT_FOUND");
+  controller.stop();
+});
+
+test("a case that is gone moves nobody who has already left", async () => {
+  const { controller, calls } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  controller.navigate("office-settings");
+  calls[0].reject(goneError());
+  await opening;
+  assert.equal(controller.getState().screen, "office-settings");
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("the held case shows at once when it is opened again, and a newer revision is applied", async () => {
+  const { controller, calls, record, seen, renders } = await onAllCases({ held: "case-a" });
+  const opening = controller.selectCase("case-a");
+  assert.equal(controller.getState().screen, "staff-case");
+  assert.equal(controller.getState().savedCase.id, "case-a");
+  assert.equal(renders.focus.at(-1), true);
+  calls[0].resolve({ ...record("case-a"), revision: 12 });
+  await opening;
+  assert.equal(controller.getState().savedCase.revision, 12);
+  assert.equal(renders.focus.at(-1), false);
+  assert.ok(seen.every((state) => state.openingCase === null));
+  controller.stop();
+});
+
+test("opening the held case again keeps what was typed", async () => {
+  const { controller, calls, record } = await onAllCases({ held: "case-a" });
+  controller.navigate("office-add-case");
+  controller.editAnswers({ tp_first_name: "Unsaved" });
+  const opening = controller.selectCase("case-a");
+  assert.equal(controller.getState().draftAnswers.tp_first_name, "Unsaved");
+  calls[0].resolve({ ...record("case-a"), revision: 12, answers: { tp_first_name: "Server edit" } });
+  await opening;
+  const state = controller.getState();
+  assert.equal(state.draftAnswers.tp_first_name, "Unsaved");
+  assert.equal(state.dirty, true);
+  assert.equal(state.savedCase.revision, 12);
+  assert.equal(state.conflict?.code, "REMOTE_CHANGED");
+  controller.stop();
+});
+
+test("the held case stays when reading it again fails, and goes when it is gone", async () => {
+  const { controller, calls } = await onAllCases({ held: "case-a" });
+  const opening = controller.selectCase("case-a");
+  calls[0].reject(offline());
+  await assert.rejects(opening);
+  let state = controller.getState();
+  assert.equal(state.screen, "staff-case");
+  assert.equal(state.savedCase.id, "case-a");
+  assert.equal(state.openingCase, null);
+  assert.equal(state.error.code, "OFFLINE");
+  assert.equal(state.retryable, true);
+  const retried = controller.retryLast();
+  calls[1].reject(goneError());
+  await retried;
+  state = controller.getState();
+  assert.equal(state.screen, "office-cases");
+  assert.equal(state.savedCase, null);
+  assert.equal(state.error.code, "NOT_FOUND");
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+for (const late of ["answer", "NOT_FOUND"])
+  test(`a late refresh of A (${late}) changes nothing once B is opening`, async () => {
+    const { controller, store, calls, record } = await onAllCases({ held: "case-a" });
+    const refreshing = store.handlers.onChange({ table: "documents", caseId: "case-a" });
+    while (calls.length < 1) await tick();
+    const opening = controller.selectCase("case-b");
+    if (late === "answer") calls[0].resolve({ ...record("case-a"), revision: 12 });
+    else calls[0].reject(goneError());
+    await refreshing;
+    const state = controller.getState();
+    assert.equal(state.screen, "staff-case");
+    assert.equal(state.selectedCaseId, "case-b");
+    assert.equal(state.savedCase, null);
+    assert.deepEqual(state.openingCase, { id: "case-b", status: "loading" });
+    assert.equal(state.error, null);
+    calls[1].resolve(record("case-b"));
+    await opening;
+    assert.equal(controller.getState().savedCase.id, "case-b");
+    controller.stop();
+  });
+
+for (const late of ["answer", "failure"])
+  test(`a choice of answers for A (${late} after B was opened) never touches B`, async () => {
+    const { controller, calls, record } = await onAllCases({ held: "case-a" });
+    const choosing = controller.reconcileAnswers({ answers: { tp_first_name: "A's" }, expectedServerRevision: 11 });
+    const opening = controller.selectCase("case-b");
+    calls[1].resolve(record("case-b"));
+    await opening;
+    if (late === "answer") calls[0].resolve(record("case-a"));
+    else calls[0].reject(offline());
+    await choosing;
+    const state = controller.getState();
+    assert.equal(state.savedCase.id, "case-b");
+    assert.equal(state.draftAnswers.tp_first_name, "case-b");
+    assert.equal(state.dirty, false);
+    assert.equal(state.error, null);
+    controller.stop();
+  });
+
+test("a change that arrives while its case opens is read once, after the case lands", async () => {
+  const { controller, store, calls, record, seen } = await onAllCases();
+  const opening = controller.selectCase("case-a");
+  await store.handlers.onChange({ table: "documents", caseId: "case-a" });
+  await store.handlers.onChange({ table: "documents", caseId: "case-a" });
+  assert.equal(calls.length, 1, "nothing more is read until the case lands");
+  calls[0].resolve(record("case-a"));
+  while (calls.length < 2) await tick();
+  seen.length = 0;
+  calls[1].resolve({ ...record("case-a"), revision: 12 });
+  await opening;
+  assert.equal(calls.length, 2);
+  assert.equal(controller.getState().savedCase.revision, 12);
+  assert.ok(seen.every((state) => state.openingCase === null && state.savedCase));
+  controller.stop();
+});
+
+for (const late of ["answer", "failure"]) {
+  test(`signing out while a case opens: the late ${late} shows nothing`, async () => {
+    const { controller, calls, record } = await onAllCases();
+    const opening = controller.selectCase("case-a");
+    await controller.signOut();
+    if (late === "answer") calls[0].resolve(record("case-a"));
+    else calls[0].reject(offline());
+    await opening;
+    const state = controller.getState();
+    assert.equal(state.screen, "access");
+    assert.equal(state.savedCase, null);
+    assert.equal(state.selectedCaseId, null);
+    assert.equal(state.openingCase, null);
+    assert.equal(state.error, null);
+    controller.stop();
+  });
+
+  test(`losing clearance while a case opens: the late ${late} shows nothing`, async () => {
+    const { controller, store, calls, record } = await onAllCases();
+    const opening = controller.selectCase("case-a");
+    store.nextClearance = { ...SC_UNCLEARED, isAdmin: false, isSiteCoordinator: false };
+    await controller.checkClearance();
+    if (late === "answer") calls[0].resolve(record("case-a"));
+    else calls[0].reject(offline());
+    await opening;
+    const state = controller.getState();
+    assert.equal(state.screen, "staff");
+    assert.equal(state.savedCase, null);
+    assert.equal(state.selectedCaseId, null);
+    assert.equal(state.openingCase, null);
+    assert.equal(state.error, null);
+    controller.stop();
+  });
+}
+
+test("a case refused because clearance was lost leaves no Try again for it", async () => {
+  const { controller, store, calls } = await onAllCases();
+  store.nextClearance = { ...SC_UNCLEARED, isAdmin: false, isSiteCoordinator: false };
+  const opening = controller.selectCase("case-a");
+  calls[0].reject(Object.assign(new Error("Not cleared."), { code: "NOT_CLEARED" }));
+  await assert.rejects(opening);
+  const state = controller.getState();
+  assert.equal(state.openingCase, null);
+  assert.equal(state.selectedCaseId, null);
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+test("a client's window moves only once the case is read", async () => {
+  const store = fakeStore({ cases: [sampleCase({ id: "case-a", stage: "draft", revision: 1 })] });
+  const seen = [];
+  const { controller, renders } = build({ store, onRender: () => seen.push(controller.getState()) });
+  await controller.start();
+  const before = controller.getState().screen;
+  const calls = holdCase(store);
+  const opening = controller.selectCase("case-a");
+  assert.equal(controller.getState().screen, before);
+  calls[0].resolve(store.records.get("case-a"));
+  await opening;
+  assert.equal(controller.getState().screen, "intake");
+  assert.equal(renders.focus.at(-1), true);
+  assert.ok(seen.every((state) => state.openingCase === null));
+  controller.stop();
 });

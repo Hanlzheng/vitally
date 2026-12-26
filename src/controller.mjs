@@ -527,6 +527,10 @@ export function createController({
     // reads this table, so the list stays empty for them and is never fetched.
     assistance: [],
     savedCase: null,
+    // `{ id, status: "loading" | "failed" }` while the staff case page shows a
+    // case that is not read yet, and `savedCase` is null; else null. Never
+    // saved with the window.
+    openingCase: null,
     draftAnswers: {},
     editBaseRevision: null,
     dirty: false,
@@ -685,6 +689,13 @@ export function createController({
   // opening, whose draft is built from the server as it was then; going to a
   // list and back keeps the same opening, since its draft was not rebuilt.
   let opening = 0;
+  // The read `selectCase` has out (`{ moves, again }`), or null. Only the
+  // current one may write: a later choice, or leaving, replaces it (change
+  // open-cases-at-once, design D2). `moves`: it went to the case page before
+  // the read. `again`: a change arrived meanwhile, so it reads once more.
+  let openRun = null;
+  // Try again of a case that failed to open: it opens the same case.
+  let openRetry = null;
   // A case action's envelope -> the opening it was sent from. Every "is this
   // still the draft the save was for?" compares openings, never case ids;
   // the opening stays out here because the envelope is the RPC's contract
@@ -1211,9 +1222,37 @@ export function createController({
 
   async function loadSelected() {
     if (!state.selectedCaseId) return;
-    const next = await store.getCase(state.selectedCaseId);
+    // Still opening: its own read is out, and reads once more when it lands.
+    if (state.openingCase?.status === "loading") {
+      openRun.again = true;
+      return;
+    }
+    // An answer, or a failure, for a case that was left says nothing here.
+    const asked = opening;
+    let next;
+    try {
+      next = await store.getCase(state.selectedCaseId);
+    } catch (error) {
+      if (opening !== asked) return;
+      throw error;
+    }
+    if (opening !== asked) return;
     applyCase(next);
     noteConnected();
+    // It had failed to open, and here it is: that failure goes with it.
+    if (state.openingCase) {
+      state.openingCase = null;
+      if (localRetry === openRetry) {
+        dropLocalRetry();
+        state.error = null;
+      }
+    }
+  }
+
+  // A re-read that failed too took the place of a failed open's error: the
+  // page still offers to open the case again.
+  function keepOpenRetry() {
+    if (state.openingCase?.status === "failed" && state.error) setLocalRetry(openRetry);
   }
 
   // The public re-fetch: the list plus whatever case is open. Used by the
@@ -1375,6 +1414,8 @@ export function createController({
 
   function clearSelection() {
     opening += 1;
+    openRun = null;
+    state.openingCase = null;
     state.labelMenu = null;
     state.selectedCaseId = null;
     state.savedCase = null;
@@ -1593,8 +1634,10 @@ export function createController({
       // else's window did something, and a notice nobody in *this* window has
       // read is not theirs to erase. See the note in `refresh`.
     } catch (error) {
-      if (error?.code !== "NOT_FOUND") noteFailure(error);
-      else forgetGoneCase();
+      if (error?.code !== "NOT_FOUND") {
+        noteFailure(error);
+        keepOpenRetry();
+      } else forgetGoneCase();
     }
     show();
   }
@@ -3301,6 +3344,7 @@ export function createController({
         }
         show();
       });
+    keepOpenRetry();
   }
 
   // The window of an account with no membership (or an access this app no
@@ -3953,6 +3997,10 @@ export function createController({
       state.addCaseShowMissing = false;
     }
     if (screen === "staff-case") rememberCaseList(state.screen);
+    // Leaving a case that is opening, or failed to, leaves the case too. One
+    // read in place goes on.
+    else if (state.openingCase) clearSelection();
+    else if (openRun?.moves) openRun = null;
     state.screen = screen;
     state.labelMenu = null;
     state.openMenu = null;
@@ -4157,41 +4205,104 @@ export function createController({
 
   // ---- cases -------------------------------------------------------------
 
+  // Rejects when this open fails. Resolves without the case when a later choice
+  // replaced it: a caller that goes on to act checks which case is held.
   async function selectCase(id, { navigate: move = true } = {}) {
     // Another case opens on its Overview; the same case keeps its tab, which is
     // what a reload restores.
     const from = state.screen;
     if (state.selectedCaseId !== id) state.caseTab = "overview";
-    if (state.savedCase?.id !== id) clearSelection();
+    // The case this window holds shows at once, and is read again quietly.
+    const held = state.savedCase?.id === id;
+    if (!held) clearSelection();
     state.selectedCaseId = id;
     state.openMenu = null;
-    persistSession();
-    try {
-      const next = await store.getCase(id);
-      applyCase(next);
-      noteConnected();
+    // A staff window goes to the case page now. A client's waits for the case,
+    // whose stage says which page it is.
+    const run = { moves: move && staffWindow(), again: false };
+    openRun = run;
+    if (run.moves) {
+      rememberCaseList(from);
+      state.screen = "staff-case";
       state.error = null;
-      if (move) {
-        rememberCaseList(from);
-        state.screen =
-          staffWindow()
-            ? "staff-case"
-            : next.stage === "draft"
-              ? "intake"
-              : "progress";
-      }
+      dropLocalRetry();
+      if (!held) state.openingCase = { id, status: "loading" };
+    }
+    persistSession();
+    if (run.moves) show(true);
+    let next;
+    try {
+      next = await store.getCase(id);
     } catch (error) {
-      if (error?.code === "NOT_FOUND") forgetGoneCase();
+      if (openRun !== run) return;
+      openRun = null;
+      openFailed(error, id, run);
+      throw error;
+    }
+    if (openRun !== run) return;
+    openRun = null;
+    state.openingCase = null;
+    applyCase(next);
+    noteConnected();
+    if (!run.moves) {
+      state.error = null;
+      if (move) state.screen = next.stage === "draft" ? "intake" : "progress";
+    }
+    persistSession();
+    // Opening a case is a screen change, drawn above for a staff window; its
+    // arrival is not, nor is reading a case in place (`navigate: false`, which
+    // is how a board control gets its case).
+    show(move && !run.moves);
+    if (run.again) await refreshOpened();
+    void startScreeningIfDue();
+  }
+
+  function openFailed(error, id, run) {
+    const gone = error?.code === "NOT_FOUND";
+    if (!run.moves) {
+      if (gone) forgetGoneCase();
       noteFailure(error);
       persistSession();
       show();
-      throw error;
+      return;
     }
+    if (gone) {
+      clearSelection();
+      // Back to the list they came from, when it is still open to them.
+      if (state.screen === "staff-case") state.screen = caseListOpen(state.caseFrom) ? state.caseFrom : homeScreen();
+      noteFailure(error);
+      persistSession();
+      show(true);
+      // A window reloaded on a case page has not read the Roster yet.
+      if (state.screen === "office-volunteers" && state.lists.volunteers !== "ready") void loadVolunteers();
+      return;
+    }
+    if (state.openingCase) state.openingCase = { id, status: "failed" };
+    openRetry = () => selectCase(id).catch(() => {});
+    noteLocalFailure(error, openRetry);
+    // Clearance lost: the case went with the work, and so does its Try again.
+    if (state.selectedCaseId !== id) dropLocalRetry();
     persistSession();
-    // Opening a case is a screen change; reading the same case again in place
-    // (`navigate: false`, which is how a board control gets its case) is not.
-    show(move);
-    void startScreeningIfDue();
+  }
+
+  // The lists a case is opened from, as the pages themselves are open: All
+  // cases on the Office side only, and Volunteers for an admin.
+  const caseListOpen = (screen) =>
+    screen === "office-cases"
+      ? actingAdmin()
+      : screen === "office-volunteers"
+        ? effectiveAdmin() || workspaceAdmin(state.principal)
+        : screenAllowed(screen);
+
+  // The re-read a change asked for while its case was opening. Never rejects.
+  async function refreshOpened() {
+    try {
+      await loadSelected();
+    } catch (error) {
+      if (error?.code === "NOT_FOUND") forgetGoneCase();
+      else noteFailure(error);
+    }
+    show();
   }
 
   // Screening starts when an admin first opens a Request sent case's page
@@ -5120,7 +5231,16 @@ export function createController({
   async function reconcileAnswers({ answers, expectedServerRevision, fromServer = false }) {
     if (!state.selectedCaseId)
       throw refuse("NOT_FOUND", "Open an application first.");
-    const latest = await store.getCase(state.selectedCaseId);
+    // Another case was opened meanwhile: the choice was not about that one.
+    const asked = opening;
+    let latest;
+    try {
+      latest = await store.getCase(state.selectedCaseId);
+    } catch (error) {
+      if (opening !== asked) return;
+      throw error;
+    }
+    if (opening !== asked) return;
     applyCase(latest);
     noteConnected();
     if (Number(latest.revision) !== Number(expectedServerRevision)) {
@@ -6461,6 +6581,7 @@ export function createController({
         expanded: [...state.workload.expanded],
       },
       dialogContext: state.dialogContext ? { ...state.dialogContext } : null,
+      openingCase: state.openingCase ? { ...state.openingCase } : null,
       updates: state.updates.map((item) => ({ ...item })),
       notificationsFresh: [...state.notificationsFresh],
       postedUpdates: state.postedUpdates.map((entry) => ({ ...entry })),
