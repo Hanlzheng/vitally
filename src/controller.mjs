@@ -689,10 +689,12 @@ export function createController({
   // opening, whose draft is built from the server as it was then; going to a
   // list and back keeps the same opening, since its draft was not rebuilt.
   let opening = 0;
-  // The read `selectCase` has out (`{ moves, again }`), or null. Only the
+  // The read `selectCase` has out (`{ moves, again, readError }`), or null. Only the
   // current one may write: a later choice, or leaving, replaces it (change
   // open-cases-at-once, design D2). `moves`: it went to the case page before
   // the read. `again`: a change arrived meanwhile, so it reads once more.
+  // `readError`: `{ error, before }`, the error a refresh recorded meanwhile
+  // and the one it replaced (`noteReadFailure`).
   let openRun = null;
   // Try again of a case that failed to open: it opens the same case.
   let openRetry = null;
@@ -1042,9 +1044,22 @@ export function createController({
     return controllerError(code, message);
   }
 
+  // A refresh failed: a list, the clearance or the open case could not be read.
+  // While a case is opening, its run remembers that error object, and what the
+  // person had not read yet when it took its place: once the case is here, the
+  // refresh's error goes and the other comes back.
+  function noteReadFailure(error, options) {
+    const before = state.error;
+    noteFailure(error, options);
+    if (!openRun?.moves || !state.error || state.error === before) return;
+    const last = openRun.readError;
+    openRun.readError = { error: state.error, before: last && last.error === before ? last.before : before };
+  }
+
   function noteLocalFailure(error, retry = null, { clearanceRead = false } = {}) {
     replaceFailedSave();
-    noteFailure(error ?? {}, { message: error?.message ?? "Something went wrong.", clearanceRead });
+    const note = clearanceRead ? noteReadFailure : noteFailure;
+    note(error ?? {}, { message: error?.message ?? "Something went wrong.", clearanceRead });
     setLocalRetry(retry);
     show();
   }
@@ -1282,7 +1297,7 @@ export function createController({
   // whose case did not open keeps its Try again, or is left when that case is gone.
   function noteRereadFailure(error) {
     if (error?.code === "NOT_FOUND" && openUnanswered()) return leaveGoneCase(error);
-    noteFailure(error);
+    noteReadFailure(error);
     keepOpenRetry();
   }
 
@@ -1436,7 +1451,7 @@ export function createController({
     // next deliberate action clears it (every dispatch, save, navigation and
     // the dismiss control do), and so does a successful identity load.
     if (failure) {
-      noteFailure(failure);
+      noteReadFailure(failure);
       noteUnloaded();
     }
     if (gone && openUnanswered()) leaveGoneCase(gone);
@@ -1659,7 +1674,7 @@ export function createController({
         try {
           await readWorkloadHours();
         } catch (error) {
-          noteFailure(error);
+          noteReadFailure(error);
         }
       // The open case comes last, because it is the one read that may
       // legitimately find nothing: a case that is gone must not stop the
@@ -1670,7 +1685,7 @@ export function createController({
       // read is not theirs to erase. See the note in `refresh`.
     } catch (error) {
       if (error?.code !== "NOT_FOUND") {
-        noteFailure(error);
+        noteReadFailure(error);
         keepOpenRetry();
       } else forgetGoneCase(error);
     }
@@ -3378,7 +3393,7 @@ export function createController({
     try {
       await loadData();
     } catch (error) {
-      noteFailure(error);
+      noteReadFailure(error);
       noteUnloaded();
     }
     show();
@@ -3495,7 +3510,7 @@ export function createController({
       await loadData();
       state.error = null;
     } catch (error) {
-      noteFailure(error);
+      noteReadFailure(error);
     }
     subscribe();
     if (state.selectedCaseId) {
@@ -3503,7 +3518,7 @@ export function createController({
         await loadSelected();
       } catch (error) {
         if (error?.code === "NOT_FOUND") forgetGoneCase(error);
-        else noteFailure(error);
+        else noteReadFailure(error);
       }
     }
     // After the open case: its own failure drops the local retry, so the
@@ -4257,7 +4272,7 @@ export function createController({
     state.openMenu = null;
     // A staff window goes to the case page now. A client's waits for the case,
     // whose stage says which page it is.
-    const run = { moves: move && staffWindow(), again: false };
+    const run = { moves: move && staffWindow(), again: false, readError: null };
     openRun = run;
     if (run.moves) {
       rememberCaseList(from);
@@ -4285,11 +4300,12 @@ export function createController({
     if (!run.moves) {
       state.error = null;
       if (move) state.screen = next.stage === "draft" ? "intake" : "progress";
-    } else if (state.error?.code === "OFFLINE" && !pendingAction) {
-      // A list that could not be read meanwhile: the connection is back.
-      // Any other error may be a refusal nobody has read yet.
+    } else if (run.readError && state.error === run.readError.error) {
+      // Only the refresh's own error goes. A write's failure stays, whatever
+      // its code: it is the only word the person gets that it did not land.
       dropLocalRetry();
-      state.error = null;
+      state.error = run.readError.before;
+      state.retryable = Boolean(state.error && pendingAction);
     }
     persistSession();
     // Opening a case is a screen change, drawn above for a staff window; its

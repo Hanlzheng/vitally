@@ -15425,6 +15425,52 @@ for (const code of ["CONFLICT", "OFFLINE"])
     controller.stop();
   });
 
+// A write's failure is the only word the person gets that it did not land.
+for (const [name, method, write] of [["contact", "logContact", contactA], ["label", "setCaseLabel", labelA]])
+  for (const [when, listFailsToo] of [["", false], [", also when a list fails after it", true]])
+    test(`a ${name} on A that could not be sent while B opens is still said when B arrives${when}`, async () => {
+      const { controller, store, calls, record } = await onAllCases({ held: "case-a" });
+      let refuse;
+      store[method] = () => new Promise((resolve, reject) => { refuse = reject; });
+      const writing = write(controller);
+      const opening = controller.selectCase("case-b");
+      refuse(Object.assign(new Error("The write was not sent."), { code: "OFFLINE" }));
+      await assert.rejects(writing);
+      if (listFailsToo) {
+        const { listCases } = store;
+        store.listCases = async () => { throw offline(); };
+        await store.handlers.onChange({ table: "cases", caseId: "another" });
+        await store.handlers.onChange({ table: "cases", caseId: "another" });
+        store.listCases = listCases;
+      }
+      calls[0].resolve(record("case-b"));
+      await opening;
+      const state = controller.getState();
+      assert.equal(state.savedCase.id, "case-b");
+      assert.equal(state.error?.message, "The write was not sent.");
+      assert.equal(state.retryable, false);
+      controller.stop();
+    });
+
+test("a full refresh that failed while a case was opening, whatever the reason, says nothing on the opened case", async () => {
+  for (const code of ["OFFLINE", "SERVER_ERROR"]) {
+    const { controller, store, events, calls, record } = await onAllCases();
+    const opening = controller.selectCase("case-a");
+    const fail = async () => { throw Object.assign(new Error(code), { code }); };
+    store.nextClearance = Object.assign(new Error(code), { code });
+    store.listCases = fail;
+    await events.emit("focus");
+    assert.equal(controller.getState().error.code, code);
+    calls[0].resolve(record("case-a"));
+    while (calls.length < 2) await tick();
+    calls[1].resolve(record("case-a"));
+    await opening;
+    assert.equal(controller.getState().error, null, code);
+    assert.equal(controller.getState().retryable, false);
+    controller.stop();
+  }
+});
+
 // The lists never loaded, and then a case did not open either.
 async function nothingLoaded() {
   const store = adminStaffStore({ cases: openCases() });
