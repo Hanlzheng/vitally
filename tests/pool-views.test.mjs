@@ -233,7 +233,7 @@ test("the filter menus, in order, each with its counts and no select", () => {
 test("a row shows the number and name, stage, people and how long ago, and not the reference or the phase", () => {
   const named = { ...CASES[1], answers: { ...CASES[1].answers, tp_first_name: "Mei", tp_last_name: "Lin" } };
   const html = render({}, [named, CASES[2]]);
-  assert.match(html, /<tr class="pool-row">/);
+  assert.match(html, /<tr class="pool-row case-row">/);
   assert.match(html, /<button class="board-reference" data-action="open-case" data-case-id="B" data-reference="VT-B">Mei Lin<\/button>/);
   assert.match(html, /data-reference="VT-C">No name yet<\/button>/);
   assert.doesNotMatch(html, />VT-/);
@@ -247,15 +247,21 @@ test("a row shows the number and name, stage, people and how long ago, and not t
   assert.match(html, /class="badge/);
 });
 
-test("a pool row carries the work board's card classes and column names", () => {
-  const row = render({}, [CASES[1]]).split('<tr class="pool-row">')[1].split("</tr>")[0];
-  assert.match(row, /<th scope="row" class="board-client">/);
-  assert.match(row, /<td class="board-stage">/);
-  const named = [...row.matchAll(/<td class="(board-[a-z-]+)" data-label="(\w+)">/g)].map((m) => [m[1], m[2]]);
+test("a pool row carries the work board's cell classes, the lists' shared ones and the column names", () => {
+  const row = render({}, [CASES[1]]).split('<tr class="pool-row case-row">')[1].split("</tr>")[0];
+  assert.match(row, /<th scope="row" class="board-client case-client"><span class="board-name">/);
+  assert.match(row, /<td class="board-stage case-field">/);
+  const named = [...row.matchAll(/<td class="(board-[a-z-]+ case-[a-z]+)" data-label="(\w+)">/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(named, [
-    ["board-phone-cell", "Phone"], ["board-language", "Language"], ["board-service", "Service"],
-    ["board-preparer", "Preparer"], ["board-reviewer", "Reviewer"], ["board-updated", "Updated"],
+    ["board-phone-cell case-field", "Phone"], ["board-language case-meta", "Language"], ["board-service case-meta", "Service"],
+    ["board-preparer case-field", "Preparer"], ["board-reviewer case-field", "Reviewer"], ["board-updated case-meta", "Updated"],
   ]);
+  // The day both ways, as on the board: "Yesterday" under its heading, "Updated yesterday" on the grey line.
+  assert.match(row, /<span class="updated-day">Yesterday<\/span><span class="updated-said">Updated yesterday<\/span>/);
+  const html = render();
+  assert.match(html, /<div class="case-list"><div class="board-table-wrap"><table class="board-table pool-table">/);
+  assert.deepEqual([...html.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]),
+    ["Client", "Stage", "Phone", "Language", "Service", "Preparer", "Reviewer", "Updated"]);
 });
 
 test("rows are newest first", () => {
@@ -293,7 +299,7 @@ test("Add a case sits after the filter menus, in every state the page has", () =
 test("no matching case is an empty state", () => {
   const html = render({ poolLanguage: "Mandarin", poolPhase: "closed" });
   assert.match(html, /class="empty-state"[^>]*>[\s\S]*No case matches these filters\./);
-  assert.doesNotMatch(html, /<tr class="pool-row"/);
+  assert.doesNotMatch(html, /<tr class="pool-row case-row"/);
 });
 
 test("answer codes display and filter by their labels", () => {
@@ -357,7 +363,7 @@ const PHONE_CASES = [
 ];
 const phonePool = (person) => renderCasePool(PHONE_CASES, PEOPLE, { filters: {}, now: NOW, person });
 const poolRowOf = (html, reference) =>
-  html.split('<tr class="pool-row">').slice(1).find((row) => row.includes(`data-reference="${reference}"`))?.split("</tr>")[0] ?? "";
+  html.split('<tr class="pool-row case-row">').slice(1).find((row) => row.includes(`data-reference="${reference}"`))?.split("</tr>")[0] ?? "";
 
 test("the pool's Phone column comes right after Stage", () => {
   const headers = [...phonePool(ADMIN).matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((match) => match[1]);
@@ -525,7 +531,7 @@ test("a pool row shows read-only chips under the name, and none when unlabelled"
   const html = renderCasePool(
     [rec("M", "received", { labels: [{ id: "l-mfs", name: "MFS", color: "red" }] }), rec("N", "received")],
     PEOPLE, { filters: {}, now: NOW, labels: LBL });
-  const [, mRow, nRow] = html.split('<tr class="pool-row">');
+  const [, mRow, nRow] = html.split('<tr class="pool-row case-row">');
   assert.match(mRow, /data-reference="VT-M">No name yet<\/button>[\s\S]*class="case-label"[^>]*>MFS</);
   assert.doesNotMatch(mRow, /case-label-remove/);
   assert.doesNotMatch(nRow, /case-label/);
@@ -533,6 +539,6 @@ test("a pool row shows read-only chips under the name, and none when unlabelled"
 
 test("#147: the pool's service cell is marked so the stylesheet keeps it on one line", () => {
   const html = render({ poolPhase: "all" });
-  assert.match(html, /<td class="board-service" data-label="Service">Federal return<\/td>/);
-  assert.match(html, /<td class="board-service" data-label="Service">State return<\/td>/);
+  assert.match(html, /<td class="board-service case-meta" data-label="Service">Federal return<\/td>/);
+  assert.match(html, /<td class="board-service case-meta" data-label="Service">State return<\/td>/);
 });

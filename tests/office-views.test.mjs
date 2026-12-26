@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
+  QUEUE_KINDS,
   closeUnsignedDialogBody,
   closeUnsignedListKey,
   unsignedCases,
@@ -114,7 +116,7 @@ const choices = (html, key) =>
   [...html.matchAll(new RegExp(`role="menuitemradio"[^>]*data-filter="${key}" data-value="([^"]+)"`, "g"))].map((m) => m[1]);
 const countOf = (html, key, value) => Number(choice(html, key, value).match(/class="menu-count">(\d+)</)[1]);
 const rowOf = (html, id) => {
-  const rows = html.split('<tr class="queue-row"').slice(1);
+  const rows = html.split('<tr class="queue-row case-row"').slice(1);
   const found = rows.find(
     (row) => row.includes(`data-case-id="${id}"`) || row.includes(`data-item-id="${id}"`),
   );
@@ -128,7 +130,7 @@ test("an intake row opens the case and carries no workflow action", () => {
     kase({ id: "a", reference: "VT-AAAA", answers: { language: "Cantonese", tp_first_name: "Wei", tp_last_name: "Chen" } }),
     kase({ id: "b", reference: "VT-BBBB", stage: "draft", ownerUserId: null }),
   ]);
-  assert.match(html, /<tr class="queue-row" data-kind="intake">/);
+  assert.match(html, /<tr class="queue-row case-row" data-kind="intake">/);
   const a = rowOf(html, "a");
   assert.match(a, /<button class="board-reference" data-action="open-case" data-case-id="a" data-reference="VT-AAAA">Wei Chen<\/button>/);
   assert.match(a, /<button type="button" class="btn primary" data-action="open-case" data-case-id="a">[^]*? Open<\/button>/);
@@ -375,9 +377,9 @@ test("waiting is shown in words and marked amber at 3 days, red at 5", () => {
     kase({ id: "b", updatedAt: daysAgo(3) }),
     kase({ id: "c", updatedAt: daysAgo(1) }),
   ]);
-  assert.match(rowOf(html, "a"), /class="queue-waiting late">6 days</);
-  assert.match(rowOf(html, "b"), /class="queue-waiting aging">3 days</);
-  assert.match(rowOf(html, "c"), /class="queue-waiting ">1 day</);
+  assert.match(rowOf(html, "a"), /class="queue-waiting case-meta late" data-label="Waiting"><span class="waiting-days">6 days</);
+  assert.match(rowOf(html, "b"), /class="queue-waiting case-meta aging" data-label="Waiting"><span class="waiting-days">3 days</);
+  assert.match(rowOf(html, "c"), /class="queue-waiting case-meta " data-label="Waiting"><span class="waiting-days">1 day</);
   assert.match(html, /3 open · 2 over 3 days/);
   // Rebuilt on every render, so it is not a live region: it would re-announce.
   assert.match(html, /<span class="muted small">3 open · 2 over 3 days<\/span>/);
@@ -1060,7 +1062,7 @@ const P = { federalMethod: "paper", stateMethod: "paper", federalResult: null, s
 // The row of one kind for one case (a rejected case may have two rows).
 const kindRow = (html, id, kind) => {
   const found = html
-    .split('<tr class="queue-row"')
+    .split('<tr class="queue-row case-row"')
     .slice(1)
     .find((row) => row.startsWith(` data-kind="${kind}"`) && row.includes(`data-case-id="${id}"`));
   assert.ok(found, `no ${kind} row for ${id}`);
@@ -1114,10 +1116,10 @@ test("Filing result tone: amber at 3, red at 5, for any Filing result row", () =
     filed("pstate", "efiled", { federalMethod: "paper", stateMethod: "efile", updatedAt: daysAgo(3) }),
     filed("old", "efiled", { federalMethod: null, stateMethod: null, updatedAt: daysAgo(5) }),
   ]);
-  assert.match(kindRow(html, "amber", "result"), /class="queue-waiting aging"/);
-  assert.match(kindRow(html, "red", "result"), /class="queue-waiting late"/);
-  assert.match(kindRow(html, "old", "result"), /class="queue-waiting late"/);
-  assert.match(kindRow(html, "pstate", "result"), /class="queue-waiting aging"/);
+  assert.match(kindRow(html, "amber", "result"), /class="queue-waiting case-meta aging"/);
+  assert.match(kindRow(html, "red", "result"), /class="queue-waiting case-meta late"/);
+  assert.match(kindRow(html, "old", "result"), /class="queue-waiting case-meta late"/);
+  assert.match(kindRow(html, "pstate", "result"), /class="queue-waiting case-meta aging"/);
 });
 
 test("Rejected row: latest fix note, escaped; waiting text instead of the button; never coloured", () => {
@@ -1136,7 +1138,7 @@ test("Rejected row: latest fix note, escaped; waiting text instead of the button
   assert.match(fix, /Fix &lt;b&gt;SSN&lt;\/b&gt;/);
   assert.doesNotMatch(fix, /First note|<b>SSN/);
   assert.match(fix, /data-action="open-return-to-signing" data-case-id="fix"[^>]*>[^]*? Return to signing…<\/button>/);
-  assert.match(fix, /class="queue-waiting "/);
+  assert.match(fix, /class="queue-waiting case-meta "/);
   assert.doesNotMatch(kindRow(html, "nonote", "rejected"), /Fix &lt;|<small/);
   const wait = kindRow(html, "wait", "rejected");
   assert.match(wait, /Waiting for Pennsylvania(&#39;|')s answer before the return can go back to signing\./);
@@ -1174,9 +1176,9 @@ test("Waiting for documents row: the sentence, Put on hold…, amber at 3 days a
   const row = kindRow(html, "d3", "documents");
   assert.match(row, /Waiting for the client(&#39;|')s documents\./);
   assert.match(row, /data-action="open-put-on-hold" data-case-id="d3"[^>]*>[^]*? Put on hold…<\/button>/);
-  assert.match(row, /class="queue-waiting aging"/);
-  assert.match(kindRow(html, "d0", "documents"), /class="queue-waiting "/);
-  assert.match(kindRow(html, "d5", "documents"), /class="queue-waiting late"/);
+  assert.match(row, /class="queue-waiting case-meta aging"/);
+  assert.match(kindRow(html, "d0", "documents"), /class="queue-waiting case-meta "/);
+  assert.match(kindRow(html, "d5", "documents"), /class="queue-waiting case-meta late"/);
   assert.match(row, /<span class="kind-pill documents">[^]*Waiting for documents/);
 });
 
@@ -1189,10 +1191,10 @@ test("Hold rows: the two sentences, Got in touch… and Close…, never coloured
   assert.match(docs, /Can(&#39;|')t reach the client about documents\./);
   assert.match(docs, /data-action="open-resume-from-hold" data-case-id="hd"[^>]*>[^]*? Got in touch…<\/button>/);
   assert.match(docs, /data-action="open-close-case" data-case-id="hd"[^>]*>[^]*? Close…<\/button>/);
-  assert.match(docs, /class="queue-waiting "/);
+  assert.match(docs, /class="queue-waiting case-meta "/);
   const signing = kindRow(html, "hs", "hold");
   assert.match(signing, /Can(&#39;|')t reach the client to sign\./);
-  assert.match(signing, /class="queue-waiting "/);
+  assert.match(signing, /class="queue-waiting case-meta "/);
   // A held signing case has no Signing row.
   assert.doesNotMatch(html, /data-kind="signing"/);
 });
@@ -1211,7 +1213,7 @@ test("Withdrawn row: names the volunteer, escaped, from an open withdrawal notic
     const row = kindRow(html, id, "withdrawn");
     assert.match(row, /The client withdrew; tell Alex Rivera to stop work\./);
     assert.match(row, /data-action="open-log-call" data-case-id="[a-z0-9]+"[^>]*>[^]*? Resolve<\/button>/);
-    assert.match(row, /class="queue-waiting "/);
+    assert.match(row, /class="queue-waiting case-meta "/);
   }
   assert.match(kindRow(html, "w4", "withdrawn"), /tell &lt;b&gt;Alex&lt;\/b&gt; to stop work/);
   // Withdrawn at Review in progress: the reviewer is set, and is the one told.
@@ -1501,7 +1503,7 @@ const waiting = (id, ownerUserId, openRequests = 1) =>
   kase({ id, stage: "awaiting_documents", ownerUserId, openRequests });
 const rowIds = (html) =>
   html
-    .split('<tr class="queue-row"')
+    .split('<tr class="queue-row case-row"')
     .slice(1)
     .map((row) => row.slice(0, row.indexOf("</tr>")).match(/data-(?:case|item)-id="([^"]+)"/)?.[1]);
 
@@ -1573,13 +1575,42 @@ test("an Intaker's documents row opens the case, and the admin keeps Put on hold
   assert.match(rowOf(page(cases, [], sam), "w1"), /Put on hold…/);
 });
 
-test("issue 147: a queue row names its cells, so a phone can show it as a card", () => {
+test("a queue row has the lists' shared classes and a name for every value, so a narrow list can show it as a few lines", () => {
   const html = page([{ id: "P", reference: "VT-P", stage: "screening", ownerUserId: "u", updatedAt: "2026-10-18T10:00:00Z" }]);
-  const row = html.split('<tr class="queue-row"')[1] ?? "";
-  for (const cls of ["queue-kind", "queue-needed", "queue-waiting", "queue-action"]) assert.match(row, new RegExp(`<td class="${cls}[" ]`));
-  assert.match(row, /<th scope="row" class="queue-client">/);
-  assert.match(row, /<td class="queue-language" data-label="Language">/);
-  assert.match(row, /<td class="queue-contact" data-label="Contact preference">/);
+  const row = html.split('<tr class="queue-row case-row"')[1] ?? "";
+  const cells = [...row.matchAll(/<t[dh](?: scope="row")? class="([^"]*)"(?: data-label="([^"]*)")?>/g)].map((m) => [m[1].trim(), m[2] ?? ""]);
+  assert.deepEqual(cells, [
+    ["queue-kind", ""], ["queue-client case-client", ""], ["queue-needed", ""],
+    ["queue-language case-meta", "Language"], ["queue-contact case-meta is-empty", "Contact preference"],
+    ["queue-waiting case-meta", "Waiting"], ["queue-action case-actions", ""],
+  ]);
+  // The column headings stay in the page: they name each cell for a screen reader.
+  const headings = [...html.matchAll(/<th scope="col">(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""));
+  assert.deepEqual(headings.slice(0, 7), ["Task", "Client", "What's needed", "Language", "Contact preference", "Waiting", "Action"]);
+  assert.match(html, /<div class="case-list"><div class="board-table-wrap"><table class="board-table queue-table">/);
+  assert.match(row, /<span class="board-name"><span class="client-number[^>]*>[^<]*<\/span><button class="board-reference"/);
+});
+
+test("a queue row says its wait and contact preference in words that stand alone on one line", () => {
+  const html = page([kase({ id: "a", updatedAt: daysAgo(4) }), kase({ id: "b", updatedAt: daysAgo(0) })], [
+    { id: "h", status: "open", title: "Help", contactPreference: "Phone", createdAt: daysAgo(1) },
+  ]);
+  assert.match(rowOf(html, "a"), /<span class="waiting-days">4 days<\/span><span class="waiting-said">Waiting 4 days<\/span>/);
+  assert.match(rowOf(html, "b"), /<span class="waiting-days">Today<\/span><span class="waiting-said">Waiting since today<\/span>/);
+  assert.match(rowOf(html, "h"), /class="queue-contact case-meta" data-label="Contact preference">Phone</);
+  assert.match(rowOf(html, "h"), /<span class="board-name"><span class="muted">No case yet<\/span><\/span>/);
+});
+
+test("every task type has a tag with a background, on one line", () => {
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  for (const [kind] of QUEUE_KINDS) {
+    const rule = new RegExp(`(?:^|\n)[^{}]*\\.kind-pill\\.${kind}\\b[^{}]*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    assert.match(rule, /background:\s*var\(--vt-/, kind);
+    assert.match(rule, /[^-]color:\s*var\(--vt-/, kind);
+  }
+  for (const [, selectors, rule] of css.matchAll(/([^{}]*\.kind-pill[^{}]*)\{([^{}]*)\}/g))
+    assert.doesNotMatch(rule, /white-space:\s*normal/, selectors.trim());
+  assert.match(css, /\n\.kind-pill \{[^}]*white-space:\s*nowrap/);
 });
 
 test("issue 147: Follow-ups' filters are two closed menus above the rows, on a phone too", () => {

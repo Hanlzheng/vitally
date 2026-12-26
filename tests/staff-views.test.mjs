@@ -436,7 +436,7 @@ test("the board draws tabs with counts, a search box and one table", () => {
   assert.doesNotMatch(board({ person: ALEX }), /menu-filter-assignment/);
   assert.doesNotMatch(board({ person: ALEX, filters: { status: "review", search: "VT-" } }), /menu-filter-assignment/);
   // The current persona reads as "You", and their rows are marked and first.
-  assert.match(html, /<tr class="board-row own">[\s\S]*?VT-CCCC-3333/);
+  assert.match(html, /<tr class="board-row case-row own">[\s\S]*?VT-CCCC-3333/);
   assert.match(html, /<strong class="you">You<\/strong>/);
   assert.match(html, /Unassigned/);
   // Dates read as days (built in local time, so any time zone agrees).
@@ -1890,7 +1890,7 @@ test("the board's Phone column comes right after Stage, and Unclaimed has none",
 test("a search shows an unclaimed case with no phone, not even masked, whoever looks", () => {
   for (const person of [ALEX, MORGAN, OLIVE]) {
     const row = boardRowOf(phoneBoard(person), "VT-PHON-0001");
-    assert.match(row, /<td class="board-phone-cell" data-label="Phone">—<\/td>/);
+    assert.match(row, /<td class="board-phone-cell case-field" data-label="Phone">—<\/td>/);
     assert.doesNotMatch(row, /0123|phone-mask/, person.name);
   }
 });
@@ -1926,7 +1926,7 @@ test("a listed case with no phone shows a dash, and a spouse phone is never list
   for (const reference of ["VT-PHON-0003", "VT-PHON-0004", "VT-PHON-0005"]) {
     const row = boardRowOf(html, reference);
     assert.doesNotMatch(row, /phone-mask/);
-    assert.match(row, /<td class="board-phone-cell" data-label="Phone">—<\/td>/);
+    assert.match(row, /<td class="board-phone-cell case-field" data-label="Phone">—<\/td>/);
   }
   assert.doesNotMatch(html, /0188/, "a spouse phone reached the board");
 });
@@ -3901,32 +3901,34 @@ test("the staff history says who added or removed a label", () => {
 
 test("#147: the board's service cell is marked so the stylesheet keeps it on one line", () => {
   const html = board({ person: ALEX, filters: { status: "preparation" } });
-  assert.match(html, /<td class="board-service" data-label="Service">[^<]+<\/td>/);
+  assert.match(html, /<td class="board-service case-meta" data-label="Service">[^<]+<\/td>/);
   assert.doesNotMatch(html, /<td>(Drop-off|Online|Same-day)<\/td>/);
 });
 
-test("issue 147: a board row names its cells and labels the small ones, so a phone can show it as a card", () => {
+test("a board row has the lists' shared classes and labels the small cells, so a narrow list can show it as a few lines", () => {
   const html = board({ person: ALEX, filters: { status: "preparation" } });
   const row = html.split('<tr class="board-row')[1] ?? "";
-  assert.match(row, /<th scope="row" class="board-client">/);
-  assert.match(row, /<td class="board-stage">/);
+  assert.match(row, /<th scope="row" class="board-client case-client">/);
+  assert.match(row, /<td class="board-stage case-field">/);
   for (const [cls, label] of [
-    ["board-phone-cell", "Phone"],
-    ["board-language", "Language"],
-    ["board-service", "Service"],
-    ["board-preparer", "Preparer"],
-    ["board-reviewer", "Reviewer"],
-    ["board-updated", "Updated"],
+    ["board-phone-cell case-field", "Phone"],
+    ["board-language case-meta", "Language"],
+    ["board-service case-meta", "Service"],
+    ["board-preparer case-field", "Preparer"],
+    ["board-reviewer case-field", "Reviewer"],
+    ["board-updated case-meta", "Updated"],
   ])
     assert.match(row, new RegExp(`<td class="${cls}" data-label="${label}">`));
-  assert.match(row, /<td class="board-actions">/);
+  assert.match(row, /<td class="board-actions case-actions">/);
+  assert.match(row, /^ case-row/);
+  assert.match(html, /<div class="board-list case-list"><div class="board-table-wrap">/);
 });
 
 test("a board row keeps its number and name together, and says when it was updated both ways", () => {
   const now = new Date(2026, 8, 14, 12, 0).getTime();
   const cell = (updatedAt) => {
     const html = renderStaffBoard([boardCase({ updatedAt })], PEOPLE, { person: ALEX, now });
-    assert.match(html, /<th scope="row" class="board-client"><span class="board-name"><span class="client-number[^>]*>[^<]*<\/span><button class="board-reference"[^>]*>[^<]*<\/button><\/span>/);
+    assert.match(html, /<th scope="row" class="board-client case-client"><span class="board-name"><span class="client-number[^>]*>[^<]*<\/span><button class="board-reference"[^>]*>[^<]*<\/button><\/span>/);
     return /data-label="Updated">(.*?)<\/td>/.exec(html)[1];
   };
   const both = (day, said) => `<span class="updated-day">${day}</span><span class="updated-said">Updated ${said}</span>`;

@@ -1,11 +1,11 @@
 import { STAGES, CLOSING_REASONS } from "./contracts.mjs";
 import { phaseTab, describeStage, CLOSING_REASON_NAMES } from "./domain.mjs";
 import { clientLanguages, languageOptions, languageSummary, speaksLanguage, serviceLabel } from "./intake-catalogue.mjs";
-import { esc, icon, relativeDay, stageBadge, languageCell, loadingLine, unloadedLine, emptyState } from "./ui.mjs";
+import { esc, icon, stageBadge, languageCell, loadingLine, unloadedLine, emptyState } from "./ui.mjs";
 import { sortLabels } from "./case-labels.mjs";
 import { menu, filterMenu, clearFilters } from "./menu.mjs";
 import { caseLink } from "./case-names.mjs";
-import { listPhone, rowLabels, when } from "./staff-views.mjs";
+import { listPhone, rowLabels, updatedCell, when } from "./staff-views.mjs";
 
 export const POOL_TABS = Object.freeze([
   ["all", "All cases"],
@@ -181,12 +181,10 @@ function stageMenu(cases, chosen, open) {
 
 const who = (name, id) => (id ? esc(name ?? "Unknown") : `<span class="unassigned">Unassigned</span>`);
 
-// The work board's cell classes and data-labels: the row is the same card in a
-// narrow window.
+// The work board's cell classes and data-labels: a narrow list shows the row the
+// same way, as a few short lines.
 function poolRow(record, now, person) {
-  return `<tr class="pool-row"><th scope="row" class="board-client">${caseLink(record)}${rowLabels(record)}</th><td class="board-stage">${stageBadge(record.stage, "en", { record })}</td><td class="board-phone-cell" data-label="Phone">${listPhone(record, person, "pool-phone")}</td><td class="board-language" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer" data-label="Preparer">${who(record.preparerName, record.preparerId)}</td><td class="board-reviewer" data-label="Reviewer">${who(record.reviewerName, record.reviewerId)}</td><td class="board-updated" data-label="Updated">${esc(
-    record.updatedAt ? relativeDay(record.updatedAt, now) : "No updates yet",
-  )}</td></tr>`;
+  return `<tr class="pool-row case-row"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td><td class="board-phone-cell case-field" data-label="Phone">${listPhone(record, person, "pool-phone")}</td><td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field" data-label="Preparer">${who(record.preparerName, record.preparerId)}</td><td class="board-reviewer case-field" data-label="Reviewer">${who(record.reviewerName, record.reviewerId)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, now)}</td></tr>`;
 }
 
 /**
@@ -237,9 +235,9 @@ export function renderCasePool(cases = [], people = [], ui = {}) {
     clearFilters(POOL_FILTER_KEYS, narrowed),
   ].join("");
   const body = shown.length
-    ? `<div class="board-table-wrap"><table class="board-table pool-table"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th><th scope="col">Phone</th><th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th></tr></thead><tbody>${shown
+    ? `<div class="case-list"><div class="board-table-wrap"><table class="board-table pool-table"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th><th scope="col">Phone</th><th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th></tr></thead><tbody>${shown
         .map((record) => poolRow(record, now, person))
-        .join("")}</tbody></table></div>`
+        .join("")}</tbody></table></div></div>`
     : emptyState({ icon: "folder", text: narrowed ? "No case matches these filters." : "No cases yet this season." });
   return `<section class="panel case-pool" aria-label="Cases"><div class="filter-row"><div class="filter-menus" role="group" aria-label="Filters">${menus}</div>${actions}</div><p class="pool-summary" role="status">Showing ${shown.length} of ${all.length} cases</p>${body}<p class="field-note board-note">${icon("lock")} Names are shown so you can recognize returning clients. Phone numbers stay masked, so they don't show on a shared screen: select a number to see it.</p></section>`;
 }

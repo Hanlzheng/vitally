@@ -2371,14 +2371,24 @@ test("issue 147: phone media blocks don't shrink the client's buttons, badges, a
     }
 });
 
-// Issue 147: in a wide Follow-ups card the actions sit at the right. The
-// rule must outrank the card's `.office-queue .queue-table td` (Zeye, PR 292).
-test("issue 147: a wide Follow-ups card puts its actions at the right", () => {
+// Follow-ups' long buttons: beside the text where there is room, else a line of
+// their own, still at the right.
+test("compact Follow-ups: the action sits at the right, and wraps under the text when its words don't fit", () => {
   const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
-  const start = css.indexOf("@container queue-table (min-width: 600px)");
-  assert.ok(start > 0, "the wide-card block is there");
+  const start = css.indexOf("/* Follow-ups' own part:");
+  assert.ok(start > 0, "Follow-ups' part is there");
   const block = css.slice(start, css.indexOf("\n}\n", start));
-  assert.match(block, /\.office-queue \.queue-table \.queue-action\s*\{[^}]*text-align:\s*right/);
+  assert.match(block, /\.queue-action\s*\{[^}]*margin:[^;]* auto;/);
+  assert.match(block, /\.queue-needed\s*\{[^}]*flex:\s*1 1 130px/);
+  assert.doesNotMatch(block, /\.queue-action[^{]*\{[^}]*position:/);
+});
+
+test("Follow-ups and All cases have no card layout left: the three lists share one compact layout", () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
+  assert.doesNotMatch(css, /@container (?:queue-table|board-table|board-list)\b/);
+  assert.equal((css.match(/@container case-list \(max-width: calc\(70em \+ 2px\)\)/g) ?? []).length, 1);
+  // The old .case-row and .case-meta rules must not reach the lists' rows and cells.
+  assert.doesNotMatch(css, /(?:^|\n)\s*\.case-(?:row|meta)\s*[,{]/);
 });
 
 test("app.mjs asks before leaving a case page with unsaved input", () => {
@@ -2451,12 +2461,12 @@ test("issue 147: on a phone a staff page's header is compact and Back sits on th
 // The work board when its table doesn't fit: the header, the search row and the
 // list switch at one width, what is clipped stays for screen readers, and only
 // Unclaimed leaves cells out.
-test("work board: too narrow for its table, it is compact at one width everywhere, and nothing but Unclaimed's three cells is left out", () => {
+test("the three lists: too narrow for its table, each is compact, the board at one width everywhere, and only repeated or empty words are left out", () => {
   const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
-  const start = css.indexOf("/* ---- The work board when its table doesn't fit ----");
-  const fence = css.slice(start, css.indexOf("/* end the work board when its table doesn't fit */"));
+  const start = css.indexOf("/* ---- The three case lists when their table doesn't fit ----");
+  const fence = css.slice(start, css.indexOf("/* end the three case lists when their table doesn't fit */"));
   assert.ok(start > 0 && fence.length > 0, "the block is there");
-  assert.doesNotMatch(fence, /case-pool|office-queue|max-width: 600px/);
+  assert.doesNotMatch(fence, /max-width: 600px/);
   const block = (query) => {
     const at = fence.indexOf(`@container ${query} {`);
     assert.ok(at > 0, query);
@@ -2464,19 +2474,19 @@ test("work board: too narrow for its table, it is compact at one width everywher
   };
   // 70em of the list's own text (13 px with the sidebar open, 14 px closed),
   // and 2, 2 and 48 px of borders and padding around it.
-  const list = block("board-list (max-width: calc(70em + 2px))");
+  const list = block("case-list (max-width: calc(70em + 2px))");
   for (const [px, scope] of [[13, ".staff-board .board-head"], [14, ".app-shell.sidebar-closed .board-head"]])
     assert.ok(block(`board-head (max-width: ${70 * px + 2}px)`).includes(`${scope} [role="status"]`));
   for (const [px, scope] of [[13, ".app-main main:has(> .staff-board)"], [14, ".app-shell.sidebar-closed"]])
     assert.ok(block(`board-header (max-width: ${70 * px + 48}px)`).includes(`${scope} .page-line`));
-  assert.equal((fence.match(/clip-path:\s*inset\(50%\)/g) ?? []).length, 5, "two lines, two counts and the column headers");
+  assert.equal((fence.match(/clip-path:\s*inset\(50%\)/g) ?? []).length, 6, "two lines, two counts, the column headers, and Follow-ups' stage and empty contact");
   const gone = [...list.matchAll(/([^{}]*)\{\s*display:\s*none;\s*\}/g)].map((rule) => rule[1].replace(/\/\*[^]*?\*\//g, "").trim());
   assert.deepEqual(gone, [
-    ".staff-board .updated-day",
-    ".staff-board .board-row-actions .btn .icon",
+    ".case-list :is(.updated-day, .waiting-days)",
+    ".case-list .case-actions .btn .icon",
     ".staff-board .no-phone :is(.board-stage, .board-preparer, .board-reviewer)",
   ]);
-  assert.match(list, /\.staff-board \.board-row-actions \.btn\s*\{[^}]*min-height:\s*var\(--vt-tap\)/);
+  assert.match(list, /\.case-list \.case-actions \.btn\s*\{[^}]*min-height:\s*var\(--vt-tap\)/);
   // The tabs' short names, only where the full ones don't fit.
   assert.match(css, /@container board-tabs \(max-width: 569px\) \{[^]*?\.board-tabs \.tab-lead \{[^}]*clip-path:\s*inset\(50%\)/);
 });

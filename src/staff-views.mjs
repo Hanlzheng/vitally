@@ -640,8 +640,8 @@ export const rowLabels = (record) =>
 // Nobody has taken it, so nobody needs its phone yet.
 const isUnclaimed = (record) => phaseTab(record) === "available";
 
-// The Updated cell: the day under its column, "Updated today" on a phone.
-function updatedCell(record, now) {
+// The Updated cell: the day under its column, "Updated today" in a compact row.
+export function updatedCell(record, now) {
   if (!record.updatedAt) return "No updates yet";
   const day = relativeDay(record.updatedAt, now);
   const said = /^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day;
@@ -662,9 +662,8 @@ function boardRow(record, person, ui, phones) {
   if (!rights.claimPreparation.allowed && !rights.claimReview.allowed)
     actions.push(button("Open", "open-case", "secondary", `data-case-id="${id}" id="board-open-${id}"`));
   const own = mine(record, person?.id);
-  // The classes and data-labels let a narrow list show the row as a card (issue 147), and a phone as a
-  // few short lines.
-  return `<tr class="board-row${own ? " own" : ""}"><th scope="row" class="board-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
+  // The case-* classes and data-labels let a narrow list show the row as a few short lines.
+  return `<tr class="board-row case-row${own ? " own" : ""}"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell case-field" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer case-field" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions case-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
 }
 
 // Your own rows first, otherwise in the order the store returned them.
@@ -728,7 +727,7 @@ export function renderStaffBoard(cases = [], people = [], ui = {}) {
   // The Unclaimed tab has no Phone column; search results do, for the claimed ones.
   const phones = Boolean(chosen.search) || chosen.status !== "available";
   const body = shown.length
-    ? `<div class="board-list"><div class="board-table-wrap"><table class="board-table${phones ? "" : " no-phone"}"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th>${when(phones, '<th scope="col">Phone</th>')}<th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${shown
+    ? `<div class="board-list case-list"><div class="board-table-wrap"><table class="board-table${phones ? "" : " no-phone"}"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th>${when(phones, '<th scope="col">Phone</th>')}<th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${shown
         .map((record) => boardRow(record, person, ui, phones))
         .join("")}</tbody></table></div></div>`
     : emptyState({
