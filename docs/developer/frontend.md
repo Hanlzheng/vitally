@@ -1309,8 +1309,9 @@ which a cleared staff member opens from the sidebar account row. The database si
   The page is not redrawn during a drag (the cells are highlighted with a class), a redraw that
   replaces the row cancels the drag and saves nothing, and a drag that moved suppresses the click that
   follows, so it does not open the drawer.
-- **Drafts keep their base revision.** The site hours card starts a draft from the revision on screen
-  at the first change (`beginSiteHoursEdit`) and saves at that revision, not at whatever a later read brought in. A change from another window therefore ends in
+- **Drafts keep their base revision.** The site hours form carries the revision it was drawn from
+  (`data-revision`). A draft starts from it at the first change (`beginSiteHoursEdit`) and saves at that
+  revision, and a save with no change uses the form's own, not whatever a later read brought in. A change from another window therefore ends in
   `CONFLICT` and a re-read that says so, instead of silently overwriting. A save that lost its answer
   is kept and sent again with the same action id.
 - **Live.** A change to `shifts` or `schedule_settings` re-reads the open day, and a `shifts` change

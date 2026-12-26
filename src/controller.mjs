@@ -200,7 +200,7 @@ const freshSchedule = () => ({ date: null, day: null, drawer: null, checkInDrawe
 // sentence for each field the database can name (VT007 detail).
 const STAFF_SITE_HOURS_SAVED = "Site hours saved";
 // A coverage number is sent back as it was read, never typed on the page.
-const STAFF_TARGET_MESSAGE = "The site hours weren't saved: a coverage number saved with them was refused. Try again.";
+const STAFF_TARGET_MESSAGE = "The site hours weren't saved: a coverage number saved with them was refused. Reload the page and try again.";
 const SITE_TARGET_FIELDS = Object.freeze(["preparersNeeded", "reviewersNeeded", "onSiteNeeded"]);
 const siteHoursMessage = (day) => `${WEEKDAYS[day - 1]} must close after it opens.`;
 // My profile (change add-my-profile, design D9). Staff-only text.
@@ -507,7 +507,8 @@ export function createController({
     // Season settings (a workspace admin's): the `vitally_season_settings`
     // answer as last read (null until then), and the page's own sentences:
     // `notice` ({place: "links" | "site-hours" | "coordinators" |
-    // "next-season", text}), `fieldErrors` ({field: message}) and the SIDN dialog's `sidnError`. None persisted.
+    // "next-season", text}), `fieldErrors` ({field: message}) and the SIDN
+    // dialog's `sidnError`. None persisted.
     seasonSettings: null,
     clientDocumentsUrl: null,
     seasonSettingsUi: freshSettingsUi(),
@@ -2796,12 +2797,13 @@ export function createController({
 
   // The site hours card's Save (change add-volunteer-schedule): the whole
   // settings as the form holds them, every open day's hours and all three
-  // targets, at the revision the page read. A refused day is named beside it,
-  // a refused target above Save (the page shows no targets), and a CONFLICT is
-  // said in the card, which the re-read redraws.
-  // Resolves to the toast's text, or null.
-  async function saveScheduleSettings(settings) {
-    const revision = siteHoursBaseRevision ?? Number(state.seasonSettings?.schedule?.revision ?? 0);
+  // targets, at the revision its edit began at, else `drawnRevision`, the one
+  // the form was drawn from. Never the state's: a held redraw leaves an older
+  // form on screen. A refused day is named beside it, a refused target above
+  // Save (the page shows no targets), and a CONFLICT is said in the card,
+  // which the re-read redraws. Resolves to the toast's text, or null.
+  async function saveScheduleSettings(settings, drawnRevision) {
+    const revision = siteHoursBaseRevision ?? drawnRevision;
     const answer = await settingsWrite(
       JSON.stringify({ type: "site-hours", settings, revision }),
       () => ({ actionId: newActionId(), revision, settings }),
@@ -2833,11 +2835,11 @@ export function createController({
   }
 
   // The person's first change to the site hours card since the last save,
-  // CONFLICT re-read or page open: the draft starts from the revision on
-  // screen (ruling R13).
-  function beginSiteHoursEdit() {
+  // CONFLICT re-read or page open: the draft starts from the revision the form
+  // on screen was drawn from (ruling R13).
+  function beginSiteHoursEdit(drawnRevision) {
     if (siteHoursBaseRevision !== null || state.screen !== "office-settings" || !state.seasonSettings) return;
-    siteHoursBaseRevision = Number(state.seasonSettings.schedule?.revision ?? 0);
+    siteHoursBaseRevision = drawnRevision;
   }
 
   // The person's first change to the links card since the last save,
@@ -2876,13 +2878,12 @@ export function createController({
   // Start next season (change add-start-next-season, design D8): the year
   // typed must be the next one (the dialog's confirm waits for it too), sent
   // with the season the page read. SEASON_NOT_FINISHED keeps the dialog open
-  // with its counts; CONFLICT closes it and says so by the season
-  // actions. On success
-  // the workspace and the clearance are read again: the starter has no roles
-  // in the new season, so the clearance routing gives them the setup screen;
-  // a starter still cleared reads the lists again. Other windows learn
-  // through the realtime `workspaces` change and their own account checks.
-  // Resolves to the toast's text, or null.
+  // with its counts; CONFLICT closes it and says so by the season actions. On
+  // success the workspace and the clearance are read again: the starter has
+  // no roles in the new season, so the clearance routing gives them the setup
+  // screen; a starter still cleared reads the lists again. Other windows
+  // learn through the realtime `workspaces` change and their own account
+  // checks. Resolves to the toast's text, or null.
   async function startNextSeason(typedYear) {
     const season = Number(state.seasonSettings?.season);
     const typed = String(typedYear ?? "").trim();

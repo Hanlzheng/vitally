@@ -1778,7 +1778,7 @@ if (!config?.configured) {
   // A landed save draws what was stored; a conflict draws the settings as
   // they are now; a refused field keeps what was typed and takes the keyboard.
   async function submitSiteHours(form, by) {
-    const text = await controller.saveScheduleSettings(scheduleSettingsFromForm(new FormData(form)));
+    const text = await controller.saveScheduleSettings(scheduleSettingsFromForm(new FormData(form)), Number(form.dataset.revision));
     if (text) {
       clearFormDrafts(form);
       notify("success", text, by);
@@ -3626,7 +3626,7 @@ if (!config?.configured) {
       if (field.closest("#volunteer-form")) syncCreateAccount();
       if (field.closest("#start-season-form")) syncStartSeason();
       // The site hours card's draft keeps the revision it began at (ruling R13).
-      if (field.closest("#site-hours-form")) controller.beginSiteHoursEdit();
+      if (field.closest("#site-hours-form")) controller.beginSiteHoursEdit(Number(field.form.dataset.revision));
       // So does the links card's (#263).
       if (field.closest("#season-settings-form")) controller.beginSettingsLinksEdit();
     } else if (field.name === "volunteerSearch") {

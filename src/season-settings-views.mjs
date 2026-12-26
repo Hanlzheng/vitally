@@ -102,9 +102,10 @@ function seasonCard(view, canEdit, ui) {
 // The targets are the Schedule's coverage numbers. The page never shows them,
 // but a save sends the settings whole, so the form carries them as hidden
 // inputs. Those have no id on purpose: app.mjs puts typed text back by id after
-// a redraw, and these must always be the numbers the page last read. A
-// colleague's change to them during an edit is a CONFLICT, because the save
-// goes at the revision the edit began at.
+// a redraw, and these must always be the numbers the form was drawn from. The
+// form also carries the revision they were read at (data-revision), and its
+// save goes at that one, or at the one its edit began at. So a colleague's
+// change to them is a CONFLICT, also while a redraw is still held.
 
 const TARGET_KEYS = Object.freeze(["preparersNeeded", "reviewersNeeded", "onSiteNeeded"]);
 // The hours a closed day offers when it is opened.
@@ -149,7 +150,7 @@ function siteHoursCard(view, canEdit, ui) {
   // Nobody can correct a refused number here, so it is said above Save.
   const refused = TARGET_KEYS.map((key) => errors[key]).find(Boolean);
   const body = canEdit
-    ? `<form id="site-hours-form" class="staff-form" novalidate>${DAYS.map((day) =>
+    ? `<form id="site-hours-form" class="staff-form" data-revision="${esc(schedule.revision ?? 0)}" novalidate>${DAYS.map((day) =>
         dayRow(day, dayHours(schedule.siteHours, day), errors[`siteHours.${day}`], busy),
       ).join("")}${TARGET_KEYS.map((key) => `<input type="hidden" name="${key}" value="${esc(schedule.targets?.[key] ?? "")}">`).join("")}${
         refused ? `<p class="notice error settings-notice" role="alert">${esc(refused)}</p>` : ""

@@ -481,6 +481,9 @@ test("site hours: the form is read whole, closed days left out of siteHours", ()
 test("app.mjs handles the site hours form and main's My profile, with no usual-day toggles of its own", () => {
   const app = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   assert.match(app, /form\.id === "site-hours-form"/);
+  // The revision that was drawn with the hidden numbers, never the state's.
+  assert.match(app, /saveScheduleSettings\(scheduleSettingsFromForm\(new FormData\(form\)\), Number\(form\.dataset\.revision\)\)/);
+  assert.match(app, /beginSiteHoursEdit\(Number\(field\.form\.dataset\.revision\)\)/);
   assert.match(app, /form\.id === "my-profile-form"/);
   assert.doesNotMatch(app, /toggle-usual-day|toggleUsualDay|syncUsualDays|readUsualDays/);
   assert.match(app, /case "open-my-profile"/);
