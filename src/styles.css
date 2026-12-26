@@ -7745,6 +7745,10 @@ html:lang(zh-Hant) {
   white-space: pre-line;
   color: var(--vt-ink);
 }
+.feed-message a {
+  color: var(--vt-primary);
+  text-underline-offset: 3px;
+}
 .feed-actions {
   display: flex;
   flex-wrap: wrap;
@@ -7810,15 +7814,20 @@ html:lang(zh-Hant) {
   flex-shrink: 0;
 }
 
-/* Post an update: the form beside its preview, stacked below 900px. */
+/* Post an update: the form beside its preview, or above it where the page
+   itself is narrow (the side menu may be open). The table is under both. */
+.update-page {
+  container: update-page / inline-size;
+}
 .update-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
+  max-width: 980px;
   margin-bottom: 24px;
 }
-@media (max-width: 900px) {
+@container update-page (max-width: 760px) {
   .update-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -7854,120 +7863,115 @@ html:lang(zh-Hant) {
 .update-conflict p span {
   font-weight: 600;
 }
-.update-form fieldset {
-  margin: 0 0 22px;
+.update-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.update-form .notice {
+  margin: 0;
+}
+.update-group {
+  margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
-.update-form legend {
-  padding: 0;
-  margin-bottom: 9px;
-  font-size: 14px;
-  font-weight: 550;
-  color: #3b5158;
-}
-.update-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px;
-}
-.update-choice,
-.update-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius);
-  cursor: pointer;
-  min-width: 0;
-}
-.update-choice:has(input:checked) {
-  border-color: var(--vt-primary);
-  background: var(--vt-primary-soft);
-}
-.update-choice input,
-.update-check input {
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  flex-shrink: 0;
-  accent-color: var(--vt-primary);
-}
-.update-choice span,
-.update-check span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.update-choice small,
-.update-check small {
-  color: var(--vt-muted);
-  font-size: 12px;
-}
-.update-check {
-  margin-bottom: 12px;
-}
 .update-form .field {
-  margin-bottom: 8px;
+  margin: 0;
 }
-.update-form .field + .field-note {
-  margin: 0 0 8px;
-  font-size: 12px;
+.update-group legend,
+.update-form .field > span {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--vt-muted);
+}
+.update-form .field input {
+  min-height: 42px;
+  padding: 0 12px;
+}
+.update-form .field input[type="date"] {
+  width: 180px;
+  max-width: 100%;
+}
+.update-form textarea {
+  display: block;
+  height: 112px;
+  padding: 9px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.update-form .field-note {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
 }
 .update-form .field-error {
-  margin: 0 0 14px;
+  margin: 4px 0 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--vt-error);
 }
-.update-form [aria-invalid="true"] {
+.update-form .field [aria-invalid="true"] {
   border-color: var(--vt-error);
 }
-.update-link-field,
-.update-row-fields {
-  margin-bottom: 14px;
-}
-.update-row-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 0 16px;
-}
-.update-audience-choices {
+.update-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 16px;
+  gap: 2px 20px;
 }
-.update-audience .checkbox-row,
-.update-roles .checkbox-row {
-  margin: 0;
-  min-height: var(--vt-tap);
-}
-.update-roles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 14px;
-  margin-top: 4px;
-  padding-left: 4px;
-}
-.update-roles[hidden],
-.update-link-field[hidden] {
+.update-options[hidden] {
   display: none;
+}
+.update-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.update-option input {
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  flex: none;
+  accent-color: var(--vt-primary);
+}
+.update-option small {
+  display: block;
+  font-size: 14px;
+  color: var(--vt-muted);
+}
+/* Who sees it, then the date beside it where both fit. */
+.update-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+.update-pair > fieldset {
+  flex: 1 1 270px;
+  max-width: 340px;
+}
+.update-pair > div {
+  flex: 0 1 180px;
 }
 .update-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--vt-line);
 }
-.feed-sample {
-  border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius);
-  padding: 12px 14px;
+@media (max-width: 800px) {
+  .update-form .field input {
+    min-height: var(--vt-tap);
+  }
+  .update-option {
+    min-height: var(--vt-tap);
+    padding: 10px 0;
+  }
 }
 .feed-sample-head {
   margin: 0 0 10px;
@@ -7991,7 +7995,7 @@ html:lang(zh-Hant) {
 }
 .updates-table .update-row-title {
   display: block;
-  min-width: 180px;
+  min-width: 150px;
   white-space: normal;
   font-weight: 500;
 }
@@ -8048,6 +8052,86 @@ html:lang(zh-Hant) {
 .update-row-actions .btn.text {
   color: var(--vt-primary);
   padding: 8px 10px;
+}
+/* Where the seven columns don't fit (the widest row needs 1040 px), an update
+   is a few short lines: its title, the facts, then its actions. The column
+   headers are clipped, so each fact carries its own field name (data-label):
+   Read and Confirmed show theirs, the others are only for screen readers. */
+.posted-updates .board-table-wrap {
+  container: updates-table / inline-size;
+}
+@container updates-table (max-width: 1059px) {
+  .updates-table,
+  .updates-table tbody {
+    display: block;
+  }
+  .updates-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .updates-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 16px;
+    padding: 12px 14px 4px;
+    border-top: 1px solid var(--vt-line);
+  }
+  .updates-table tbody tr:first-child {
+    border-top: 0;
+  }
+  .updates-table td,
+  .updates-table tbody th {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+  }
+  .updates-table tbody th,
+  .updates-table .update-actions-cell {
+    flex: 0 0 100%;
+  }
+  .updates-table .update-audience-cell {
+    min-width: 0;
+  }
+  .updates-table .update-row-title {
+    min-width: 0;
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+  .updates-table td[data-label]::before {
+    color: var(--vt-muted);
+    content: attr(data-label) " ";
+  }
+  .updates-table :is(.update-type, .update-posted, .update-audience-cell)::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .updates-table .update-row-actions {
+    justify-content: flex-start;
+    margin-left: -10px;
+  }
+}
+@container updates-table (max-width: 480px) {
+  .updates-table tr {
+    gap: 0 12px;
+  }
+  .updates-table .update-count meter {
+    width: 40px;
+  }
 }
 @media (max-width: 480px) {
   .update-form-panel,

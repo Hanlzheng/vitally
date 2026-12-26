@@ -178,6 +178,20 @@ test("the IRS link opens in a new tab without an opener", () => {
   assert.doesNotMatch(renderUpdatePreview({ ...emptyUpdateForm(), irsLink: "javascript:alert(1)" }, {}), /<a |javascript/);
 });
 
+test("web addresses in a message are links, in the panel and in the preview, for both types", () => {
+  const message = "Sign up at https://example.org/shifts.\n请看https://example.org/a。谢谢 <b>now</b> http://example.org";
+  const wanted = (id) => {
+    const link = (url, n) => `<a href="${url}" target="_blank" rel="noopener noreferrer" id="feed-message-${id}-${n}">${url}</a>`;
+    return `<p class="feed-message">Sign up at ${link("https://example.org/shifts", 0)}.\n请看${link("https://example.org/a", 1)}。谢谢 &lt;b&gt;now&lt;/b&gt; http://example.org</p>`;
+  };
+  for (const kind of ["irs_policy", "office_notice"]) {
+    assert.ok(renderFeedItem(feedItem({ kind, message })).includes(wanted("u-1")), kind);
+    assert.ok(renderUpdatePreview({ ...emptyUpdateForm(), kind, message }, {}).includes(wanted("preview")), `${kind} preview`);
+  }
+  // A title is never linked.
+  assert.doesNotMatch(renderFeedItem(feedItem({ title: "https://example.org/a" })), /<a /);
+});
+
 test("the panel ends with the footer and has no reply control", () => {
   const html = renderNotificationsPanel(panelState({ updates: [feedItem({ askConfirm: true })] }));
   assert.match(html, /Office admins relay IRS policy updates here\. Replies are turned off\./);
@@ -229,7 +243,7 @@ test("the new form has every field and the two buttons", () => {
     "Hours, closures, supplies, shift changes",
     "Title",
     "Message",
-    "Plain language works best. Volunteers read this in the Notifications panel and cannot reply.",
+    "Plain language works best. Volunteers read this in the Notifications panel and cannot reply. Web addresses that start with https:// become links.</p>",
     "Link to the IRS source (optional)",
     "Who sees it",
     "All volunteers",
@@ -244,20 +258,41 @@ test("the new form has every field and the two buttons", () => {
   assert.doesNotMatch(html, /Save changes|Ask everyone to read it again|cancel-update-edit/);
 });
 
+test("Post update comes before Save draft, and Enter still saves a draft", () => {
+  for (const updateEditing of [null, { id: "r-1", revision: 1, status: "draft" }]) {
+    const html = renderPostUpdatePage(adminState({ updateEditing }));
+    assert.ok(html.indexOf("Post update</button>") < html.indexOf(">Save draft</button>"));
+    // Enter in a field presses the form's first submit button: a hidden one
+    // that saves a draft, so nothing is posted by accident.
+    // The two in sight have ids, so a redraw never looks for the hidden one.
+    assert.match(html, /value="post" id="update-post"[\s\S]*value="draft" id="update-draft"/);
+    const [first] = html.match(/<button type="submit"[^>]*>/);
+    assert.match(first, /name="intent" value="draft" hidden/);
+  }
+  for (const status of ["posted", "unpublished"])
+    assert.equal(renderPostUpdatePage(adminState({ updateEditing: { id: "r-1", revision: 2, status } })).match(/type="submit"/g).length, 1, status);
+});
+
+test("the choices have no box around them, and Type is still a named group", () => {
+  const html = renderPostUpdatePage(adminState());
+  assert.match(html, /<fieldset class="update-group"><legend>Type<\/legend>/);
+  assert.doesNotMatch(html, /update-choice"|update-check"/);
+});
+
 test("the link field shows only for an IRS policy update", () => {
   const irs = renderPostUpdatePage(adminState());
-  assert.match(irs, /<div class="update-link-field" id="update-link-field">/);
+  assert.match(irs, /<div id="update-link-field">/);
   const office = renderPostUpdatePage(adminState({ updateForm: { ...emptyUpdateForm(), kind: "office_notice" } }));
-  assert.match(office, /<div class="update-link-field" id="update-link-field" hidden>/);
+  assert.match(office, /<div id="update-link-field" hidden>/);
 });
 
 test("the role checkboxes show only for Chosen roles", () => {
   const everyone = renderPostUpdatePage(adminState());
-  assert.match(everyone, /<div class="update-roles" id="update-roles" hidden>/);
+  assert.match(everyone, /<div class="update-options" id="update-roles" hidden>/);
   const chosen = renderPostUpdatePage(
     adminState({ updateForm: { ...emptyUpdateForm(), audience: "roles", roles: ["reviewer"] } }),
   );
-  assert.match(chosen, /<div class="update-roles" id="update-roles">/);
+  assert.match(chosen, /<div class="update-options" id="update-roles">/);
   for (const role of ["Greeter", "Intaker", "Preparer", "Reviewer", "Admin"]) assert.ok(chosen.includes(`<span>${role}</span>`), role);
   assert.match(chosen, /id="update-role-reviewer" name="roles" value="reviewer" checked/);
   assert.doesNotMatch(chosen, /id="update-role-preparer" name="roles" value="preparer" checked/);
@@ -434,6 +469,11 @@ test("the table has its columns, counts with bars, and the footnote", () => {
   assert.match(one, /data-action="open-update-people" data-id="r-1" aria-label="7 of 8 read"[^>]*>7\/8 <meter min="0" max="8" value="7"/);
   assert.match(one, /aria-label="6 of 8 confirmed"[^>]*>6\/8 <meter/);
   assert.match(html, /Read means the person opened their Notifications panel while the update was in it\. For updates that matter, use “Ask volunteers to confirm they have read it” and check Confirmed\./);
+});
+
+test("each cell carries its field name for the short lines", () => {
+  const [one] = rowsOf(renderPostUpdatePage(adminState()));
+  assert.deepEqual([...one.matchAll(/<td[^>]* data-label="([^"]*)"/g)].map((m) => m[1]), ["Type", "Posted", "Audience", "Read", "Confirmed"]);
 });
 
 test("Not asked when the update does not ask for confirmation", () => {

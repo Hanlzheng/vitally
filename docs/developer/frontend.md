@@ -1252,6 +1252,9 @@ them. The database side is in [Database: posted updates](database.md#posted-upda
 - **[`update-views.mjs`](../../src/update-views.mjs)** draws the Notifications panel (a drawer),
   the Post an update screen (the form, its live preview and the table), the who-has-read dialog and
   the Unpublish and Delete confirmations. Staff screens, so English only.
+- **[`links.mjs`](../../src/links.mjs)** makes each `https://` address in a message a link, in the
+  panel and the preview. It splits the raw text, escapes every piece and accepts only characters
+  that are legal in an address, so Chinese text ends one. The stored message is plain text.
 - **The bell.** Notifications is in every staff sidebar, Finish your setup included. Its badge
   is `state.updatesUnread`, the RPC's own count; the view never recounts it.
 - **The feed** (`loadFeed`) is read with the work, on every refresh (focus, `online`), on a
