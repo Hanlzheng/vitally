@@ -49,6 +49,8 @@ flowchart TD
   app --> views["views.mjs, client-views.mjs,<br/>staff-views.mjs, admin-views.mjs,<br/>office-views.mjs, pool-views.mjs,<br/>volunteer-views.mjs, update-views.mjs,<br/>schedule-views.mjs, profile-views.mjs"]
   app --> caseActions["case-actions.mjs<br/>payload builders"]
   views --> staffParts["page-header.mjs, menu.mjs,<br/>case-names.mjs<br/>parts the staff pages share"]
+  views --> caseOpening["case-opening.mjs<br/>the case page while its case is read"]
+  app --> caseOpening
   views --> roster["volunteer-roster.mjs<br/>Roster lists, search, form checks"]
   views --> workload["volunteer-workload.mjs<br/>Workload counts, Unassigned, candidates"]
   views --> schedule["volunteer-schedule.mjs<br/>hours, coverage, shift wording"]
@@ -64,6 +66,7 @@ flowchart TD
   views --> ui["ui.mjs<br/>HTML helpers, escaping, focus"]
   views --> domain["domain.mjs<br/>intake rules, stage wording"]
   store --> errors["errors.mjs<br/>one error mapper"]
+  store --> readTogether["read-together.mjs<br/>six reads at a time"]
   controller --> contracts["contracts.mjs<br/>shared vocabulary"]
   store --> sdk["vendor/supabase.mjs"]
 ```
@@ -76,6 +79,12 @@ Dependency rules that keep the pieces testable:
   `store` and `auth` as arguments, so tests run it against doubles.
 - **Only the store talks to Supabase.** Only `app.mjs` imports the SDK, and only to create the
   client it hands to the store and auth modules.
+- **The store reads a few things at a time.** `getCase` and `listCases` first make the reads that
+  decide what the person may see, one after another: the membership, the season (for staff), and the
+  case or the cases. The rest run together through one `createTogether`
+  ([`read-together.mjs`](../../src/read-together.mjs)), at most six at once (`READS_AT_ONCE`) in a
+  window, across both calls. A read that has not answered after 10 seconds gives its place up and
+  goes on. When reads fail, the caller gets the error that reading one at a time would have met first.
 - **`app.mjs` holds no state and writes no HTML.** It reads configuration, builds the modules, and
   turns DOM events into controller calls.
 - **Catalogue rules live in one place.** Whether a question is visible, answered, valid or
@@ -110,6 +119,7 @@ fields:
 | `connection` | `online`, `reconnecting`, `offline` |
 | `cases`, `people`, `assistance`, `workspace` | Lists for the current screen (people, assistance and workspace for staff windows only) |
 | `savedCase` | The open case exactly as the server last returned it |
+| `openingCase` | The case a staff window is opening: null, or `{id, status}` with `status` `loading` or `failed`. While it is set, `savedCase` is null ([Opening a case](#opening-a-case)) |
 | `draftAnswers`, `dirty`, `editBaseRevision`, `conflict`, `saveState` | The intake form's unsaved edits, kept apart from `savedCase` |
 | `formSubstep`, `visitedSubsteps`, `returnToSummary`, `revealed` | The sub-step on screen; the sub-steps left at least once, plus `review.submit` once Continue on 9.2 has earned it (stored on the server as `cases.intake_visited`, so their marks follow the client); whether a summary Change is open; and the ids whose invalid value is shown ([below](#the-version-2-intake-form)) |
 | `screen`, `selectedCaseId`, `openPanels`, `boardFilters`, `caseTab`, `caseFrom`, `sidebarOpen` | Window-local navigation, remembered per window. `openPanels` also holds the open sections of the answers (`answers:<step>`); `caseFrom` is the list a case was opened from, for its back link |
@@ -120,7 +130,7 @@ fields:
 Its public API is the list at the end of the file: `start`, `stop`, `getState`, `refresh`,
 sign-in (`sendCode`, `verifyCode`, `editAuthEmail`, `editAuthCode`, `restartSignIn`, `signOut`,
 `cooldownRemaining`), cases (`selectCase`, `createCase`, `editAnswers`, `saveAnswers`,
-`reconcileAnswers`, `runAction`, `retryLast`), the intake form (`currentSubstep`, `goToSubstep`,
+`reconcileAnswers`, `runAction`, `runRowAction`, `readInPlace`, `retryLast`), the intake form (`currentSubstep`, `goToSubstep`,
 `moveSubstep`, `openForChange`, `backToSummary`, `setRailExpanded`, `setSummaryShut`,
 `revealInvalid`, `guardSubmit`, `removeMember`), document cards (`setDocumentCard`,
 `setDocumentGroup`), the office's Add a case (`openAddCase`, `toggleAddSubstep`,
@@ -354,6 +364,36 @@ opened from. The card below (`caseHeader` in `staff-views.mjs`) has the stage an
 labels and the Application ID. **Case details** (`caseDetails`) lists only facts that have happened;
 on the volunteer's page it also has the preparation milestones, while the case is being prepared or
 corrected, and the review.
+
+### Opening a case
+
+A staff window goes to the case page at once and reads the case after (change
+`open-cases-at-once`). `selectCase` clears the case it held, sets `openingCase` and draws the page;
+[`case-opening.mjs`](../../src/case-opening.mjs) gives it the title from the case list, "Opening…",
+and the sentence for a screen reader (`#case-opening-status`, beside `#app` and never redrawn). There is
+no `savedCase` yet, so there is no tab, form or action. The link back, the side menu and Check in work,
+and the pointer shows progress. A client's window still changes page once the case is read.
+
+- **The last choice wins.** Each open is a run (`openRun`). Opening another case, or going to another
+  page, ends it, and its answer or failure then changes nothing on the page. The one thing still said
+  is that the workspace is paused, or that the person is no longer cleared, when a read in place finds it.
+- **A late refresh can't cross cases.** `loadSelected` drops an answer for a case that was left. While
+  a case is opening it doesn't read: it marks the run, which reads once more after the case arrives.
+- **The case the window already holds** shows at once, without "Opening…", and is read again quietly,
+  as a live update is.
+- **Failed.** The page stays, says "This case couldn't open." and has the banner's Try again, which
+  opens the same case. A later refresh that reads the case shows it and clears that failure.
+- **Gone** (`NOT_FOUND`: deleted, or of a past season). The window goes back to the list the case was
+  opened from (`caseFrom`), or home, with the error and no Try again.
+
+**A list row's action** (Claim, Claim review, Send a reminder) goes to that row's case, fixed at the
+press. `runRowAction` reads the case for its revision without opening it, and sends the action for it,
+whatever is opened meanwhile. A claimed case then opens only if the person is still where they pressed.
+If they have moved on, their page stays and the message starts with the case's number and name. A failure
+stays on screen until the person acts: a refresh, or a case that opens or fails to open by itself, doesn't
+replace it. A dialog opened from a row reads its case with `readInPlace`, which answers whether the case is
+held and the person is still there; if not, no dialog opens. The dialog keeps its case's id, and sends nothing for
+any other.
 
 ## Staff views and Add a case (version 2)
 
@@ -883,7 +923,7 @@ sends its payload through `payloadFor` (`{confirmed: true}` for "Mark ready to e
 `adminEligibility` (`admin-views.mjs`) allows the first only for an admin on a `review_approved` case
 whose reviewer has recorded a completed call with the client (the database checks the same), and
 the second only for an admin on a `ready_to_efile` case. The Follow-ups signing and e-filing rows
-offer the same two marks, selecting the case in place. While a `go_over_return` follow-up is open,
+offer the same two marks, reading the case in place (`readInPlace`). While a `go_over_return` follow-up is open,
 Follow-ups lists no signing row for the case: its Call the client row stands for it until the task
 is resolved or cancelled (#177).
 
@@ -943,7 +983,7 @@ for `keydown`, for Escape and dialog focus), and reads data attributes:
 | Attribute | Meaning | Handled by |
 | --- | --- | --- |
 | `data-action="open-case"` | Navigation or a UI toggle | The `runNavigation` switch in `app.mjs` |
-| `data-case-action="VERIFY_DOCUMENT"` | A workflow action | `payloadFor` then `controller.runAction` |
+| `data-case-action="VERIFY_DOCUMENT"` | A workflow action | `payloadFor` then `controller.runAction`, or `controller.runRowAction` when the button names its row's case (`data-case-id`) |
 | `data-assistance-action="CLAIM"` | An assistance item action | `controller.runAssistanceAction` |
 | `data-case-id`, `data-request-id`, `data-followup-id`, `data-item-id` | Which row the control belongs to | Payload builders and focus restore |
 
@@ -964,7 +1004,7 @@ text.
 
 | Code | What the controller does |
 | --- | --- |
-| `CONFLICT` | Re-reads the case, shows "Someone else changed this ...", drops the envelope |
+| `CONFLICT` | Re-reads the case, shows "Someone else changed this ...", drops the envelope. For a list row's action whose case isn't open, it says to open the case instead of re-reading it |
 | `OFFLINE`, `SERVER_ERROR` | Keeps the envelope, shows the problem banner with "Try again" |
 | `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `SELF_REVIEW`, `INELIGIBLE`, `VALIDATION` | Shows the refusal; nothing to retry |
 
@@ -990,7 +1030,8 @@ How the page says that something worked, failed, is loading or is busy (change
 - the save chip, for a failed save.
 
 The controller keeps one `state.error`: a newer error replaces the one before, including a failed
-save's (the draft stays and goes with the next move or save). The sign-in screens keep their own
+save's (the draft stays and goes with the next move or save). The exception is a pressed action's
+failure, which an error from a refresh doesn't replace ([Opening a case](#opening-a-case)). The sign-in screens keep their own
 in-form alert.
 
 **`refuse` and `noteLocalFailure` (controller).** `refuse(code, message)` is a refusal the window
@@ -1050,7 +1091,8 @@ re-reads it:
 - a `cases` event: the list;
 - a `contact_log` event: the list too, since a new entry moves the case's `lastContactAt` (the
   Workload's Stalled count) without touching the case row;
-- any event about the open case (its requests, documents, history, reviews): that case;
+- any event about the open case (its requests, documents, history, reviews): that case. While it is
+  still opening, it is read once more after it arrives ([Opening a case](#opening-a-case));
 - an `assistance_items` event: the assistance list;
 - a `workspaces` event (a change to the workspace row, such as its intake
   version): everything, with a notice if the open case vanished;
