@@ -28,6 +28,8 @@ The staff views are pure functions that return HTML; the controller holds state 
 
 **D9. The case title on a phone** is smaller, and the title and the check-in control share a wrapping row: when the name's natural width doesn't fit beside the control, the control moves under it and the name gets the full width.
 
+**D10. The draft menus** use `menu.mjs` as it is; the items keep today's `view-draft` action and data. A browser lets a page open a tab only during the press, so the handler opens the tab before it closes the menu or awaits anything.
+
 ## Risks / Trade-offs
 
 - [The strip pushes a sticky or fixed element out of place] → the sweep checks the side menu's first and last items, its button and the strip at every width, open and closed.

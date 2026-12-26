@@ -20,6 +20,7 @@
 - [ ] 3.3 The case page's title with a long name on a phone
 - [ ] 3.4 Follow-ups and All cases use the compact layout; old card rules removed
 - [ ] 3.5 Every task type's tag has a background and stays on one line
+- [ ] 3.6 The case page's five draft buttons become two menus
 
 ## 4. Suites, docs and checks
 

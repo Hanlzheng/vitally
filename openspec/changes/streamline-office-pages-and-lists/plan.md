@@ -22,7 +22,7 @@
 - Every control that is redrawn has a stable id, so `describeFocus` finds it again.
 - A changed test is renamed or converted. Remove one only when the code it covered is gone, and name that code in the commit body.
 - Fictional data only. Never change `src/pcdc-logo.png`.
-- Never start Docker or Supabase. `tests/browser*.mjs` and `tests/auth-browser.mjs` run in CI only and stay unedited until Task 8.
+- Never start Docker or Supabase. `tests/browser*.mjs` and `tests/auth-browser.mjs` run in CI only and stay unedited until Task 9.
 - Schedule screens do not change.
 
 ## Review Focus
@@ -203,11 +203,30 @@ test("a name is found by part, case, accents and order", () => {
 - [ ] **Step 5: Run** `npm test`. Expected: PASS.
 - [ ] **Step 6: Commit** `Follow-ups and All cases: the work board's compact rows`
 
-### Task 8: Suites, docs and sweep
+### Task 8: Draft forms as two menus
+
+**Files:** Modify `src/staff-views.mjs` (the `summary-tools` buttons), `src/app.mjs` (`view-draft`), `src/styles.css`. Test: `tests/staff-views.test.mjs`, `tests/shell.test.mjs`.
+
+**Interfaces:** Consumes `menu({ id, label, items, open })` from `src/menu.mjs` and the view's `openMenu`. Menu ids `draft-13614c` and `draft-14446`. Items keep `data-action="view-draft"` with today's `data-form` and `data-draft`, and carry `lang` and `aria-label="Draft 13614-C, 繁體中文"` in `attrs`.
+
+- [ ] **Step 1: Write the failing tests**
+  - The case page's tools hold two menu buttons, "Draft 13614-C" and "Draft 14446", and no `view-draft` button while both are closed.
+  - Open, the first lists English (`en`), 简体中文 (`zh-s`) and 繁體中文 (`zh-t`); the second English and 繁體中文, and no `zh-s`. Each item's accessible name is the form, a comma and the language, and its `data-*` are the ones today's button has.
+  - They show for exactly the people who have the buttons today, and `#draft-ready` stays under them.
+  - The client's summary page is unchanged: its own two buttons, no menu.
+  - Choosing one closes the menu and calls `viewDraft` with the same arguments as today. `window.open` runs in the press itself, before any `await`.
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement.** The keyboard goes back to the menu's button. A blocked tab still offers its link, and an error still shows where it does today.
+- [ ] **Step 4: Style:** the menus look like buttons of the row they are in; side by side at 360 px, 44 px tall, with the open list inside the window.
+- [ ] **Step 5: Check in Chrome and Firefox**, with each browser's own pop-up blocker on (no flag that turns it off): a choice by mouse, by Enter, and by touch opens one new tab each time. Say in the report how it was checked and what each browser did.
+- [ ] **Step 6: Run** `npm test`. Expected: PASS.
+- [ ] **Step 7: Commit** `Case page: a menu for each draft form`
+
+### Task 9: Suites, docs and sweep
 
 **Files:** Modify `tests/browser.mjs`, `tests/browser-tax-year-2026.mjs` and `tests/auth-browser.mjs` where they use changed words or controls; `docs/developer/frontend.md`, `docs/setup.md`, `docs/design/DESIGN.md` section 8, and any other doc that quotes changed words.
 
-- [ ] **Step 1: Search** the three suites and `docs/` (not `docs/superpowers/`) for every changed word, id, class and action of Tasks 1–7, and update each. `selectOption` on the Roster's two filters becomes a menu choice; the Roster row's "Signed in as Noor H." is read in the drawer; Season settings' targets are no longer filled in.
+- [ ] **Step 1: Search** the three suites and `docs/` (not `docs/superpowers/`) for every changed word, id, class and action of Tasks 1–8, and update each. `selectOption` on the Roster's two filters becomes a menu choice; the Roster row's "Signed in as Noor H." is read in the drawer; Season settings' targets are no longer filled in; a staff draft is chosen from its menu, and the check that found five draft buttons finds two menus with three and two choices.
 - [ ] **Step 2: Add one short browser check**, outside the story's main phase: with `/public-config.json` answered with `training: true`, the strip shows on sign-in in English, 简体 and 繁體; and a tap in a touch context reveals a phone, if a signed-in window is already open there.
 - [ ] **Step 3: Sweep** every changed page at 360, 390, 720, 1024, 1280 and 1920 px, side menu open and closed, strip on and off, long names and five labels: no sideways scroll, no clipped text, no control under 44 px at 360 and 390 px.
 - [ ] **Step 4: Run** `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`. Expected: PASS.

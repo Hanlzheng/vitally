@@ -19,6 +19,8 @@ My profile, Season settings, Post an update and the Roster still use wide cards,
 - **Q9. Is it local too?** No. The local server sends a fixed set of keys, and a missing key means off.
 - **Q10. Task type, waiting time and "what's needed" on a compact Follow-ups row?** All stay. The grey line holds language, contact preference and the waiting time, which keeps its amber and red.
 
+- **Q11. Draft buttons on the case page?** Hailey added this on 2026-12-26 as addition 8: a "Draft 13614-C" menu (English, 简体中文, 繁體中文) and a "Draft 14446" menu (English, 繁體中文; that form has no 简体 file). Each choice does what its button does today. The client's summary page keeps its own buttons, because a client only sees Form 14446 there.
+
 ## Approaches considered
 
 1. **Share #329's pieces (chosen).** The Roster uses the same filter menu component with its own action name. Follow-ups and All cases use the work board's compact rules through shared classes, and the old card rules go.
@@ -73,6 +75,9 @@ Taken from the code on `main` (805ec6c). Everything here is kept.
 31. Task type, waiting time with amber and red, what's needed, language, contact preference; help requests with no case.
 32. Stage, masked phone with reveal, preparer, reviewer, labels, language, service, updated day.
 33. Column names for screen readers.
+
+### Draft forms on the case page
+34. The new tab and its waiting page, the file's name, the link offered when a browser blocks the tab, errors beside the tools, and who may open them.
 
 ### Dropped because the brief says so
 - "Needed each open hour".

@@ -34,6 +34,11 @@ My profile, Season settings, Post an update and the Roster take more room and mo
 - To: a slim strip on every page while `public-config.json` says `"training": true`, turned on for govitally.org
 - Impact: visible to everyone on the hosted site until the key is removed
 
+**Draft forms on the case page**
+- From: five buttons in a row, two with the same name
+- To: a menu for each form, with its languages
+- Impact: non-breaking; the client's summary page doesn't change
+
 **Case page title, phone notes, tags**
 - A long name no longer wraps to four lines beside Check in; notes say "select a number to see it"; the documents, hold and withdrawn tags look like the others.
 
@@ -50,7 +55,8 @@ My profile, Season settings, Post an update and the Roster take more room and mo
 - `volunteer-roster`: filter menus, plain text, where Add a volunteer is
 - `sign-in-accounts`: "Signed in as" is in the drawer only
 - `staff-page-layout`: compact Follow-ups and All cases, the Roster's menus, the case title
-- `staff-case-work`: finding by name, revealing a phone by tapping
+- `staff-case-work`: finding by name, revealing a phone by tapping, a menu for each draft form
+- `draft-14446`: where staff find the draft
 
 ## Impact
 

@@ -1,3 +1,20 @@
+## ADDED Requirements
+
+### Requirement: The case page offers each draft form as one menu
+Staff who can open a case's drafts SHALL have two menus on its Intake answers: "Draft 13614-C", with English, 简体中文 and 繁體中文, and "Draft 14446", with English and 繁體中文. Choosing a language SHALL open that draft in a new tab, with the waiting page, the file name and the errors the drafts have. The menus SHALL follow the keyboard rules of the filter menus (capability `staff-page-layout`), and a screen reader SHALL hear the form and the language of each choice. On a phone the two menus SHALL be side by side.
+
+#### Scenario: Opening a Chinese draft
+- **WHEN** a preparer opens "Draft 13614-C" and chooses 繁體中文
+- **THEN** the 繁體 draft of the case opens in one new tab, and the keyboard is back on the menu's button
+
+#### Scenario: Form 14446 has no 简体
+- **WHEN** a preparer opens "Draft 14446"
+- **THEN** it offers English and 繁體中文 only
+
+#### Scenario: A screen reader
+- **WHEN** a screen reader reaches the third choice of "Draft 13614-C"
+- **THEN** it says "Draft 13614-C, 繁體中文"
+
 ## MODIFIED Requirements
 
 ### Requirement: The work board finds a case from one small box
