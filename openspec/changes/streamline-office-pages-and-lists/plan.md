@@ -105,7 +105,7 @@ test("nothing else becomes a link, and everything is escaped", () => {
   - Two addresses in one message are two links. An address in both an IRS policy update and an office notice is a link in the panel and in the preview. The IRS source link is as before.
   - The form: the message's hint ends "Web addresses that start with https:// become links."; Post update comes before Save draft; no `fieldset` box class around Type; everything listed as 19–23 in `brainstorm.md` is still drawn.
 - [ ] **Step 2: Run** them. Expected: FAIL.
-- [ ] **Step 3: Implement** and style from the preview's `#upd` part: about 980 px wide, form and preview 1.6 to 1, one under the other at 760 px of the page's own width or less, 42 px fields (44 px on a phone), the Posted updates table under both. A long address wraps.
+- [ ] **Step 3: Implement** and style from the preview's `#upd` part: about 980 px wide, form and preview 1.6 to 1, one under the other at 760 px of the page's own width or less, 42 px fields (44 px on a phone), the Posted updates table under both. A long address wraps. Where the Posted updates table doesn't fit its container, each update becomes a few short lines with a field name for screen readers and its actions under it, so nothing scrolls sideways or is cut off (today the actions are cut off at 1280 px and below).
 - [ ] **Step 4: Run** `npm test`. Expected: PASS.
 - [ ] **Step 5: Commit** `Links in update messages, and Post an update beside its preview`
 
