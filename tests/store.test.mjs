@@ -342,6 +342,7 @@ function fakeClient({
   readError,
   authError,
   authThrows,
+  onRead,
 } = {}) {
   const table = (name) =>
     name === "memberships"
@@ -406,7 +407,10 @@ function fakeClient({
         },
         then: (onFulfilled, onRejected) =>
           Promise.resolve()
-            .then(() => {
+            .then(async () => {
+              // A test may hold a read back, or answer it with an error.
+              const answer = onRead ? await onRead(name) : undefined;
+              if (answer?.error) return { data: null, error: answer.error };
               if (readError) return { data: null, error: readError };
               const matches = table(name).filter(
                 (row) =>
@@ -2667,3 +2671,89 @@ for (const [method, rpcName] of [
     await assert.rejects(() => createStore(client)[method](), { code: "PAUSED" });
   });
 }
+
+// Reads of a case and of the case list overlap, six at most for one store.
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+// An `onRead` that holds each read for one turn and records what overlapped.
+const liveReads = () => {
+  const seen = { live: 0, peak: 0, events: [] };
+  seen.onRead = async (table) => {
+    seen.events.push(`ask ${table}`);
+    seen.peak = Math.max(seen.peak, ++seen.live);
+    await tick();
+    seen.live -= 1;
+    seen.events.push(`answer ${table}`);
+  };
+  return seen;
+};
+
+for (const method of ["getCase", "listCases"]) {
+  test(`a staff ${method} runs six reads at once`, async () => {
+    const seen = liveReads();
+    const store = createStore(fakeClient({ access: "staff", onRead: seen.onRead }));
+    await store[method]("case-1");
+    assert.equal(seen.peak, 6);
+  });
+}
+
+for (const [who, access, method, checks] of [
+  ["staff", "staff", "getCase", ["memberships", "cases", "workspaces"]],
+  ["staff", "staff", "listCases", ["memberships", "workspaces", "cases"]],
+  ["an applicant's", "applicant", "getCase", ["memberships", "cases"]],
+]) {
+  test(`${who} ${method} makes its checks one at a time, first`, async () => {
+    const seen = liveReads();
+    const store = createStore(fakeClient({ access, onRead: seen.onRead }));
+    await store[method]("case-1");
+    assert.deepEqual(
+      seen.events.slice(0, checks.length * 2),
+      checks.flatMap((table) => [`ask ${table}`, `answer ${table}`]),
+    );
+  });
+}
+
+test("a refused check asks for no table after it", async () => {
+  for (const [options, method, code, asked] of [
+    [{ access: null }, "getCase", "FORBIDDEN", ["memberships"]],
+    [{ access: null }, "listCases", "FORBIDDEN", ["memberships"]],
+    [{ rows: { cases: [] } }, "getCase", "NOT_FOUND", ["memberships", "cases"]],
+    [{ rows: seasonRows(2026) }, "getCase", "NOT_FOUND", ["memberships", "cases", "workspaces"]],
+  ]) {
+    const client = fakeClient(options);
+    await assert.rejects(() => createStore(client)[method]("case-1"), { code });
+    await tick();
+    assert.deepEqual(client.reads.map((read) => read.table), asked);
+  }
+});
+
+test("a case read that fails twice reports the earlier read's error", async () => {
+  const onRead = async (table) => {
+    if (table === "reviews") return { error: { code: "PGRST301" } };
+    if (table === "documents") {
+      for (let turn = 0; turn < 5; turn++) await tick();
+      return { error: { code: "42501" } };
+    }
+  };
+  const store = createStore(fakeClient({ access: "staff", onRead }));
+  await assert.rejects(() => store.getCase("case-1"), { code: "FORBIDDEN" });
+});
+
+test("a case and the list read together share the six places", async () => {
+  const seen = liveReads();
+  const store = createStore(fakeClient({ access: "staff", onRead: seen.onRead }));
+  await Promise.all([store.getCase("case-1"), store.listCases()]);
+  assert.equal(seen.peak, 6);
+});
+
+test("a case read that never answers stops no other read", async () => {
+  const onRead = (table) => (table === "documents" ? new Promise(() => {}) : undefined);
+  const client = fakeClient({ access: "staff", onRead });
+  const store = createStore(client);
+  void store.getCase("case-1");
+  await store.listCases();
+  for (let turn = 0; turn < 10; turn++) await tick();
+  const asked = new Set(client.reads.map((read) => read.table));
+  for (const table of ["reviews", "preparer_shaded_fields", "filing_notes"])
+    assert.ok(asked.has(table), table);
+});
