@@ -6,6 +6,7 @@ import { createController } from "./controller.mjs";
 import { CASE_ACTIONS, ASSISTANCE_ACTIONS, SHADED_EDITOR, SHADED_UPLOAD, isStaffWindow } from "./contracts.mjs";
 import { payloadFor } from "./case-actions.mjs";
 import { demoToolsFromConfig, demoToolsOn, fillForm } from "./demo-fill.mjs";
+import { trainingFromConfig } from "./training.mjs";
 import { checkDrafts, clearableFields, forgetDrafts, formValuesWithLists, holdsUnsavedInput, isCheckable, groupsToOpen, restoreDraft, textDraft } from "./form-values.mjs";
 import { sampleAnswersFor, fictionalAnswers } from "./sample-data.mjs";
 import { checkValue, findQuestion, findSubstep, isAnswered, spouseShown, visibleAnswers } from "./intake-catalogue.mjs";
@@ -102,12 +103,13 @@ const V2_FORMS = "#intake-v2-form, #add-case-v2-form";
 
 // The path is resolved against the site root (src/site-root.mjs), so it works
 // from /app/ and from a project subfolder on GitHub Pages (Ruling R33/R34).
+// Null when it can't be read. A file that isn't configured comes back as it is:
+// its training switch still counts.
 async function readConfig() {
   try {
     const response = await fetch(siteUrl("public-config.json"), { cache: "no-store" });
     if (!response.ok) return null;
-    const config = await response.json();
-    return config?.configured ? config : null;
+    return await response.json();
   } catch {
     return null;
   }
@@ -137,9 +139,9 @@ const HANT_START_TIMEOUT_MS = 5000;
 // because import() doesn't run in the sandbox of tests/shell.test.mjs.
 const loadPdfLib = () => import("./vendor/pdf-lib.mjs");
 
-if (!config) {
+if (!config?.configured) {
   // Nothing to sign in to. Say what to set, and stop before any SDK loads.
-  root.innerHTML = views.setupNeeded();
+  root.innerHTML = views.setupNeeded({ training: trainingFromConfig(config) });
 } else {
   // The only place the Supabase SDK is imported, from the committed bundle.
   const { createClient } = await import("./vendor/supabase.mjs");
@@ -165,6 +167,7 @@ if (!config) {
     localStorage: readLocalStorage(),
     languages: [...(navigator.languages ?? [navigator.language])],
     demoTools: demoToolsFromConfig(config),
+    training: trainingFromConfig(config),
     reload: () => location.reload(),
     narrow: () => narrow.matches,
   });

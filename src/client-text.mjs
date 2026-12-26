@@ -7,6 +7,7 @@ import { toHant } from "./hant.mjs";
 export const TEXT = Object.freeze({
   // The frame
   "frame.skip": { en: "Skip to content", zh: "跳到主要内容" },
+  "frame.training": { en: "Training site. Use made-up information only.", zh: "培训网站，请只填虚构信息。" },
   "frame.language": { en: "Language", zh: "语言" },
   // The browser tab's title (app.mjs after every render; the English is index.html's)
   "frame.title": { en: "ViTally · PCDC community tax help · {taxYear} tax year", zh: "ViTally · PCDC 社区报税协助 · {taxYear} 报税年度" },

@@ -380,6 +380,8 @@ export function createController({
   languages = [],
   // The demo-tools switch (demoToolsFromConfig); fixed for the session.
   demoTools = false,
+  // The training strip's switch (trainingFromConfig); fixed for the session.
+  training = false,
   // Loads the page afresh: a resumed workspace's windows start over, since
   // nothing changed during a pause is replayed (change add-pause-service).
   reload = () => globalThis.location?.reload?.(),
@@ -389,6 +391,7 @@ export function createController({
 }) {
   const state = {
     demoTools: demoTools === true,
+    training: training === true,
     // The client's language: "en", "zh-Hans" or "zh-Hant". Staff screens
     // ignore it (viewLang). Saved per browser, never in sessionStorage.
     lang: readLanguage({ storage: localStorage, languages }),

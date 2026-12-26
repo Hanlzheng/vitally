@@ -453,6 +453,7 @@ function build(options = {}) {
     localStorage: options.localStorage,
     languages: options.languages,
     demoTools: options.demoTools,
+    training: options.training,
     reload: options.reload,
     narrow: options.narrow,
   });
@@ -462,6 +463,12 @@ function build(options = {}) {
 test("the controller carries the demo-tools switch it was given", () => {
   assert.equal(build({ demoTools: true }).controller.getState().demoTools, true);
   assert.equal(build().controller.getState().demoTools, false);
+});
+
+test("the controller carries the training switch, off unless it was given as true", () => {
+  assert.equal(build({ training: true }).controller.getState().training, true);
+  assert.equal(build().controller.getState().training, false);
+  assert.equal(build({ training: "true" }).controller.getState().training, false);
 });
 
 // ---------------------------------------------------------------------------

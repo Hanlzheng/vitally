@@ -622,10 +622,23 @@ test("the old palette is gone: every color and font reads a --vt-* token", () =>
   }
 });
 
-test("the office drawer fills the dynamic viewport, with 100vh as the fallback", () => {
+test("the office drawer fills the dynamic viewport under the training strip, with 100vh as the fallback", () => {
   const rule = stylesheet().match(/\.modal\.office-drawer\s*\{([^}]*)\}/)[1];
-  assert.match(rule, /height:\s*100vh;\s*height:\s*100dvh;/);
-  assert.match(rule, /max-height:\s*100vh;\s*max-height:\s*100dvh;/);
+  assert.match(rule, /[^-]height:\s*calc\(100vh - var\(--training-strip\)\);\s*height:\s*calc\(100dvh - var\(--training-strip\)\);/);
+  assert.match(rule, /max-height:\s*calc\(100vh - var\(--training-strip\)\);\s*max-height:\s*calc\(100dvh - var\(--training-strip\)\);/);
+});
+
+test("everything held to the top of the window starts under the training strip", () => {
+  const css = stylesheet();
+  assert.match(css, /\n:root:has\(\.training-strip\)\s*\{\s*--training-strip:\s*32px;/);
+  assert.match(css, /--training-strip:\s*0px;/);
+  assert.match(css, /\n\.sidebar-toggle\s*\{[^}]*top:\s*calc\(12px \+ var\(--training-strip\)\)/);
+  assert.match(css, /\n\.app-sidebar\s*\{[^}]*top:\s*var\(--training-strip\);[^}]*height:\s*calc\(100vh - var\(--training-strip\)\)/);
+  assert.match(css, /\n\.shaded-editor\s*\{[^}]*inset:\s*var\(--training-strip\) 0 0;/);
+  // The side menu as it lies over the page, on a phone and at a peek.
+  assert.equal(css.match(/inset:\s*var\(--training-strip\) auto 0 0;/g).length, 2);
+  assert.doesNotMatch(css, /inset:\s*0 auto 0 0;/);
+  assert.match(css, /@media print\s*\{\s*:root:has\(\.training-strip\)\s*\{\s*--training-strip:\s*0px;\s*\}\s*\.training-strip\s*\{\s*display:\s*none !important;/);
 });
 
 test("the client-number block of the stylesheet uses tokens, not hex colors", () => {

@@ -2,6 +2,7 @@ import TEXT from "./text.mjs";
 // The app's own language choice (same key, same browser-language default), so a
 // language picked here is the one the app opens in after Sign in, and back.
 import { readLanguage, writeLanguage } from "../src/language.mjs";
+import { siteUrl } from "../src/site-root.mjs";
 const locale = document.querySelector('.locale');
 const summary = locale.querySelector('summary');
 const languages = Array.from(locale.querySelectorAll('[data-language]'));
@@ -235,4 +236,18 @@ if ('IntersectionObserver' in window) {
 }
 
 setLanguage(readLanguage({ storage, languages: navigator.languages }));
+
+// The training strip is in the page, hidden. It shows only when the site's
+// public configuration holds training: true, the same rule as the app's
+// src/training.mjs, which isn't loaded here because it brings all the app's text.
+async function showTraining() {
+  try {
+    const response = await fetch(siteUrl("public-config.json"), { cache: "no-store" });
+    const config = response.ok ? await response.json() : null;
+    if (config?.training === true) document.querySelector(".training-strip").hidden = false;
+  } catch {
+    // Not read: the strip stays hidden.
+  }
+}
+showTraining();
 

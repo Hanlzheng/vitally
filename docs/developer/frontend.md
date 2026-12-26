@@ -89,7 +89,8 @@ Dependency rules that keep the pieces testable:
 1. `app.mjs` fetches `public-config.json` from the site root (`siteUrl()` in
    [`src/site-root.mjs`](../../src/site-root.mjs), which resolves against the folder above `src/`, so it works from `/app/` and under a GitHub Pages subpath). The form PDFs and the PCDC logo load the same way.
 2. If the file is missing or says `{"configured": false}`, it renders the "ViTally is not configured
-   yet" screen and stops before loading the SDK.
+   yet" screen and stops before loading the SDK. That screen still shows the training strip when the
+   file holds `"training": true`.
 3. Otherwise it imports the SDK bundle and creates the Supabase client with the URL and
    publishable key from the config.
 4. It creates `auth` ([`auth.mjs`](../../src/auth.mjs)), `store`
@@ -163,6 +164,15 @@ Three rules the controller keeps:
 | Staff account | The staff screens: the sidebar names the account (under My profile, or "Signed in as <name>" on the setup screen), and the person is the account's own (`staffScreen` in `views.mjs` picks the Office or Cases side from `workspaceSide` in `contracts.mjs`: a person with only one side's capabilities gets that side, and one with both gets the side they last chose, Office by default). Always English |
 
 **Fill tools.** They follow the demo-tools switch. Three controls exist: the staff "Auto-fill fictional data" button, the client intake's fiction toolbar and the office's Add a case "Fill fictional details" pill. With the switch on, an "Auto-fill fictional data" button appears at the top of each questionnaire, the review-contact form and the filing dialogs (Mark ready to e-file, Mark e-filed, Record filing result, Return to signing). [`src/demo-fill.mjs`](../../src/demo-fill.mjs) fills the form with fictional values that the form's own payload builder accepts. It never overwrites typed text or a defaulted choice, and it sends nothing: the form's own button still submits. `demoFillButton(enabled)` renders nothing when the switch (`state.demoTools`) is off, and the `demo-fill` handler in `app.mjs` checks `demoToolsOn` again. The switch is on only when `/public-config.json` sends `demoTools: true` (`server.mjs` does so only with `VITALLY_DEMO_TOOLS=1` and a loopback `SUPABASE_URL`) and the config's `supabaseUrl` is loopback. When on, these controls show to whoever is on that screen; when off, to no one
+
+**The training strip.** With `"training": true` in `public-config.json`, `state.training` is on and
+`page()` puts one line, "Training site. Use made-up information only.", right after the skip link on
+every screen, the paused ones included ([`training.mjs`](../../src/training.mjs)). It follows the
+screen language, so staff screens say it in English. It sticks to the top of the window. Its height
+is the custom property `--training-strip`: 0px, and 32px when the strip is on the page. Anything new
+that is fixed or sticks to the top of the window must add that property to its offset and take it
+off its height, as the side menu, its button, the drawers and the shaded editor do. The landing page
+has its own copy in `index.html`, hidden until `landing.mjs` has read the same key.
 
 `staffScreen` in [`views.mjs`](../../src/views.mjs) wraps staff screens in the app shell
 (sidebar plus corner toggle). In a window of 800 px or less the sidebar would cover the page, so it
