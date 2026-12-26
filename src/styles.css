@@ -2977,6 +2977,15 @@ textarea::placeholder {
 :is(.staff-board, .case-pool) .board-table .phone-mask {
   white-space: nowrap;
 }
+/* A very long word in a label or a volunteer's name (longWord) would alone be
+   wider than its column has room for, so it breaks. */
+.board-table .has-long-word {
+  min-width: 80px;
+  overflow-wrap: anywhere;
+}
+.board-table .board-labels.has-long-word {
+  min-width: 140px;
+}
 .staff-board .board-row-actions {
   flex-wrap: wrap;
   align-items: center;
@@ -3696,6 +3705,7 @@ textarea::placeholder {
 .office-queue .queue-needed {
   min-width: 160px;
   max-width: 340px;
+  overflow-wrap: anywhere;
 }
 .office-queue .queue-needed small {
   display: block;
@@ -3948,9 +3958,9 @@ textarea::placeholder {
    The limit is 70em of .case-list's own text size and 2 px of borders. For the
    work board and All cases that is 13 px text with the sidebar open below
    1440 px (912 px, so Claim review stays inside the box at 1280 px), 14 px
-   otherwise (982 px). Follow-ups' table needs less, 879 px inside its borders,
-   so its .case-list takes the size that makes 70em that width, and its text a
-   size of its own. */
+   otherwise (982 px). Follow-ups' table needs less, about 875 px. Its limit
+   is 896, room for a wider fallback font: its .case-list takes the size that
+   makes 70em that width, and its text a size of its own. */
 .staff-board,
 .office-queue,
 .case-pool {
@@ -3967,7 +3977,7 @@ textarea::placeholder {
   }
 }
 .office-queue .case-list.case-list {
-  font-size: calc(879px / 70);
+  font-size: calc(896px / 70);
 }
 :is(.staff-board, .case-pool) .board-table {
   font-size: inherit;
@@ -4133,17 +4143,38 @@ textarea::placeholder {
     align-self: center;
     margin: 0 0 0 12px;
   }
+  /* Why it can't be claimed is on a line of its own, so the name has the whole
+     first one, and the grey line starts under it. */
+  .staff-board .no-phone .case-row:has(.staff-reason) :is(.board-name, .board-labels) {
+    grid-column: 1 / -1;
+  }
   .staff-board .no-phone .case-row .case-actions:has(.staff-reason) {
     grid-row: 4;
     grid-column: 1 / -1;
     margin: 8px 0 0;
   }
   /* Follow-ups' own part: no labels or fields, but the task's tag, what is
-     needed and long buttons. The case's stage is clipped, for screen readers
-     only: the tag and what is needed say what the office has to do. So is an
-     empty contact preference: left out altogether, the wait would be read
-     under its heading. */
-  .case-list .queue-client .badge,
+     needed and long buttons. The case's stage is plain words on the grey line,
+     after the language. Where the tag has the same words it is clipped, for
+     screen readers only. So is an empty contact preference: left out
+     altogether, the wait would be read under its heading. A "·" ends what it
+     follows, so a second line starts with words. */
+  .case-list .case-row .queue-language {
+    order: 0;
+  }
+  .case-list .queue-client .badge {
+    display: block;
+    order: 1;
+    padding: 0;
+    background: none;
+    color: var(--vt-muted);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .case-list .queue-client .badge i {
+    display: none;
+  }
+  .case-list .is-tag-stage .badge,
   .case-list .case-row .queue-contact.is-empty {
     position: absolute;
     width: 1px;
@@ -4160,7 +4191,13 @@ textarea::placeholder {
     overflow-wrap: anywhere;
   }
   .case-list .case-row .queue-contact::before {
-    content: "\00a0·\00a0" "Contact: ";
+    content: "Contact: ";
+  }
+  .case-list .case-row .queue-waiting::before {
+    content: none;
+  }
+  .case-list :is(.queue-language, .queue-contact, .queue-client .badge)::after {
+    content: "\00a0·\00a0";
   }
   .case-list .case-row .queue-waiting:not(.aging, .late) {
     font-weight: 400;

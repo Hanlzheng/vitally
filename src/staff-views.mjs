@@ -633,9 +633,13 @@ const who = (id, name, personId) =>
       ? `<strong class="you">You</strong>`
       : esc(name ?? UNKNOWN_PERSON);
 
+// Marks a word of 12 letters or more, which a list's table may break: such a
+// word alone can be wider than its column has room for.
+export const longWord = (text) => (/[^\s-]{12}/.test(text ?? "") ? " has-long-word" : "");
+
 // Read-only label chips under a list row's client; nothing for an unlabelled case.
 export const rowLabels = (record) =>
-  record?.labels?.length ? `<div class="board-labels">${record.labels.map((label) => labelChip(label)).join("")}</div>` : "";
+  record?.labels?.length ? `<div class="board-labels${record.labels.map((label) => longWord(label.name)).find(Boolean) ?? ""}">${record.labels.map((label) => labelChip(label)).join("")}</div>` : "";
 
 // Nobody has taken it, so nobody needs its phone yet.
 const isUnclaimed = (record) => phaseTab(record) === "available";
@@ -663,7 +667,7 @@ function boardRow(record, person, ui, phones) {
     actions.push(button("Open", "open-case", "secondary", `data-case-id="${id}" id="board-open-${id}"`));
   const own = mine(record, person?.id);
   // The case-* classes and data-labels let a narrow list show the row as a few short lines.
-  return `<tr class="board-row case-row${own ? " own" : ""}"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell case-field" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer case-field" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions case-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
+  return `<tr class="board-row case-row${own ? " own" : ""}"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell case-field" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field${longWord(record.preparerName)}" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer case-field${longWord(record.reviewerName)}" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions case-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
 }
 
 // Your own rows first, otherwise in the order the store returned them.
@@ -727,7 +731,7 @@ export function renderStaffBoard(cases = [], people = [], ui = {}) {
   // The Unclaimed tab has no Phone column; search results do, for the claimed ones.
   const phones = Boolean(chosen.search) || chosen.status !== "available";
   const body = shown.length
-    ? `<div class="board-list case-list"><div class="board-table-wrap"><table class="board-table${phones ? "" : " no-phone"}"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th>${when(phones, '<th scope="col">Phone</th>')}<th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${shown
+    ? `<div class="case-list"><div class="board-table-wrap"><table class="board-table${phones ? "" : " no-phone"}"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th>${when(phones, '<th scope="col">Phone</th>')}<th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${shown
         .map((record) => boardRow(record, person, ui, phones))
         .join("")}</tbody></table></div></div>`
     : emptyState({

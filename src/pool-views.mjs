@@ -5,7 +5,7 @@ import { esc, icon, stageBadge, languageCell, loadingLine, unloadedLine, emptySt
 import { sortLabels } from "./case-labels.mjs";
 import { menu, filterMenu, clearFilters } from "./menu.mjs";
 import { caseLink } from "./case-names.mjs";
-import { listPhone, rowLabels, updatedCell, when } from "./staff-views.mjs";
+import { listPhone, longWord, rowLabels, updatedCell, when } from "./staff-views.mjs";
 
 export const POOL_TABS = Object.freeze([
   ["all", "All cases"],
@@ -184,7 +184,7 @@ const who = (name, id) => (id ? esc(name ?? "Unknown") : `<span class="unassigne
 // The work board's cell classes and data-labels: a narrow list shows the row the
 // same way, as a few short lines.
 function poolRow(record, now, person) {
-  return `<tr class="pool-row case-row"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td><td class="board-phone-cell case-field" data-label="Phone">${listPhone(record, person, "pool-phone")}</td><td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field" data-label="Preparer">${who(record.preparerName, record.preparerId)}</td><td class="board-reviewer case-field" data-label="Reviewer">${who(record.reviewerName, record.reviewerId)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, now)}</td></tr>`;
+  return `<tr class="pool-row case-row"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td><td class="board-phone-cell case-field" data-label="Phone">${listPhone(record, person, "pool-phone")}</td><td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field${longWord(record.preparerName)}" data-label="Preparer">${who(record.preparerName, record.preparerId)}</td><td class="board-reviewer case-field${longWord(record.reviewerName)}" data-label="Reviewer">${who(record.reviewerName, record.reviewerId)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, now)}</td></tr>`;
 }
 
 /**

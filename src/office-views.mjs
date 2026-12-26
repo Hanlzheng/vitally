@@ -46,7 +46,7 @@ import {
   remindedNote,
   waitingKinds,
 } from "./admin-views.mjs";
-import { returnedToSigning, latestFixNote, holdKind, BEFORE_FILING_NOTICE_REASONS } from "./domain.mjs";
+import { describeStage, returnedToSigning, latestFixNote, holdKind, BEFORE_FILING_NOTICE_REASONS } from "./domain.mjs";
 import {
   when,
   explain,
@@ -397,8 +397,10 @@ function queueRow(row, person, ui) {
     ? caseLink(record)
     : `<span class="muted">${item?.caseId ? "A case in this workspace" : "No case yet"}</span>`;
   const contact = item?.contactPreference;
+  // A compact row says the stage in words, unless the task's tag has the same ones.
+  const repeated = record && describeStage(record.stage, "en", record).label === KIND_LABELS[kind];
   // The case-* classes and data-labels let a narrow list show the row as a few short lines.
-  return `<tr class="queue-row case-row" data-kind="${kind}"><td class="queue-kind"><span class="kind-pill ${kind}">${icon(KIND_ICONS[kind])} ${esc(KIND_LABELS[kind])}</span></td><th scope="row" class="queue-client case-client"><span class="board-name">${client}</span>${when(record, stageBadge(record?.stage, "en", { record }))}</th><td class="queue-needed">${needed(row)}</td><td class="queue-language case-meta" data-label="Language">${languageCell(languageSummary(rowLanguages(row)))}</td><td class="queue-contact case-meta${contact ? "" : " is-empty"}" data-label="Contact preference">${esc(contact || "—")}</td><td class="queue-waiting case-meta ${rowTone(row)}" data-label="Waiting">${waitingCell(row.days)}</td><td class="queue-action case-actions">${rowAction(row, person, ui)}</td></tr>`;
+  return `<tr class="queue-row case-row" data-kind="${kind}"><td class="queue-kind"><span class="kind-pill ${kind}">${icon(KIND_ICONS[kind])} ${esc(KIND_LABELS[kind])}</span></td><th scope="row" class="queue-client case-client${repeated ? " is-tag-stage" : ""}"><span class="board-name">${client}</span>${when(record, stageBadge(record?.stage, "en", { record }))}</th><td class="queue-needed">${needed(row)}</td><td class="queue-language case-meta" data-label="Language">${languageCell(languageSummary(rowLanguages(row)))}</td><td class="queue-contact case-meta${contact ? "" : " is-empty"}" data-label="Contact preference">${esc(contact || "—")}</td><td class="queue-waiting case-meta ${rowTone(row)}" data-label="Waiting">${waitingCell(row.days)}</td><td class="queue-action case-actions">${rowAction(row, person, ui)}</td></tr>`;
 }
 
 /**

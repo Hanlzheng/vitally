@@ -3905,6 +3905,15 @@ test("#147: the board's service cell is marked so the stylesheet keeps it on one
   assert.doesNotMatch(html, /<td>(Drop-off|Online|Same-day)<\/td>/);
 });
 
+test("a list row marks a label or a name with a very long word, so the table can break it", () => {
+  const long = (over) => renderStaffBoard([{ ...boardCase({ stage: "preparing" }), preparerId: "p-x", preparerName: "Noor Hale", ...over }], PEOPLE, { person: ALEX, filters: { status: "preparation" } });
+  const label = (name) => ({ id: "l", name, color: "sky" });
+  assert.doesNotMatch(long({ labels: [label("Needs an interpreter"), label("Multi-state")] }), /has-long-word/);
+  assert.match(long({ labels: [label("Averyverylonglabel")] }), /<div class="board-labels has-long-word">/);
+  assert.match(long({ preparerName: "Noor Wolfeschlegelstein" }), /<td class="board-preparer case-field has-long-word" data-label="Preparer">/);
+  assert.match(long({ reviewerId: "p-y", reviewerName: "Featherstonehaugh" }), /<td class="board-reviewer case-field has-long-word" data-label="Reviewer">/);
+});
+
 test("a board row has the lists' shared classes and labels the small cells, so a narrow list can show it as a few lines", () => {
   const html = board({ person: ALEX, filters: { status: "preparation" } });
   const row = html.split('<tr class="board-row')[1] ?? "";
@@ -3921,7 +3930,7 @@ test("a board row has the lists' shared classes and labels the small cells, so a
     assert.match(row, new RegExp(`<td class="${cls}" data-label="${label}">`));
   assert.match(row, /<td class="board-actions case-actions">/);
   assert.match(row, /^ case-row/);
-  assert.match(html, /<div class="board-list case-list"><div class="board-table-wrap">/);
+  assert.match(html, /<div class="case-list"><div class="board-table-wrap">/);
 });
 
 test("a board row keeps its number and name together, and says when it was updated both ways", () => {

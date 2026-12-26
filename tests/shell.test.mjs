@@ -2479,12 +2479,18 @@ test("the three lists: too narrow for its table, each is compact, the board at o
     assert.ok(block(`board-head (max-width: ${70 * px + 2}px)`).includes(`${scope} [role="status"]`));
   for (const [px, scope] of [[13, ".app-main main:has(> .staff-board)"], [14, ".app-shell.sidebar-closed"]])
     assert.ok(block(`board-header (max-width: ${70 * px + 48}px)`).includes(`${scope} .page-line`));
-  assert.equal((fence.match(/clip-path:\s*inset\(50%\)/g) ?? []).length, 6, "two lines, two counts, the column headers, and Follow-ups' stage and empty contact");
+  assert.equal((fence.match(/clip-path:\s*inset\(50%\)/g) ?? []).length, 6, "two lines, two counts, the column headers, and one for Follow-ups");
+  // Follow-ups leaves out the stage only where the tag says it, and a contact preference only when empty.
+  assert.match(list, /\n  \.case-list \.is-tag-stage \.badge,\n  \.case-list \.case-row \.queue-contact\.is-empty \{[^}]*clip-path:\s*inset\(50%\)/);
+  const stage = /\n  \.case-list \.queue-client \.badge \{([^}]*)\}/.exec(list)?.[1] ?? "";
+  assert.match(stage, /background:\s*none/);
+  assert.doesNotMatch(stage, /clip-path|position/);
   const gone = [...list.matchAll(/([^{}]*)\{\s*display:\s*none;\s*\}/g)].map((rule) => rule[1].replace(/\/\*[^]*?\*\//g, "").trim());
   assert.deepEqual(gone, [
     ".case-list :is(.updated-day, .waiting-days)",
     ".case-list .case-actions .btn .icon",
     ".staff-board .no-phone :is(.board-stage, .board-preparer, .board-reviewer)",
+    ".case-list .queue-client .badge i",
   ]);
   assert.match(list, /\.case-list \.case-actions \.btn\s*\{[^}]*min-height:\s*var\(--vt-tap\)/);
   // The tabs' short names, only where the full ones don't fit.

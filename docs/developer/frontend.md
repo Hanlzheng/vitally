@@ -333,15 +333,19 @@ which the browser tests find a row by, and in the case page's card (`#case-refer
   with no preparer): its Unclaimed tab has no Phone column, and a search result reads "—". Every
   other row follows `canSeeContact`, masked first, so a volunteer who finds a case still in intake
   sees the locked mask.
-- **The work board when its table doesn't fit** (one fenced block in `styles.css`). The same table
-  cells become a few short lines a case, from a phone to a laptop window with the sidebar open: number
+- **The three lists when their table doesn't fit** (one fenced block in `styles.css`, on the classes
+  the lists share: `.case-list`, `.case-row`, `.case-client`, `.case-meta`, `.case-field` and
+  `.case-actions`). On the work board the same table cells become a few short lines a case, from a phone to a laptop window with the sidebar open: number
   and name, then language · service · "Updated today" (`updatedCell` writes the day both ways), then
   the labels. Unclaimed (`.no-phone`) leaves out the stage, preparer and reviewer; the other tabs have
   them side by side, or one per line on a phone. "Volunteer workspace" and the count are clipped, not
   removed, so screen readers still get them, and so is the tabs' "Waiting for" when the full names
-  don't fit on one line. The list (`.board-list`), the search row and the page header are each a
+  don't fit on one line. The list (`.case-list`), the search row and the page header are each a
   container, with limits that are the same width: change one and change all (`shell.test.mjs` checks
-  the sums). Follow-ups and All cases keep their cards.
+  the sums). All cases looks like the board's waiting tabs. Follow-ups' grey line has the language,
+  the case's stage (left out where the task's tag has the same words), the contact preference and how
+  long it has waited; then the tag, what is needed and the action. Its table needs less room, so it
+  has a limit of its own.
 - **Menus** ([`menu.mjs`](../../src/menu.mjs)). `menu` draws a button (`#menu-<id>`) and, only while
   it is open, its list (`#menu-<id>-list`). `filterMenu` is one filter of a list: each choice has
   the number of rows it would leave, and a filter with nothing to choose between isn't drawn.

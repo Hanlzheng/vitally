@@ -1601,6 +1601,24 @@ test("a queue row says its wait and contact preference in words that stand alone
   assert.match(rowOf(html, "h"), /<span class="board-name"><span class="muted">No case yet<\/span><\/span>/);
 });
 
+test("a queue row's stage is marked as repeated only when its words are the task tag's", () => {
+  const html = page([
+    kase({ id: "call", stage: "preparing", followups: [{ id: "f", status: "open", purpose: "request_documents" }] }),
+    kase({ id: "docs", stage: "awaiting_documents" }),
+    kase({ id: "hold", stage: "on_hold" }),
+    kase({ id: "no", stage: "rejected" }),
+  ], [{ id: "h", status: "open", title: "Help", createdAt: daysAgo(1) }]);
+  // Shown: "Call the client" doesn't say where the case is.
+  assert.match(rowOf(html, "call"), /class="queue-client case-client">[^]*?<span class="badge prep"><i><\/i>Filing in progress \(preparing\)<\/span><\/th>/);
+  // Left out for the eye: the tag has the same words. The words stay in the page.
+  for (const [id, words] of [["docs", "Waiting for documents"], ["hold", "Hold"], ["no", "Rejected"]]) {
+    assert.match(rowOf(html, id), new RegExp(`class="queue-client case-client is-tag-stage">[^]*?<i></i>${words}</span></th>`), id);
+    assert.match(rowOf(html, id), new RegExp(`class="kind-pill [a-z]+">[^]*?</svg> ${words}</span>`), id);
+  }
+  // A row with no case has no stage.
+  assert.doesNotMatch(rowOf(html, "h"), /class="badge|is-tag-stage/);
+});
+
 test("every task type has a tag with a background, on one line", () => {
   const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   for (const [kind] of QUEUE_KINDS) {
