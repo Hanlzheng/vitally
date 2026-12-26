@@ -42,8 +42,10 @@ import {
   capture,
   caseActionCount,
   chooseAnswer,
+  chooseDraft,
   chooseFilter,
   choosePoolStage,
+  chooseRosterFilter,
   chooseStatusAction,
   clearToast,
   clickAction,
@@ -1596,7 +1598,7 @@ async function runPermutation(t, roles) {
       assert.doesNotMatch(markup, SAMPLE_PHONE, "a phone reached the markup of a volunteer who has not claimed the case");
       assert.doesNotMatch(markup, /2155550\d\d\d/, "a stored phone reached the markup");
       assert.equal(
-        await staff.locator('[data-action="view-draft"]').count(),
+        await staff.locator('.draft-menu, [data-action="view-draft"]').count(),
         0,
         "the draft 13614-C, which prints the phones, was offered before the claim",
       );
@@ -1667,28 +1669,47 @@ async function runPermutation(t, roles) {
       await staff.keyboard.press("Tab");
       await pointerAway();
       assert.deepEqual(await fullShown(), { full: false, dots: true }, "the number stayed after the click's focus left");
-      assert.deepEqual(
-        await staff.evaluate(() =>
-          [...document.querySelectorAll('#case-panel-intake [data-action="view-draft"]')].map(
-            (button) => `${button.dataset.draft ?? "13614-C"} ${button.dataset.form}`,
-          ),
-        ),
-        // The draft 13614-C in three languages, then the draft Form 14446 in
-        // PCDC's two (add-form-14446-consent).
-        ["13614-C en", "13614-C zh-s", "13614-C zh-t", "14446 en", "14446 zh-t"],
+      // A touch browser may not move the focus on a tap, so the app does: a
+      // click event alone, which focuses nothing, shows the number, and a
+      // touch elsewhere hides it.
+      await mask.evaluate((node) => node.click());
+      assert.deepEqual(await fullShown(), { full: true, dots: false }, "selecting the number did not show it");
+      await staff.evaluate(() =>
+        document.querySelector("#main").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch" })),
       );
+      assert.deepEqual(await fullShown(), { full: false, dots: true }, "the number stayed after a touch elsewhere");
+      // One menu for each draft form, whose choices exist only while it is open:
+      // the draft 13614-C in three languages, then the draft Form 14446 in
+      // PCDC's two (add-form-14446-consent).
+      const draftChoices = [];
+      for (const key of await staff
+        .locator("#case-panel-intake .draft-menu [data-menu]")
+        .evaluateAll((buttons) => buttons.map((button) => button.dataset.menu))) {
+        await openMenu(staff, key);
+        draftChoices.push(
+          await staff
+            .locator(`#menu-${key}-list [role="menuitem"]`)
+            .evaluateAll((items) =>
+              items.map((item) => `${item.dataset.action} ${item.dataset.draft ?? "13614-C"} ${item.dataset.form}`),
+            ),
+        );
+        await staff.keyboard.press("Escape");
+        await staff.locator(`#menu-${key}-list`).waitFor({ state: "detached", timeout: RENDER_MS });
+      }
+      assert.deepEqual(draftChoices, [
+        ["view-draft 13614-C en", "view-draft 13614-C zh-s", "view-draft 13614-C zh-t"],
+        ["view-draft 14446 en", "view-draft 14446 zh-t"],
+      ]);
       // The draft opens as a PDF in its own tab. Chrome only, as in the
       // version-2 phase: Firefox may download a blob PDF instead of opening
       // it, which leaves nothing to read. Here the page is the staff window.
       let staffDraft = `not run: the staff engine is ${roles.staff}, which may download the PDF instead of opening it`;
       if (roles.staff === "chrome") {
         const fonts = watchFonts(staff);
-        await waitForQuiet(staff);
+        await openMenu(staff, "draft-13614c");
         const pressed = fonts.mark();
         const opened = staff.waitForEvent("popup", { timeout: CLICK_MS });
-        await staff
-          .locator('#case-panel-intake [data-action="view-draft"]:not([data-draft])[data-form="en"]')
-          .click({ timeout: CLICK_MS });
+        await chooseDraft(staff, "13614c", "en");
         const popup = await opened;
         await popup.waitForURL(/^blob:/, { timeout: ARRIVAL_MS });
         staffDraft = await popup.evaluate(async () => {
@@ -1826,11 +1847,9 @@ async function runPermutation(t, roles) {
       // Page 1's "Yes" strings before the editor's save, to count the new one.
       let shadedYesBefore = null;
       if (roles.staff === "chrome") {
-        await waitForQuiet(staff);
+        await openMenu(staff, "draft-13614c");
         const opened = staff.waitForEvent("popup", { timeout: CLICK_MS });
-        await staff
-          .locator('#case-panel-intake [data-action="view-draft"]:not([data-draft])[data-form="en"]')
-          .click({ timeout: CLICK_MS });
+        await chooseDraft(staff, "13614c", "en");
         const popup = await opened;
         const bytes = await draftBytes(popup);
         await popup.close();
@@ -1940,11 +1959,9 @@ async function runPermutation(t, roles) {
       // The English draft prints the editor's values and the preparer-entries stamp.
       let editorDraft = `not run: the staff engine is ${roles.staff}, which may download the PDF instead of opening it`;
       if (roles.staff === "chrome") {
-        await waitForQuiet(staff);
+        await openMenu(staff, "draft-13614c");
         const opened = staff.waitForEvent("popup", { timeout: CLICK_MS });
-        await staff
-          .locator('#case-panel-intake [data-action="view-draft"]:not([data-draft])[data-form="en"]')
-          .click({ timeout: CLICK_MS });
+        await chooseDraft(staff, "13614c", "en");
         const popup = await opened;
         const bytes = await draftBytes(popup);
         await popup.close();
@@ -9309,7 +9326,9 @@ for (const [engineName, label] of [
 // redraw during a composition on every page, and draws it once at
 // compositionend. This composes on the Roster, as an admin typing a Chinese
 // name: in the drawer's name field while a realtime redraw arrives, and in the
-// search box, whose own input redraws the list.
+// search box, whose own input redraws the list. The same window then checks
+// that a filter menu stays open, with the keyboard in it, while the list is
+// read again.
 //
 // Chrome only. Its DevTools protocol drives a real composition
 // (`Input.imeSetComposition`, then `Input.insertText` to commit), with the
@@ -9416,6 +9435,47 @@ async function runImeHold(t) {
       { marked: false, value: "王", focused: true },
       "the composed search or the keyboard was lost when the held redraw ran",
     );
+
+    // 3. A filter menu that is open while the list is read again (the Roster
+    //    tab, pressed on the Roster, reads it; its first call is held until the
+    //    menu is open): the redraw keeps it open and the keyboard on its choice.
+    await search.fill("");
+    await waitForQuiet(page);
+    const LIST_READ = "**/rest/v1/rpc/vitally_expire_invitations*";
+    let letGo;
+    const gate = new Promise((resolve) => {
+      letGo = resolve;
+    });
+    await page.route(LIST_READ, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      const asked = page.waitForRequest(LIST_READ, { timeout: ARRIVAL_MS });
+      await page.locator('[data-action="volunteer-tab"][data-tab="roster"]').click({ timeout: CLICK_MS });
+      await asked;
+      const keyboardOn = (id) =>
+        waitFor(page, `the keyboard on #${id}`, (wanted) => document.activeElement?.id === wanted, id, RENDER_MS);
+      await page.locator("#menu-filter-role").focus();
+      await page.keyboard.press("Enter");
+      await keyboardOn("menu-filter-role-0");
+      await page.keyboard.press("ArrowDown");
+      await keyboardOn("menu-filter-role-1");
+      await rebuiltBy(page, async () => letGo(), "the list read again");
+      assert.deepEqual(
+        await page.evaluate(() => ({
+          open: document.querySelector("#menu-filter-role")?.getAttribute("aria-expanded") ?? null,
+          focus: document.activeElement?.id ?? null,
+        })),
+        { open: "true", focus: "menu-filter-role-1" },
+        "reading the list again closed the open menu or moved the keyboard",
+      );
+      await page.keyboard.press("Escape");
+      await keyboardOn("menu-filter-role");
+    } finally {
+      letGo();
+      await page.unroute(LIST_READ);
+    }
 
     assertConsoleQuiet(win, { name: "chrome admin window" });
   } finally {
@@ -9678,10 +9738,10 @@ test(
         staffCount + 1,
         RENDER_MS,
       );
-      await page.locator("#volunteer-role-filter").selectOption("reviewer");
+      await chooseRosterFilter(page, "role", "reviewer");
       await waitForTextGone(page, NAME, RENDER_MS);
       assert.equal(await rowOf(page, NAME).count(), 0);
-      await page.locator("#volunteer-role-filter").selectOption("all");
+      await chooseRosterFilter(page, "role", "all");
       await rowOf(page, NAME).waitFor({ timeout: RENDER_MS });
 
       // 5. Edit the new volunteer's name and save: the table shows it, and
@@ -10122,7 +10182,7 @@ test(
       assert.deepEqual(current, [{ is_new: false, usual_days: ["tue", "thu"] }], "her current entry");
 
       // 5. Role Preparer, then Export CSV: the file is the Preparers shown.
-      await page.locator("#volunteer-role-filter").selectOption("preparer");
+      await chooseRosterFilter(page, "role", "preparer");
       await waitFor(
         page,
         "the Roster to show only Preparers",
@@ -10319,9 +10379,9 @@ test(
       await loginTestUser({ page: admin, actor: fixture.actor("siteCoordinator"), fixture, heading: OFFICE_BOARD_HEADING });
       await watchAlerts(admin);
 
-      // 1. Season settings shows the Season export card with no export yet.
+      // 1. Season settings says there is no export yet.
       await clickAction(admin, "open-season-settings");
-      await admin.locator("#season-export-title").waitFor({ timeout: ARRIVAL_MS });
+      await admin.locator("#season-export-last").waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
       assert.equal((await admin.locator("#season-export-last").innerText()).trim(), NO_EXPORT);
 
@@ -10387,7 +10447,7 @@ test(
         heading: OFFICE_BOARD_HEADING,
       });
       await clickAction(otherPage, "open-season-settings");
-      await otherPage.locator("#season-export-title").waitFor({ timeout: ARRIVAL_MS });
+      await otherPage.locator("#season-export-last").waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(otherPage);
       assert.equal((await otherPage.locator("#season-export-last").innerText()).trim(), lastLine);
       assert.equal(await otherPage.locator('[data-action="open-export-season"]').count(), 0, "the admin is offered the export");
@@ -11095,7 +11155,7 @@ test(
       // 1. Season settings, Start next season…: the confirm stays disabled
       //    until the next year is typed.
       await clickAction(admin, "open-season-settings");
-      await admin.getByRole("heading", { name: "Next season", exact: true }).waitFor({ timeout: ARRIVAL_MS });
+      await admin.locator('[data-action="open-start-season"]').waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
       await clickAction(admin, "open-start-season");
       await waitFor(
@@ -11344,7 +11404,7 @@ test(
       );
       await clickAction(admin, "open-volunteers");
       await rowOf(admin, ROBIN).waitFor({ timeout: ARRIVAL_MS });
-      await admin.locator("#volunteer-show-filter").selectOption("uploads");
+      await chooseRosterFilter(admin, "show", "uploads");
       await waitFor(
         admin,
         "the Roster to list only Robin",
@@ -11434,7 +11494,7 @@ test(
       );
       // Focus re-reads the count but not the Roster list, which only
       // open-volunteers reads (app.mjs): so the Roster is reopened, on Everyone.
-      await admin.locator("#volunteer-show-filter").selectOption("all");
+      await chooseRosterFilter(admin, "show", "all");
       await clickAction(admin, "open-board");
       await admin.getByRole("heading", { name: OFFICE_BOARD_HEADING, exact: true }).first().waitFor({ timeout: ARRIVAL_MS });
       await clickAction(admin, "open-volunteers");
@@ -11490,7 +11550,7 @@ test(
         ARRIVAL_MS,
       );
       // Nothing is left to review.
-      await admin.locator("#volunteer-show-filter").selectOption("uploads");
+      await chooseRosterFilter(admin, "show", "uploads");
       await waitFor(
         admin,
         "nobody to match Uploads to review",
@@ -12722,16 +12782,20 @@ test(
       await warmUpLiveRedraw(t, client, fixture, "pause-service client");
       step("1 signed in");
 
-      // 2. Season settings ends with the Service card. Pause service asks
-      //    once: the sentence, the note, the two buttons and nothing to type.
+      // 2. Season settings ends with the season's actions, Pause service last.
+      //    It asks once: the sentence, the note, the two buttons and nothing to
+      //    type.
       await admin.bringToFront();
       await clickAction(admin, "open-season-settings");
       await admin.getByRole("heading", { name: "Season settings", exact: true }).waitFor({ timeout: ARRIVAL_MS });
       await admin.locator('[data-action="pause-service"]').waitFor({ timeout: ARRIVAL_MS });
-      assert.equal(
-        await admin.evaluate(() => [...document.querySelectorAll(".season-settings > section h2")].at(-1)?.textContent.trim()),
-        "Service",
-        "the Service card is not the last card",
+      assert.deepEqual(
+        await admin.evaluate(() => ({
+          lastCard: [...document.querySelectorAll(".season-settings > section h2")].at(-1)?.textContent.trim(),
+          lastAction: [...document.querySelectorAll(".season-settings > :last-child button")].at(-1)?.dataset.action,
+        })),
+        { lastCard: "Site coordinators", lastAction: "pause-service" },
+        "Pause service is not the page's last action",
       );
       const pauseCall = await holdRpc(admin, "vitally_pause_service");
       await clickAction(admin, "pause-service");

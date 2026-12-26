@@ -27,11 +27,13 @@ import {
   OFFICE_BOARD_HEADING,
   RENDER_MS,
   chooseAnswer,
+  chooseDraft,
   clickAction,
   clickCaseActionUntil,
   continueToSubmit,
   openCaseByReference,
   openCaseTab,
+  openMenu,
   pressToastDismiss,
   railJump,
   redactAddresses,
@@ -166,7 +168,7 @@ async function fillIntake2026(page) {
 }
 
 /**
- * One draft from the case page's buttons: the form file it fetched, and the
+ * One draft from the case page's Draft 13614-C menu: the form file it fetched, and the
  * PDF read in its own tab.
  */
 async function downloadDraft(staff, form) {
@@ -177,11 +179,9 @@ async function downloadDraft(staff, form) {
   };
   staff.on("response", onResponse);
   try {
-    await waitForQuiet(staff);
+    await openMenu(staff, "draft-13614c");
     const opened = staff.waitForEvent("popup", { timeout: CLICK_MS });
-    await staff
-      .locator(`#case-panel-intake [data-action="view-draft"]:not([data-draft])[data-form="${form}"]`)
-      .click({ timeout: CLICK_MS });
+    await chooseDraft(staff, "13614c", form);
     const popup = await opened;
     const bytes = await draftBytes(popup);
     await popup.close();
@@ -255,12 +255,13 @@ test("tax year 2026: a client's intake and the staff drafts in English, 简体 a
           await openCaseByReference(staff, reference);
           await waitForBadge(staff, "Screening in progress");
           await openCaseTab(staff, "intake");
-          await waitFor(
-            staff,
-            "the three draft 13614-C buttons",
-            () => document.querySelectorAll('#case-panel-intake [data-action="view-draft"]:not([data-draft])').length === 3,
-            undefined,
-            RENDER_MS,
+          await openMenu(staff, "draft-13614c");
+          assert.deepEqual(
+            await staff
+              .locator('#menu-draft-13614c-list [data-action="view-draft"]:not([data-draft])')
+              .evaluateAll((items) => items.map((item) => item.dataset.form)),
+            FORMS,
+            "the draft 13614-C's languages",
           );
 
           evidence.drafts = {};

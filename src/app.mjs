@@ -2853,8 +2853,13 @@ if (!config?.configured) {
       // who may see it and open its drawer; these only pass the press on and
       // keep the keyboard on the control that was pressed.
       case "volunteer-tab":
-        await controller.setVolunteerTab(target.dataset.tab);
-        root.querySelector(`[data-action="volunteer-tab"][data-tab="${CSS.escape(target.dataset.tab ?? "")}"]`)?.focus();
+        {
+          // The tab is drawn at once and takes the keyboard before its list is
+          // read, so a late answer never takes it from a menu or the search.
+          const read = controller.setVolunteerTab(target.dataset.tab);
+          root.querySelector(`[data-action="volunteer-tab"][data-tab="${CSS.escape(target.dataset.tab ?? "")}"]`)?.focus();
+          await read;
+        }
         break;
       case "sort-workload":
         controller.setWorkloadView({ sortBy: target.dataset.key });

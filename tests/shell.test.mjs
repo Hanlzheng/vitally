@@ -1705,6 +1705,8 @@ test("app.mjs wires the Workload's tabs, table, search and assign drawer", () =>
   for (const action of ["volunteer-tab", "sort-workload", "toggle-workload-row", "open-assign", "assign-case"])
     assert.match(app, new RegExp(`case "${action}":`), `app.mjs handles ${action}`);
   assert.match(app, /controller\.setVolunteerTab\(target\.dataset\.tab\)/);
+  // The tab takes the keyboard before the read, never after it, when a menu may be open.
+  assert.match(app, /const read = controller\.setVolunteerTab\([^)]*\);\s+root\.querySelector\([^\n]*\)\?\.focus\(\);\s+await read;/);
   assert.match(app, /controller\.setWorkloadView\(\{ sortBy: target\.dataset\.key \}\)/);
   assert.match(app, /controller\.setWorkloadView\(\{ toggleRow: target\.dataset\.rowId \}\)/);
   assert.match(app, /controller\.openAssign\(target\.dataset\.caseId, target\.dataset\.slot\)/);
@@ -2708,4 +2710,14 @@ test("no staff text tells a phone to hover", () => {
     const source = readFileSync(fileURLToPath(new URL(`../src/${name}.mjs`, import.meta.url)), "utf8");
     assert.doesNotMatch(source, /hover over|tab to a number/i, name);
   }
+});
+
+// From the last sweep of change streamline-office-pages-and-lists at 360 px.
+test("long words keep to their place on a phone: the Unclaimed tab's service, a case page's label, the update notes", () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
+  // An `auto` column lets the service shrink under the day beside it.
+  assert.match(css, /\.staff-board \.no-phone \.case-row \{[^}]*grid-template-columns: auto max-content minmax\(min-content, 1fr\) auto;/);
+  assert.match(css, /\.staff-header \.case-meta \.case-label-row \{[^}]*min-width: 0;/);
+  assert.match(css, /\.staff-header \.case-label \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /\.update-form \.notice\.amber p \{[^}]*color: var\(--vt-stage-amend\);/);
 });

@@ -48,6 +48,13 @@ const INVALID_CODE_MESSAGE =
 // must be refused exactly like any other wrong number.
 const INVALID_CODES = Object.freeze(["000000", "246810"]);
 
+// The training strip in the three languages, written out like the copy above.
+const TRAINING_STRIP = Object.freeze({
+  en: "Training site. Use made-up information only.",
+  "zh-Hans": "培训网站，请只填虚构信息。",
+  "zh-Hant": "培訓網站，請只填虛構信息。",
+});
+
 // The verified server-side minimum interval between emails for one address.
 const SEND_INTERVAL_MS = 60_000;
 // The bounded wait when a repeat generation is refused: the interval plus a
@@ -744,8 +751,8 @@ async function runEngineGate(t, engineName) {
       // Volunteer accounts (change add-account-invitations, design D10, D12,
       // D13): Create account waits for a save and asks before sending; the
       // volunteer signs in with a requested code to "Confirm your site", a
-      // wrong SIDN is said, the right one moves them on, and the Roster says
-      // who signed in. A second invitation is cancelled from the drawer, which
+      // wrong SIDN is said, the right one moves them on, and their Roster drawer
+      // says who signed in. A second invitation is cancelled from the drawer, which
       // makes its email editable again.
       await t.test(
         "an admin creates a volunteer's account, who confirms the site at first sign-in",
@@ -830,10 +837,11 @@ async function runEngineGate(t, engineName) {
             await admin.page.reload();
             await admin.page.locator('[data-action="open-volunteers"]').first().waitFor();
             await admin.page.locator('[data-action="open-volunteers"]').first().click();
-            await admin.page
-              .locator("tr.volunteer-row", { hasText: "Noor Haddad" })
-              .getByText("Signed in as Noor H.", { exact: true })
-              .waitFor();
+            await admin.page.locator("tr.volunteer-row", { hasText: "Noor Haddad" }).waitFor();
+            drawer = await openDrawer(volunteerId);
+            await drawer.getByText("Signed in as Noor H.", { exact: true }).waitFor();
+            await drawer.locator(".close-btn").click();
+            await drawer.waitFor({ state: "detached" });
 
             // Cancel invitation from the drawer: the email is editable again.
             drawer = await openDrawer(otherId);
@@ -927,6 +935,42 @@ async function runEngineGate(t, engineName) {
             );
           } finally {
             await signin.context.close();
+          }
+        },
+      );
+
+      // The training strip (change streamline-office-pages-and-lists): the local
+      // server's own configuration has no `training`, so the pages are answered
+      // with it here. The landing page's language choice carries over to the app.
+      await t.test(
+        "with training on, the landing page and sign-in say so in English, 简体 and 繁體",
+        async () => {
+          const { page, context, pageErrors, errors } = await engine.newPage();
+          const strip = page.locator(".training-strip");
+          try {
+            await page.locator("#field-email").waitFor();
+            assert.equal(await strip.count(), 0, "the strip shows without the switch");
+            await page.route(`${fixture.appOrigin}/public-config.json`, async (route) => {
+              const response = await route.fetch();
+              await route.fulfill({ response, json: { ...(await response.json()), training: true } });
+            });
+            for (const [lang, text] of Object.entries(TRAINING_STRIP)) {
+              await page.goto(`${fixture.appOrigin}/`);
+              await page.locator(".locale summary").click();
+              await page.locator(`.locale [data-language="${lang}"]`).click();
+              for (const path of ["/", "/app/"]) {
+                if (path !== "/") await page.goto(`${fixture.appOrigin}${path}`);
+                await page.locator(`html[lang="${lang}"]`).waitFor();
+                if (path === "/app/") await page.locator("#field-email").waitFor();
+                await strip.waitFor();
+                assert.equal((await strip.innerText()).trim(), text, `the strip on ${path} in ${lang}`);
+                assert.equal((await strip.boundingBox()).y, 0, `the strip on ${path} is not at the top`);
+              }
+            }
+            assert.deepEqual(pageErrors, []);
+            assert.deepEqual(errors, []);
+          } finally {
+            await context.close();
           }
         },
       );
