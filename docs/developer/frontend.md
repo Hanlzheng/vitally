@@ -1290,7 +1290,8 @@ which a cleared staff member opens from the sidebar account row. The database si
   picker, the grid and the shift drawer. [`profile-views.mjs`](../../src/profile-views.mjs) draws the My
   profile page, including the shifts section (`shiftsSection`). The site hours card is in
   [`season-settings-views.mjs`](../../src/season-settings-views.mjs), and its form is read whole by
-  `scheduleSettingsFromForm`, because the save sends every day and target.
+  `scheduleSettingsFromForm`, because the save sends every day and target. The page shows no targets:
+  the form carries the ones it read as hidden inputs, with no id so a redraw never restores old ones.
 - **The day.** `state.schedule` is `{date, day, drawer}`: the day on screen (today in New York when
   it opens; Prev, Next and Today move it), the `vitally_schedule_day` answer as last read, and the open
   shift drawer's draft. Whether the screen edits is the read's own `canEdit`, not the sidebar's guess

@@ -11,11 +11,11 @@ import {
   seasonLabel,
   LINK_MESSAGE,
   scheduleSettingsFromForm,
-  serviceCard,
   pauseServiceDialogBody,
 } from "../src/season-settings-views.mjs";
 import { staffScreen, dialog } from "../src/views.mjs";
 import { cleared } from "./support/clearance.mjs";
+import { drawnFormData } from "./support/drawn-form.mjs";
 
 // Fictional people and links only.
 const view = (over = {}) => ({
@@ -60,8 +60,8 @@ test("the editable page", () => {
   const html = renderSeasonSettings(view(), { canEdit: true, selfId: "p-dana", ui: {} });
   assert.match(html, /2027 for TY 2026/);
   assert.match(html, />Current</);
-  assert.match(html, /<label class="field" for="settings-certificate-link"><span>Certificate and photo ID upload link<\/span>/);
-  assert.match(html, /<label class="field" for="settings-documents-link"><span>Client documents upload link<\/span>/);
+  assert.match(html, /<label for="settings-certificate-link">Certificate and photo ID upload link<\/label>/);
+  assert.match(html, /<label for="settings-documents-link">Client documents upload link<\/label>/);
   assert.match(html, /value="https:\/\/example\.org\/certificates"/);
   assert.ok(html.includes("Volunteers open this from &quot;Finish your setup&quot;. Use a folder only site coordinators can see."));
   assert.ok(html.includes("Clients open this to send documents."));
@@ -130,7 +130,7 @@ test("field errors render beside their field", () => {
   assert.doesNotMatch(html, /id="settings-certificate-link"[^>]*aria-invalid/);
 });
 
-test("a notice is said in its own card", () => {
+test("a notice is said beside the part it belongs to", () => {
   const links = renderSeasonSettings(view(), {
     canEdit: true,
     ui: { notice: { place: "links", text: "Someone else changed these settings. Check them and save again." } },
@@ -189,28 +189,38 @@ test("the Change the SIDN dialog: one field, Save and Cancel, and its error", ()
 // Start next season (change add-start-next-season, design D8)
 // ---------------------------------------------------------------------------
 
-test("a site coordinator sees Start next season…", () => {
-  const html = renderSeasonSettings(view({ season: 2026 }), { canEdit: true, selfId: "p-dana", ui: {} });
-  assert.match(html, /<h2 id="next-season-title">Next season<\/h2>/);
-  assert.match(html, /data-action="open-start-season"[^>]*>Start next season…</);
-  // After the season card and before the Site coordinators card.
-  assert.ok(html.indexOf("season-card-title") < html.indexOf("next-season-title"));
-  assert.ok(html.indexOf("next-season-title") < html.indexOf('id="sc-title"'));
+test("one row of season actions after the cards, then the last export line", () => {
+  const html = renderSeasonSettings(view({ season: 2026, schedule: schedule() }), { canEdit: true, selfId: "p-dana", ui: {} });
+  assert.deepEqual(
+    [...html.matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]),
+    ["season-card-title", "site-hours-title", "sc-title"],
+  );
+  const row = html.match(/<div class="season-action-row"[^>]*>([\s\S]*?)<\/div>/)[1];
+  assert.deepEqual(
+    [...row.matchAll(/data-action="([^"]+)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]]),
+    [["open-export-season", "Export this season…"], ["open-start-season", "Start next season…"], ["pause-service", "Pause service"]],
+  );
+  const order = ['id="sc-title"', 'class="season-action-row"', 'id="season-export-last"'].map((part) => html.indexOf(part));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], String(order));
+  // Nothing is a card any more: no headings of their own.
+  assert.doesNotMatch(html, />(Season export|Next season|Service)</);
 });
 
-test("another admin sees the card without the button", () => {
+test("another admin sees no season action, only the last export line", () => {
   const html = renderSeasonSettings(view({ season: 2026, canEdit: false }), { canEdit: false, selfId: "p-ana", ui: {} });
-  assert.match(html, /<h2 id="next-season-title">Next season<\/h2>/);
-  assert.doesNotMatch(html, /open-start-season/);
-  assert.doesNotMatch(html, /<button/);
+  assert.doesNotMatch(html, /open-start-season|open-export-season|pause-service|season-action-row|season-export-setup|<button/);
+  assert.match(html, /id="season-export-last"[^>]*>No export yet this season\./);
 });
 
-test("a notice for the next season is said in its card", () => {
-  const html = renderSeasonSettings(view(), {
-    canEdit: true,
-    ui: { notice: { place: "next-season", text: "The season has already moved." } },
-  });
-  assert.match(html, /aria-labelledby="next-season-title">[\s\S]*role="alert">The season has already moved\.</);
+test("a notice for the next season is said by the row of season actions, also once the row is gone", () => {
+  for (const canEdit of [true, false]) {
+    const html = renderSeasonSettings(view({ canEdit }), {
+      canEdit,
+      ui: { notice: { place: "next-season", text: "The season has already moved." } },
+    });
+    assert.match(html, /<div class="season-actions"><p class="notice error settings-notice" role="alert">The season has already moved\.</);
+    assert.equal((html.match(/role="alert"/g) ?? []).length, 1);
+  }
 });
 
 test("the dialog for season 2026", () => {
@@ -345,7 +355,7 @@ test("the stylesheet lays the cards out at phone width", () => {
   for (const selector of [".settings-card", ".sc-list", ".sc-add"]) assert.ok(css.includes(selector), selector);
 });
 
-// ---- Site hours and coverage (change add-volunteer-schedule, Task 9) ----
+// ---- Site hours (change add-volunteer-schedule, Task 9) ----
 
 const schedule = (over = {}) => ({
   siteHours: { 2: { open: 17, close: 20 }, 4: { open: 17, close: 20 }, 6: { open: 10, close: 16 } },
@@ -354,36 +364,70 @@ const schedule = (over = {}) => ({
   ...over,
 });
 
-test("site hours: a site coordinator gets seven tiles, hour selects, three 0–9 inputs and the card's own Save", () => {
+test("site hours: a site coordinator gets a row per day, hour selects and the card's own Save", () => {
   const html = renderSeasonSettings(view({ schedule: schedule() }), { canEdit: true, ui: {} });
-  // After the season card, before Next season.
-  assert.ok(html.indexOf("2027 for TY 2026") < html.indexOf("Site hours and coverage"));
-  assert.ok(html.indexOf("Site hours and coverage") < html.indexOf("Next season"));
+  assert.match(html, /<h2 id="site-hours-title">Site hours<\/h2>/);
   const card = html.match(/<form id="site-hours-form"[\s\S]*?<\/form>/)[0];
-  const legends = [...card.matchAll(/<legend>([A-Za-z]+day)<\/legend>/g)].map((m) => m[1]);
-  assert.deepEqual(legends, ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+  const days = [...card.matchAll(/<label for="site-day-\d-open">[\s\S]*?<span>([A-Za-z]+day)/g)].map((m) => m[1]);
+  assert.deepEqual(days, ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
   // Open days are ticked, with their hours chosen; closed days are not.
   assert.match(card, /<input type="checkbox" id="site-day-6-open" name="open-6" data-site-day="6" checked>/);
   assert.match(card, /<input type="checkbox" id="site-day-1-open" name="open-1" data-site-day="1">/);
-  assert.match(card, /<select id="site-day-6-from" name="from-6"[^>]*>[\s\S]*?<option value="10" selected>10 am<\/option>/);
-  assert.match(card, /<select id="site-day-6-to" name="to-6"[^>]*>[\s\S]*?<option value="16" selected>4 pm<\/option>/);
+  assert.match(card, /<select id="site-day-6-from" name="from-6" aria-label="Saturday opens"[^>]*>[\s\S]*?<option value="10" selected>10 am<\/option>/);
+  assert.match(card, /<select id="site-day-6-to" name="to-6" aria-label="Saturday closes"[^>]*>[\s\S]*?<option value="16" selected>4 pm<\/option>/);
   assert.match(card, /<select id="site-day-6-to"[\s\S]*?<option value="24"/);
   assert.doesNotMatch(card.match(/<select id="site-day-6-from"[\s\S]*?<\/select>/)[0], /value="24"/);
-  // The targets: each 0 to 9, a whole number.
-  for (const [name, value] of [["preparersNeeded", 2], ["reviewersNeeded", 1], ["onSiteNeeded", 1]])
-    assert.match(card, new RegExp(`<input type="number" id="[a-z-]+" name="${name}" min="0" max="9" step="1" inputmode="numeric" value="${value}"`), name);
-  assert.match(card, /Preparers needed[\s\S]*Reviewers needed[\s\S]*On site needed/);
-  assert.match(card, /<button type="submit" class="btn primary">Save<\/button>/);
+  assert.match(card, /<button type="submit" class="btn primary"[^>]*>Save<\/button>/);
 });
 
-test("site hours: another admin reads the hours and targets as text", () => {
+test("site hours: a closed day says Closed and hides its times, an open one the other way round", () => {
+  const html = renderSeasonSettings(view({ schedule: schedule() }), { canEdit: true, ui: {} });
+  const part = (day, name) => html.match(new RegExp(`<[a-z]+ [^>]*id="site-day-${day}-${name}"[^>]*>`))[0];
+  assert.match(part(1, "hours"), / hidden/);
+  assert.doesNotMatch(part(1, "closed"), / hidden/);
+  assert.match(html, /id="site-day-1-closed"[^>]*>Closed</);
+  assert.doesNotMatch(part(6, "hours"), / hidden/);
+  assert.match(part(6, "closed"), / hidden/);
+  // A tick swaps the two in place (app.mjs has no DOM harness).
+  const app = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const sync = app.match(/function syncSiteDays\(\) \{[\s\S]*?\n {2}\}/)[0];
+  assert.match(sync, /-hours`\)[\s\S]*hours\.hidden = !box\.checked/);
+  assert.match(sync, /-closed`\)[\s\S]*closed\.hidden = box\.checked/);
+});
+
+test("the coverage numbers are never shown, and the form sends back the ones it was drawn from", () => {
+  const targets = { preparersNeeded: 3, reviewersNeeded: 2, onSiteNeeded: 1 };
+  const page = (canEdit) => renderSeasonSettings(view({ canEdit, schedule: schedule({ targets }) }), { canEdit, ui: {} });
+  for (const canEdit of [true, false])
+    assert.doesNotMatch(page(canEdit), /needed each open hour|(preparers|reviewers|on site) needed|coverage|\d (preparer|reviewer|on site)/i);
+  assert.deepEqual(scheduleSettingsFromForm(drawnFormData(page(true), "site-hours-form")), {
+    siteHours: { 2: { open: 17, close: 20 }, 4: { open: 17, close: 20 }, 6: { open: 10, close: 16 } },
+    targets,
+  });
+  // app.mjs keeps what was typed by a field's id: with none, a redraw always
+  // has the numbers the page last read, never an older draft's.
+  const hidden = [...page(true).matchAll(/<input type="hidden"[^>]*>/g)].map((m) => m[0]);
+  assert.equal(hidden.length, 3);
+  for (const input of hidden) assert.doesNotMatch(input, / id=/);
+});
+
+// app.mjs keeps what is typed through a redraw only for a field with an id
+// inside a .staff-form.
+test("what is typed is kept through a redraw: staff forms, an id on every shown field", () => {
+  const html = renderSeasonSettings(view({ schedule: schedule() }), { canEdit: true, ui: {} });
+  for (const id of ["season-settings-form", "site-hours-form"]) {
+    const form = html.match(new RegExp(`<form id="${id}"[\\s\\S]*?</form>`))[0];
+    assert.match(form, /^<form [^>]*class="staff-form/);
+    for (const [field] of form.matchAll(/<(?:input(?! type="hidden")|select)[^>]*>/g)) assert.match(field, / id="[^"]+"/);
+  }
+});
+
+test("site hours: another admin reads the hours as text", () => {
   const html = renderSeasonSettings(view({ canEdit: false, schedule: schedule() }), { canEdit: false, ui: {} });
   assert.doesNotMatch(html, /<input|<select|<form|<button/);
-  assert.match(html, /Site hours and coverage/);
+  assert.match(html, /<h2 id="site-hours-title">Site hours<\/h2>/);
   assert.match(html, /Monday · Closed[\s\S]*Tuesday · 5 pm – 8 pm[\s\S]*Saturday · 10 am – 4 pm[\s\S]*Sunday · Closed/);
-  assert.match(html, /Tuesday · 5 pm – 8 pm/);
-  assert.match(html, /2 preparers[\s\S]*1 reviewer[\s\S]*1 on site/);
-  // Never saved: every day closed, the defaults.
+  // Never saved: every day closed.
   const fresh = renderSeasonSettings(
     view({ canEdit: false, schedule: schedule({ siteHours: {}, revision: 0 }) }),
     { canEdit: false, ui: {} },
@@ -391,20 +435,28 @@ test("site hours: another admin reads the hours and targets as text", () => {
   assert.equal((fresh.match(/ · Closed/g) ?? []).length, 7);
 });
 
-test("site hours: a refused day and a refused target are named beside them; a conflict is said in the card", () => {
+test("site hours: a refused day is named beside it, a refused coverage number above Save, a conflict in the card", () => {
   const html = renderSeasonSettings(view({ schedule: schedule() }), {
     canEdit: true,
-    ui: { fieldErrors: { "siteHours.6": "Saturday must close after it opens.", onSiteNeeded: "Enter a whole number from 0 to 9." } },
+    ui: { fieldErrors: { "siteHours.6": "Saturday must close after it opens." } },
   });
-  assert.match(html, /<select id="site-day-6-from"[^>]* aria-invalid="true"/);
+  assert.match(html, /<select id="site-day-6-from"[^>]* aria-invalid="true" aria-describedby="site-day-6-error"/);
   assert.match(html, /id="site-day-6-error"[^>]*>Saturday must close after it opens\./);
-  assert.match(html, /name="onSiteNeeded"[^>]* aria-invalid="true"/);
   assert.doesNotMatch(html, /<select id="site-day-2-from"[^>]* aria-invalid/);
+  assert.doesNotMatch(html, /role="alert"/);
+  for (const key of ["preparersNeeded", "reviewersNeeded", "onSiteNeeded"]) {
+    const refused = renderSeasonSettings(view({ schedule: schedule() }), {
+      canEdit: true,
+      ui: { fieldErrors: { [key]: "A number was refused." } },
+    });
+    const form = refused.match(/<form id="site-hours-form"[\s\S]*?<\/form>/)[0];
+    assert.match(form, /role="alert">A number was refused\.<\/p><button type="submit"/, key);
+  }
   const conflict = renderSeasonSettings(view({ schedule: schedule() }), {
     canEdit: true,
     ui: { notice: { place: "site-hours", text: "Someone else changed these settings. Check them and save again." } },
   });
-  assert.match(conflict, /Site hours and coverage[\s\S]*role="alert">Someone else changed these settings/);
+  assert.match(conflict, /id="site-hours-title"[\s\S]*role="alert">Someone else changed these settings[\s\S]*id="site-hours-form"/);
 });
 
 test("site hours: the form is read whole, closed days left out of siteHours", () => {
@@ -434,13 +486,10 @@ test("app.mjs handles the site hours form and main's My profile, with no usual-d
   assert.match(app, /case "open-my-profile"/);
 });
 
-test("the Season export card for a site coordinator", () => {
+test("a season with no export yet, for a site coordinator", () => {
   const html = renderSeasonSettings(view({ lastExport: null }), { canEdit: true, ui: {} });
-  assert.match(html, /Season export/);
-  assert.match(html, /No export yet this season\./);
+  assert.match(html, /id="season-export-last"[^>]*>No export yet this season\./);
   assert.match(html, /data-action="open-export-season"/);
-  assert.ok(html.indexOf("site-hours-title") < html.indexOf("season-export-title"));
-  assert.ok(html.indexOf("season-export-title") < html.indexOf("next-season-title"));
 });
 
 test("another admin sees the export line and no button", () => {
@@ -457,8 +506,10 @@ test("an uncleared site coordinator sees why there is no export button", () => {
   assert.match(html, /No export yet this season\./);
   assert.match(html, /Finish your setup for this season to export\./);
   assert.doesNotMatch(html, /open-export-season/);
-  // The other controls stay (spec: the page opens with its controls).
-  assert.match(html, /data-action="open-start-season"|Start next season…/);
+  // It stands where the button would; the other controls stay (spec: the page
+  // opens with its controls).
+  const row = html.match(/<div class="season-action-row"[^>]*>([\s\S]*?)<\/div>/)[1];
+  assert.match(row, /^<p [^>]*id="season-export-setup"[\s\S]*data-action="open-start-season"[\s\S]*data-action="pause-service"/);
 });
 
 test("a missing lastExport reads as none", () => {
@@ -479,14 +530,13 @@ test("the export dialog", () => {
   assert.match(busy, /<button[^>]*data-action="export-season"[^>]*disabled[^>]*>Preparing…<\/button>/);
 });
 
-test("the Service card is a site coordinator's only, and ends the page", () => {
-  assert.equal(serviceCard({ canEdit: false }), "");
-  const card = serviceCard({ canEdit: true });
-  assert.match(card, /<h2 id="service-title">Service<\/h2>/);
-  assert.match(card, /data-action="pause-service"[^>]*>Pause service<\/button>/);
-  const page = renderSeasonSettings(view(), { canEdit: true, ui: {} });
-  assert.ok(page.indexOf('id="service-title"') > page.indexOf('id="sc-title"'));
-  assert.doesNotMatch(renderSeasonSettings(view({ canEdit: false }), { canEdit: false, ui: {} }), /pause-service|service-title/);
+test("Pause service is a site coordinator's only, and ends the row, cleared or not", () => {
+  for (const cleared of [true, false])
+    assert.match(
+      renderSeasonSettings(view(), { canEdit: true, cleared, ui: {} }),
+      /data-action="pause-service"[^>]*>Pause service<\/button><\/div>/,
+    );
+  assert.doesNotMatch(renderSeasonSettings(view({ canEdit: false }), { canEdit: false, ui: {} }), /pause-service/);
 });
 
 test("the pause dialog: sentence, note, confirm and keep, and no input", () => {

@@ -8145,15 +8145,19 @@ html:lang(zh-Hant) {
 }
 
 /* Season settings (change add-season-settings): the season card with its two
-   links and the SIDN row, and the Site coordinators card. One column at any
-   width; long links and emails wrap instead of widening the page. */
+   links and the SIDN row, the site hours, the Site coordinators card, and one
+   row of season actions. One column; long links and emails wrap instead of
+   widening the page. Where the page itself is narrow (the side menu may be
+   open) a setting's label goes above it. */
 .season-settings {
+  container: season-page / inline-size;
   display: grid;
-  gap: 20px;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  max-width: 860px;
 }
 .settings-card {
-  padding: 20px 22px;
+  padding: 18px 24px;
   border-radius: var(--vt-radius);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -8161,79 +8165,163 @@ html:lang(zh-Hant) {
 .settings-card .card-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 4px 12px;
-  margin-bottom: 16px;
+  margin-bottom: 6px;
 }
 .settings-card .card-head h2 {
-  font-size: 17px;
+  font-size: 19px;
   letter-spacing: 0;
   margin: 0;
 }
-.settings-card .card-head h2 .badge {
-  margin-left: 6px;
-  vertical-align: middle;
+.settings-card .card-head .muted {
+  font-size: 15px;
+}
+.settings-card .badge {
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vt-ink);
+}
+.settings-card .staff-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings-card .btn.primary {
+  margin-top: 8px;
+}
+.settings-card .btn.secondary,
+.season-actions .btn {
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 14px;
+  font-weight: 600;
+}
+.settings-card select,
+.settings-card .settings-row input {
+  min-height: 42px;
+  padding-block: 0;
 }
 .settings-card .field-error {
-  margin: -14px 0 18px;
-  font-size: 13px;
+  margin: 4px 0 0;
+  font-size: 14px;
   font-weight: 600;
   color: var(--vt-error);
 }
 .settings-notice,
 .settings-readonly {
-  margin: 0 0 16px;
+  margin: 0;
   padding: 12px 14px;
   font-size: 14px;
+}
+.settings-card .settings-notice {
+  margin: 8px 0;
 }
 .settings-readonly {
   background: var(--vt-primary-soft);
   color: var(--vt-muted);
 }
-.settings-actions {
-  display: flex;
-  justify-content: flex-end;
+.settings-row {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 2px 18px;
+  align-items: baseline;
+  padding: 10px 0;
 }
-.settings-value {
-  margin-bottom: 18px;
+.settings-row > :is(label, span) {
+  font-size: 15px;
+  color: var(--vt-muted);
 }
-.settings-label {
+.settings-row input {
+  max-width: 400px;
+}
+.settings-row p {
+  margin: 0;
+  color: var(--vt-ink);
+}
+.settings-row small {
   display: block;
   font-size: 14px;
-  font-weight: 550;
-  margin-bottom: 6px;
-  color: #3b5158;
-}
-.settings-link {
-  margin: 0 0 12px;
+  line-height: 1.5;
+  color: var(--vt-muted);
 }
 .settings-sidn {
-  margin-top: 18px;
-  padding-top: 16px;
+  margin-top: 16px;
+  padding-top: 6px;
   border-top: 1px solid var(--vt-line);
 }
-.settings-sidn h3 {
-  font-size: 15px;
-  margin: 0 0 8px;
-}
-.settings-sidn-row {
+.settings-sidn-value {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  margin-bottom: 14px;
+  gap: 4px 14px;
 }
-.settings-sidn-row p {
-  margin: 0;
+/* The site hours: a line per day, its box and name, then its hours or Closed.
+   A refused day's reason takes the line under it. */
+.site-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 48px;
 }
-.settings-sidn .field-note {
+.site-day label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 130px;
+  min-height: var(--vt-tap);
+  cursor: pointer;
+}
+.site-day input {
+  flex: none;
+  width: 18px;
+  height: 18px;
   margin: 0;
+  accent-color: var(--vt-primary);
+}
+.site-day-hours {
+  white-space: nowrap;
+}
+.site-day-hours[hidden] {
+  display: none;
+}
+.site-day select {
+  width: 98px;
+  padding-inline: 8px;
+}
+.site-day-closed {
+  color: var(--vt-muted);
+}
+.site-day .field-error {
+  flex-basis: 100%;
+  margin: 0 0 6px;
+}
+.season-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.season-actions .settings-notice {
+  margin-bottom: 12px;
+}
+.season-export-setup {
+  margin: 0;
+  font-size: 15px;
+}
+.season-export-last {
+  margin: 0;
+  font-size: 14px;
+  color: var(--vt-muted);
+}
+.season-action-row + .season-export-last {
+  margin-top: 8px;
 }
 .sc-list {
   list-style: none;
-  margin: 0 0 16px;
+  margin: 0 0 6px;
   padding: 0;
 }
 .sc-list li {
@@ -8241,8 +8329,10 @@ html:lang(zh-Hant) {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--vt-line);
+  padding: 8px 0;
+}
+.sc-list li + li {
+  border-top: 1px solid var(--vt-line);
 }
 .sc-person {
   min-width: 0;
@@ -8260,13 +8350,16 @@ html:lang(zh-Hant) {
 .sc-add {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-bottom: 16px;
 }
 .sc-add select {
-  flex: 1 1 220px;
+  flex: 0 1 330px;
   width: auto;
   min-width: 0;
+}
+.sc-log {
+  margin-top: 6px;
 }
 .sc-log summary {
   cursor: pointer;
@@ -8301,14 +8394,46 @@ html:lang(zh-Hant) {
    (issue 147; seen in PR 237's 390 px screenshots). From 481 px it fits
    beside Add. */
 @media (max-width: 480px) {
-  .settings-card {
-    padding: 16px 14px;
-  }
   .sc-add select {
     flex-basis: 100%;
+    padding-inline: 10px;
   }
   .sc-add .btn {
     flex: 1 1 auto;
+  }
+}
+@media (max-width: 800px) {
+  .settings-card select,
+  .settings-card .settings-row input,
+  .settings-card .btn.secondary,
+  .season-actions .btn {
+    min-height: var(--vt-tap);
+  }
+}
+@container season-page (max-width: 600px) {
+  .settings-card {
+    padding: 16px;
+  }
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A phone: a day and both its times on one line at 360 px. */
+@container season-page (max-width: 420px) {
+  .site-day {
+    gap: 0 4px;
+  }
+  .site-day label {
+    gap: 8px;
+    width: 112px;
+  }
+  .site-day select {
+    width: 76px;
+    padding-inline: 4px;
+    font-size: 15px;
+  }
+  .season-action-row > * {
+    flex: 1 1 100%;
   }
 }
 
@@ -8940,12 +9065,6 @@ fieldset.profile-row {
 /* ---- My profile's shifts and the site hours (change add-volunteer-schedule) ---- */
 /* "Your shifts this week" is one of main's .my-profile-section cards; its
    lines are a plain list, like the site hours. */
-.site-targets-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--vt-muted);
-  margin: 0 0 8px;
-}
 .my-profile-shifts,
 .site-hours-list {
   list-style: none;
@@ -8960,53 +9079,6 @@ fieldset.profile-row {
 #my-profile-shifts > p {
   margin: 0;
 }
-.site-days {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.site-day {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius-sm);
-  min-width: 0;
-}
-.site-day legend {
-  font-weight: 600;
-  padding: 0 4px;
-}
-.site-day-hours {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 8px;
-}
-.site-day-hours[hidden] {
-  display: none;
-}
-.site-day .field-error {
-  margin: 6px 0 0;
-}
-.site-targets {
-  margin: 0 0 16px;
-  padding: 0;
-  border: 0;
-  display: grid;
-  gap: 4px;
-  max-width: 320px;
-}
-.site-targets legend {
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-@media (max-width: 600px) {
-  .site-days {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* ---- The Office / Cases switch (change add-workspace-switch, D4) ----
    It sits under the brand, inside the sidebar's top padding. */
 .workspace-switch {

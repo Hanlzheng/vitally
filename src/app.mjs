@@ -669,12 +669,14 @@ if (!config?.configured) {
     if (box && field) field.hidden = !box.checked;
   }
 
-  // A site hours tile shows its hours only while Open is ticked: at once on
-  // a tick, and after a redraw that put an unsent tick back.
+  // A site hours row shows its hours while its day is ticked, else "Closed": at
+  // once on a tick, and after a redraw that put an unsent tick back.
   function syncSiteDays() {
     for (const box of root.querySelectorAll("input[data-site-day]")) {
       const hours = root.querySelector(`#site-day-${box.dataset.siteDay}-hours`);
       if (hours) hours.hidden = !box.checked;
+      const closed = root.querySelector(`#site-day-${box.dataset.siteDay}-closed`);
+      if (closed) closed.hidden = box.checked;
     }
   }
 
@@ -1820,7 +1822,7 @@ if (!config?.configured) {
 
   // A landed start leaves the dialog closed and the page redrawn (the setup
   // screen, for a starter with no roles yet). A CONFLICT closes it too, with
-  // its sentence in the Next season card; any other refusal keeps it, with
+  // its sentence by the season actions; any other refusal keeps it, with
   // the lines to finish first.
   async function submitStartSeason(form, by) {
     const text = await controller.startNextSeason(String(new FormData(form).get("year") ?? ""));

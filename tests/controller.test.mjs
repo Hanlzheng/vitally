@@ -13,7 +13,9 @@ import { newMemberId, renderQuestion, reviewAlerts, valuesFromControls, withhold
 import { fictionalAnswers, fillBlankAnswers, makeSampleAnswers } from "../src/sample-data.mjs";
 import { cardsFor } from "../src/document-cards.mjs";
 import { emptyUpdateForm } from "../src/posted-updates.mjs";
+import { scheduleSettingsFromForm } from "../src/season-settings-views.mjs";
 import { CONSENT_14446 } from "./support/consent-14446.mjs";
+import { drawnFormData } from "./support/drawn-form.mjs";
 
 // Doubles, not mocks: every test asserts the envelopes that reach the store and
 // the state the controller ends in, never "this function was called".
@@ -12723,7 +12725,7 @@ test("site hours: Save sends the whole settings at the revision read, and reads 
   controller.stop();
 });
 
-test("site hours: a VT007 on a day names that weekday's hours; on a target, that target", async () => {
+test("site hours: a VT007 on a day names that weekday's hours; on a target, says the save was refused", async () => {
   const { store, controller } = await onHours();
   store.failNextHours = settingsRefusal("VALIDATION", "VALIDATION", "siteHours.6");
   assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS)), null);
@@ -12732,7 +12734,10 @@ test("site hours: a VT007 on a day names that weekday's hours; on a target, that
   assert.match(staffScreen(controller.getState()), /Saturday must close after it opens\./);
   store.failNextHours = settingsRefusal("VALIDATION", "VALIDATION", "reviewersNeeded");
   await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
-  assert.deepEqual(controller.getState().seasonSettingsUi.fieldErrors, { reviewersNeeded: "Enter a whole number from 0 to 9." });
+  // Nobody types the number on the page, so its refusal is about the save.
+  const sentence = "The site hours weren't saved: a coverage number saved with them was refused. Try again.";
+  assert.deepEqual(controller.getState().seasonSettingsUi.fieldErrors, { reviewersNeeded: sentence });
+  assert.ok(staffScreen(controller.getState()).replace(/&#39;/g, "'").includes(sentence));
   controller.stop();
 });
 
@@ -12782,6 +12787,31 @@ test("site hours: an edit begun at revision N saves at N after a live re-read mo
   controller.beginSiteHoursEdit();
   await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
   assert.equal(store.writes.at(-1).revision, 6);
+  controller.stop();
+});
+
+test("site hours: a colleague's new coverage numbers during an edit end in a CONFLICT, and the next save sends theirs", async () => {
+  const { store, controller } = await onHours();
+  // As the database: a save at any revision but the stored one is a CONFLICT.
+  const save = store.saveScheduleSettings;
+  store.saveScheduleSettings = (request) => {
+    if (request.revision !== store.settings.schedule.revision) store.failNextHours = settingsRefusal("CONFLICT");
+    return save(request);
+  };
+  const drawn = () => scheduleSettingsFromForm(drawnFormData(staffScreen(controller.getState()), "site-hours-form"));
+  controller.beginSiteHoursEdit();
+  const theirs = { preparersNeeded: 4, reviewersNeeded: 2, onSiteNeeded: 3 };
+  store.settings = { ...store.settings, schedule: { ...siteSchedule(), targets: theirs, revision: 6 } };
+  await store.handlers.onChange({ table: "schedule_settings", eventType: "UPDATE", id: "w1" });
+  assert.equal(await controller.saveScheduleSettings(drawn()), null);
+  assert.equal(store.writes.at(-1).revision, 5);
+  assert.equal(controller.getState().seasonSettingsUi.notice?.place, "site-hours");
+  assert.deepEqual(store.settings.schedule.targets, theirs);
+  // Saved again from the page as it is now: their numbers go back unchanged.
+  controller.beginSiteHoursEdit();
+  assert.equal(await controller.saveScheduleSettings(drawn()), "Site hours saved");
+  assert.equal(store.writes.at(-1).revision, 6);
+  assert.deepEqual(store.settings.schedule.targets, theirs);
   controller.stop();
 });
 

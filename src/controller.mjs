@@ -199,7 +199,8 @@ const freshSchedule = () => ({ date: null, day: null, drawer: null, checkInDrawe
 // The site hours card on Season settings: what its save says, and the
 // sentence for each field the database can name (VT007 detail).
 const STAFF_SITE_HOURS_SAVED = "Site hours saved";
-const STAFF_TARGET_MESSAGE = "Enter a whole number from 0 to 9.";
+// A coverage number is sent back as it was read, never typed on the page.
+const STAFF_TARGET_MESSAGE = "The site hours weren't saved: a coverage number saved with them was refused. Try again.";
 const SITE_TARGET_FIELDS = Object.freeze(["preparersNeeded", "reviewersNeeded", "onSiteNeeded"]);
 const siteHoursMessage = (day) => `${WEEKDAYS[day - 1]} must close after it opens.`;
 // My profile (change add-my-profile, design D9). Staff-only text.
@@ -505,8 +506,8 @@ export function createController({
     updateFormError: null,
     // Season settings (a workspace admin's): the `vitally_season_settings`
     // answer as last read (null until then), and the page's own sentences:
-    // `notice` ({place: "links" | "coordinators", text}), `fieldErrors`
-    // ({field: message}) and the SIDN dialog's `sidnError`. None persisted.
+    // `notice` ({place: "links" | "site-hours" | "coordinators" |
+    // "next-season", text}), `fieldErrors` ({field: message}) and the SIDN dialog's `sidnError`. None persisted.
     seasonSettings: null,
     clientDocumentsUrl: null,
     seasonSettingsUi: freshSettingsUi(),
@@ -2787,8 +2788,9 @@ export function createController({
 
   // The site hours card's Save (change add-volunteer-schedule): the whole
   // settings as the form holds them, every open day's hours and all three
-  // targets, at the revision the page read. A refused day or target is named
-  // beside it; a CONFLICT is said in the card, which the re-read redraws.
+  // targets, at the revision the page read. A refused day is named beside it,
+  // a refused target above Save (the page shows no targets), and a CONFLICT is
+  // said in the card, which the re-read redraws.
   // Resolves to the toast's text, or null.
   async function saveScheduleSettings(settings) {
     const revision = siteHoursBaseRevision ?? Number(state.seasonSettings?.schedule?.revision ?? 0);
@@ -2866,7 +2868,8 @@ export function createController({
   // Start next season (change add-start-next-season, design D8): the year
   // typed must be the next one (the dialog's confirm waits for it too), sent
   // with the season the page read. SEASON_NOT_FINISHED keeps the dialog open
-  // with its counts; CONFLICT closes it and says so in the card. On success
+  // with its counts; CONFLICT closes it and says so by the season
+  // actions. On success
   // the workspace and the clearance are read again: the starter has no roles
   // in the new season, so the clearance routing gives them the setup screen;
   // a starter still cleared reads the lists again. Other windows learn
@@ -2973,7 +2976,7 @@ export function createController({
 
   // Season export (change add-season-export, design D8). One call, no action
   // id, so it does not go through settingsWrite. The file is built only when
-  // the answer arrives; the card's Last export line shows the exporter and
+  // the answer arrives; the page's Last export line shows the exporter and
   // time from that answer. FORBIDDEN closes the dialog and reads Season
   // settings again; any other error keeps the dialog with the window's usual
   // notice. Resolves to `{filename, bytes}`, or null.
