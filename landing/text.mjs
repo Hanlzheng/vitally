@@ -3,7 +3,7 @@
 // run npm run build:landing-text afterwards.
 export default Object.freeze({
   "Skip to content": {"zh-Hans":"跳到主要内容","zh-Hant":"跳到主要內容"},
-  "Training site. Use made-up information only.": {"zh-Hans":"培训网站，请只填虚构信息。","zh-Hant":"培訓網站，請只填虛構信息。"},
+  "Training site. Use made-up information only.": {"zh-Hans":"培训网站，请只填虚构资料。","zh-Hant":"培訓網站，請只填虛構資料。"},
   "How it works": {"zh-Hans":"运作流程","zh-Hant":"運作流程"},
   "Community tax help": {"zh-Hans":"社区报税协助","zh-Hant":"社區報稅協助"},
   "FAQ": {"zh-Hans":"常见问题","zh-Hant":"常見問題"},

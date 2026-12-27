@@ -817,6 +817,25 @@ behaviour is in the change's `volunteer-schedule` spec, and in `openspec/specs/`
   `VALIDATION` details: `NOT_ON_ROSTER`, `DEACTIVATED`, `ROLE_NOT_HELD`, `SITE_CLOSED`,
   `OUTSIDE_SITE_HOURS` and `OVERLAP`. Nobody but an admin writes a shift; a volunteer's usual days are
   saved on My profile (057), not here.
+- **Changing the coverage numbers by hand.** No page shows or changes them (Season settings sends the
+  stored ones back with the site hours). They are `preparers_needed`, `reviewers_needed` and
+  `on_site_needed` in `schedule_settings`: whole numbers from 0 to 9, and 0 never makes a gap. With no
+  row, the defaults 2, 1 and 1 hold. To change them, run this in the project's SQL editor with all three
+  numbers and the workspace's id (`select id, name from public.workspaces`):
+
+  ```sql
+  insert into public.schedule_settings as s (workspace_id, preparers_needed, reviewers_needed, on_site_needed)
+  select w.id, 3, 1, 1 from public.workspaces w where w.id = '<workspace-id>'
+  on conflict (workspace_id) do update
+    set preparers_needed = excluded.preparers_needed,
+        reviewers_needed = excluded.reviewers_needed,
+        on_site_needed = excluded.on_site_needed,
+        revision = s.revision + 1, updated_at = now(), updated_by_person_id = null
+  returning *;
+  ```
+
+  Keep the revision line: without it, a Season settings page already open could save the old numbers
+  back. The site hours stay as they are, and open Schedules read the change by themselves.
 - **The day read.** `vitally_schedule_day` answers one date. For a workspace admin each shift
   carries `flags` (`notCleared`, `noSignIn`, `roleRemoved`, `outsideSiteHours`) and `counts` (what
   it counts toward: `preparer`, `reviewer` or `onSite`, or nothing when it is flagged), and the
