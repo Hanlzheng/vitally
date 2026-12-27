@@ -25,5 +25,5 @@
 ## 5. Checks
 
 - [x] 5.1 `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`
-- [ ] 5.2 A full CI run on the final commit: `checks`, `database`, `sign-in` and both `story` legs
-- [ ] 5.3 Look at the story's screenshots from the run
+- [x] 5.2 A full CI run on the final commit: `checks`, `database`, `sign-in` and both `story` legs
+- [x] 5.3 Look at the story's screenshots from the run
