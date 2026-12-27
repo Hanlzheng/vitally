@@ -1,9 +1,9 @@
 ## 1. Database and the watched-table list
 
-- [ ] 1.1 Extend `tests/database-posted-updates.mjs` first (failing): the new transitions, what a delete leaves behind, who reads the delete record, replays, two admins, totals, a read that meets a delete, and the paused workspace in `tests/database-pause-service.mjs` (design D1 to D7); replace the old "never deleted, never re-posted" cases
-- [ ] 1.2 Write the migration (074, or the next free number): `update_deletions` with its policy, pause gate and publication entry, and the three functions re-created (D1, D2, D3, D4, D5, D7)
-- [ ] 1.3 Add `update_deletions` to `STAFF_TABLES` in `src/supabase-store.mjs`, and update the lists in the store, catalog, staff-identity and clearance tests
-- [ ] 1.4 Run the changed database files through `database-quick.yml`
+- [x] 1.1 Extend `tests/database-posted-updates.mjs` first (failing): the new transitions, what a delete leaves behind, who reads the delete record, replays, two admins, totals, a read that meets a delete, and the paused workspace in `tests/database-pause-service.mjs` (design D1 to D7); replace the old "never deleted, never re-posted" cases
+- [x] 1.2 Write the migration (074, or the next free number): `update_deletions` with its policy, pause gate and publication entry, and the three functions re-created (D1, D2, D3, D4, D5, D7)
+- [x] 1.3 Add `update_deletions` to `STAFF_TABLES` in `src/supabase-store.mjs`, and update the lists in the store, catalog, staff-identity and clearance tests
+- [x] 1.4 Run the changed database files through `database-quick.yml`
 
 ## 2. Controller
 
