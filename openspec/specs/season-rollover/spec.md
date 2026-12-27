@@ -6,7 +6,7 @@ Starting a workspace's next season. A site coordinator moves the season forward 
 ## Requirements
 
 ### Requirement: Only a site coordinator starts the next season, by one, after typing the year
-Season settings SHALL have a "Next season" card. For a site coordinator (capability `site-coordinators`) it SHALL offer "Start next season…". Any other workspace admin SHALL see the card without the button.
+For a site coordinator (capability `site-coordinators`), Season settings SHALL offer "Start next season…". Any other workspace admin SHALL NOT see it.
 
 The button SHALL open a dialog titled "Start the <season + 1> season". The dialog SHALL say that:
 - site coordinators keep their sign-in;

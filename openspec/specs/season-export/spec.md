@@ -6,7 +6,7 @@ Exporting a workspace's current season for PCDC's archive. A site coordinator co
 ## Requirements
 
 ### Requirement: Only a site coordinator exports the current season, from a confirm dialog
-The Season export card's "Export this season…" (capability `season-settings`) SHALL open a dialog titled "Export the <season> season", for the workspace's current season.
+Season settings' "Export this season…" (capability `season-settings`) SHALL open a dialog titled "Export the <season> season", for the workspace's current season.
 
 The dialog SHALL list what is included: cases and intake answers, household members, status history, messages between clients and staff, follow-ups, the call log, and help requests. It SHALL say what is not included:
 - the roster and certificates, with "use Roster → Export CSV";
@@ -24,13 +24,13 @@ On success:
 - the file SHALL download;
 - the dialog SHALL close;
 - the page SHALL say "Season exported";
-- the card's Last export line SHALL show the exporter and the time from the answer.
+- the page's Last export line SHALL show the exporter and the time from the answer.
 
 On `FORBIDDEN`, the page SHALL read Season settings again.
 
 #### Scenario: A site coordinator exports mid-season
 - **WHEN** a site coordinator in season 2026 opens the dialog while two cases are still at Preparation in progress, and presses Download ZIP
-- **THEN** a ZIP downloads holding both cases, the dialog closes, the page says "Season exported", and the card reads "Last export: <their name> · <now>"
+- **THEN** a ZIP downloads holding both cases, the dialog closes, the page says "Season exported", and the page reads "Last export: <their name> · <now>"
 
 #### Scenario: An admin who is not a site coordinator calls the export
 - **WHEN** a staff member with the Admin role who is not a site coordinator calls `vitally_export_season` directly

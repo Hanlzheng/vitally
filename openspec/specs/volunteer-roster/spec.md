@@ -82,9 +82,11 @@ None SHALL take a user id, and each that answers about a person SHALL answer onl
 
 ### Requirement: An admin can search and filter the Roster
 The Roster SHALL have:
-- a search box matching name, email and phone without regard to case;
+- a search box, "Name, email or phone", matching all three without regard to case;
 - a role filter offering All roles and each of Greeter, Intaker, Preparer, Reviewer and Admin;
 - a Show filter offering "Everyone" and "Uploads to review". Uploads to review keeps the volunteers who have a Form 13615 or photo ID sent date set. The Show filter's views SHALL be one list, so a later view is one more entry.
+
+The role filter and the Show filter SHALL be filter menus (capability `staff-page-layout`), in one row with the search, Export CSV and Add a volunteer. Add a volunteer SHALL be there while the list loads and when it couldn't load. Clear SHALL turn off both filters and leave the search.
 
 A row SHALL be shown only if it passes all three. When nothing passes, the table SHALL say so.
 
@@ -107,6 +109,10 @@ A row SHALL be shown only if it passes all three. When nothing passes, the table
 #### Scenario: Show and role together
 - **WHEN** an admin chooses Uploads to review and Preparer
 - **THEN** only Preparers with a sent date set are shown
+
+#### Scenario: Clear
+- **WHEN** an admin has chosen Reviewer, typed "kerr", and presses Clear
+- **THEN** every role is shown again, still narrowed to "kerr"
 
 ### Requirement: An admin can add a volunteer
 Add a volunteer SHALL open a drawer with:
@@ -265,9 +271,9 @@ The migration SHALL give each person linked to a `staff` membership a profile wi
 
 ### Requirement: The Roster lists the current season's volunteers and whether each is cleared
 The Roster SHALL list every volunteer with a roster entry for the workspace's current season, one row each. Each row SHALL show:
-- the name, and a Remote badge when they work remotely or both;
+- the name, and a small Remote mark when they work remotely or both;
 - email and phone;
-- their roles, and their confirmed certificates as neutral labels;
+- their roles, and their confirmed certificates, as plain text;
 - their languages;
 - their account: "Not created", "Invited", "Active" or "Deactivated";
 - whether they are cleared, and if not, what is missing, in this order:
@@ -277,6 +283,8 @@ The Roster SHALL list every volunteer with a roster entry for the workspace's cu
   - "No account yet" when they have no account, "Hasn't signed in yet" when it is invited, or "Account deactivated" when it is deactivated;
 - "Form 13615 to review" when their Form 13615 sent date is set, and "Photo ID to review" when their photo ID sent date is set, whether or not they are cleared;
 - an Edit button.
+
+Apart from the Remote mark, only what needs attention SHALL be colored: Not cleared, an upload to review, and an account that isn't active. The row SHALL NOT show the name the volunteer signed in with; the Edit drawer does.
 
 A volunteer with no roles SHALL show "No roles recorded", and one with no certificates SHALL show "None recorded". Each volunteer's row SHALL say whether they are cleared and, if not, why. The page SHALL show no season label. Roster records, including the sent dates, SHALL stay readable only by workspace admins.
 
