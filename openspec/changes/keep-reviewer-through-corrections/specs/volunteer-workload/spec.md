@@ -31,8 +31,8 @@ The Workload SHALL NOT show an hours column.
 - **THEN** the volunteer keeps a row tagged "Holds cases without the role", with Open 1, and expanding it lists VT-ABCD-EFGH with "No prepare role" and Reassign
 
 #### Scenario: A former reviewer with a case in corrections
-- **WHEN** an admin unticks the Reviewer role of a volunteer who is the reviewer of a case at Corrections in progress, leaving them only Greeter
-- **THEN** the volunteer keeps a row tagged "Holds cases without the role", with Open 0, and expanding it lists the case with "No review role" and Reassign
+- **WHEN** a volunteer whose only role is Greeter is already the reviewer of a case at Corrections in progress
+- **THEN** the volunteer has a row tagged "Holds cases without the role", with Open 0, and expanding it lists the case with "No review role" and Reassign
 
 ### Requirement: The Workload counts what each volunteer is holding
 For each volunteer the Workload SHALL count:

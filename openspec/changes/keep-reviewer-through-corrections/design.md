@@ -42,6 +42,7 @@ What a person can do through another role does not change. A reviewer who is als
 - **Choice:** `act_resubmit_review` still calls `hand_to_review`. Then, if the case had a reviewer who is eligible, it sets `reviewing` with that reviewer and inserts an active review at the new version. Otherwise the case stays at `review_ready` with no reviewer.
 - **Eligible** means: `cleared()` (which includes an active account), effective capabilities that include `review`, and not a preparation participant.
 - **Lock:** the reviewer's roster entry is locked with `lock_roster_entry` before those checks, after the case lock, in the same order as `ASSIGN_CASE`.
+- **The fallback to Pending review is a safety net.** `vitally_save_volunteer` (065), removal and Deactivate refuse with `OPEN_WORK` to take the role, the clearance or the account from someone who holds a case, so the office can't bring this about in the app. It covers cases from before this change, which have no reviewer in corrections, and a reviewer whose role or clearance was changed outside those paths. Its tests set the state up with `f.sql`.
 - **The event's detail** gains `reviewerPersonId`, null when the case went to Pending review.
 - **Alternatives:** refuse the resubmission when the reviewer is ineligible. Rejected: the preparer can't fix that, and the case would be stuck.
 
@@ -71,7 +72,7 @@ What a person can do through another role does not change. A reviewer who is als
 - The confirmation after a resubmit becomes "The corrections are recorded, and the case is back in review.", which is true in both outcomes.
 
 ### D8: Nothing else needs code
-- `open_work` already counts the kept reviewer, so removal, Deactivate and role changes are refused with `OPEN_WORK`. Start next season refuses every open case. The board's tab follows the stage. Each gets a test, not a change.
+- `open_work` already counts the kept reviewer, so removal, Deactivate and role changes are refused with `OPEN_WORK`. A save that unticks the Reviewer role during corrections is one of these. Start next season refuses every open case. The board's tab follows the stage. Each gets a test, not a change.
 
 ## Risks / Trade-offs
 

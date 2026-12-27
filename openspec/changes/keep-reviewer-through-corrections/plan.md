@@ -24,7 +24,7 @@
 
 ## Review Focus
 
-1. **The reviewer is taken off the roster's Reviewer role while the case is in corrections:** the preparer's resubmission must still work, and land in Pending review. Task 1.
+1. **An admin unticks the Reviewer role while the case is in corrections:** the save is refused with `OPEN_WORK`. If a reviewer lacks the role or clearance anyway, the preparer's resubmission still works and lands in Pending review. Task 1.
 2. **A reply is lost and the retry arrives after the stage moved:** the stored result comes back, for a label change and for a resubmission. Task 1.
 3. **A reviewer who also has the Admin role:** they keep every edit during corrections, in the database (Task 1) and on the page (Task 2).
 4. **The client withdraws during corrections:** the office is told to stop the preparer, not the reviewer. Tasks 1 and 3.
@@ -36,7 +36,7 @@
 
 **Files:**
 - Create: `supabase/migrations/074_keep_reviewer_through_corrections.sql`
-- Modify: `tests/database-review.mjs`, `tests/database-workload.mjs`, `tests/database-clearance.mjs` (list at about 1213), `tests/database-catalog.mjs` (`LOCKED` and `NOT_GIVING`, about 378–400), `tests/database-hold.mjs` (about 528), `tests/database-seed.mjs` (about 458), `tests/database-shaded.mjs` and any other database test that claims a review after `RESUBMIT_REVIEW`
+- Modify: `tests/database-review.mjs`, `tests/database-workload.mjs`, `tests/database-volunteer-roster.mjs`, `tests/database-clearance.mjs` (list at about 1213), `tests/database-catalog.mjs` (`LOCKED` and `NOT_GIVING`, about 378–400), `tests/database-hold.mjs` (about 528), `tests/database-seed.mjs` (about 458), `tests/database-shaded.mjs` and any other database test that claims a review after `RESUBMIT_REVIEW`
 
 **Interfaces:**
 - Consumes: `lock_roster_entry(uuid,uuid)`, `cleared(uuid,uuid)`, `effective_capabilities(uuid,uuid)`, `hand_to_review(public.cases)`.
@@ -68,7 +68,7 @@ await f.act(f.reviewer, id, "APPROVE_REVIEW", { questionnaire: REVIEWER });
 
   Further subtests, each with the same style of assertions:
   - "a second round comes back again": two rounds, then stage `reviewing`, version 3, statuses `corrections_requested`, `corrections_requested`, `active`.
-  - "an uncleared reviewer, a reviewer without the role, a deactivated account and a participant each send it to Pending review": change the roster entry, the account or `preparation_participants` with `f.sql`, resubmit, then assert `review_ready`, `reviewer_id` null, no `active` review, `reviewerPersonId` null in the detail, and that Riley can claim it.
+  - "an uncleared reviewer, a reviewer without the role, a deactivated account and a participant each send it to Pending review": set the state up with `f.sql` on the roster entry, the account or `preparation_participants` (a roster save would be refused with `OPEN_WORK`), resubmit, then assert `review_ready`, `reviewer_id` null, no `active` review, `reviewerPersonId` null in the detail, and that Riley can claim it.
   - "a case in corrections with no reviewer goes to Pending review": set `reviewer_id=null` with `f.sql` first.
   - "the reviewer can't change a case in corrections": `UPDATE_CONTACT` `{bestContactNote:"after 5"}`, `RECORD_MATERIALS` `{received:["photo_id"]}`, `SET_DOCUMENT_CARD`, `SET_DOCUMENT_GROUP`, `vitally_set_case_label`, `vitally_log_contact` with `SAMPLE_CONTACT()`, and `vitally_edit_contact` on an entry they logged while reviewing. Each rejects with `FORBIDDEN`; `f.receiptsFor(actionId)` is empty; the row counts of `contact_log`, `contact_log_versions`, `case_label_links`, `case_materials` and `case_document_cards` for the case are unchanged.
   - "the preparer and a reviewer with the Admin role still can": the preparer logs a contact and sets a label; a `f.staff({key, name, capabilities:["prepare","review","admin","followup"]})` reviewer does the same on their own case in corrections.
@@ -78,6 +78,7 @@ await f.act(f.reviewer, id, "APPROVE_REVIEW", { questionnaire: REVIEWER });
   - `tests/database-workload.mjs`: convert the "corrections" refusal at about line 171. Reassigning the held reviewer to Riley at `corrections_required` is accepted: `reviewer_id` is Riley, the stage is unchanged, no client message is added, the finished review still names the first reviewer, and after `RESUBMIT_REVIEW` the active review is Riley's. Add: no reviewer → `INVALID_TRANSITION`; a participant → `SELF_REVIEW`; an uncleared person → `INELIGIBLE`; the kept reviewer as preparer → `SELF_REVIEW`. In "reassign preparer during corrections" the final stage becomes `reviewing`.
   - `tests/database-hold.mjs`: withdrawing at `corrections_required` stores the corrections sentence; at `preparing` and `reviewing` the old one.
   - `tests/database-workload.mjs`: `open_work` for the kept reviewer returns `reviewing client <n>` during corrections, and removing them from the roster is refused with `OPEN_WORK`.
+  - `tests/database-volunteer-roster.mjs`: "unticking the Reviewer role during corrections is refused": a site coordinator saves the kept reviewer without `reviewer`, and then with a change that ends their clearance; each is refused with `OPEN_WORK` and the detail `["reviewing client <n>"]`, no receipt is stored, and the roster entry and the case are unchanged.
 
 - [ ] **Step 3: The guards**
   - `tests/database-catalog.mjs`: `LOCKED` gains `act_resubmit_review: ["act_resubmit_review", "vitally_private.cleared("]`; `NOT_GIVING` loses `act_request_corrections`.
@@ -85,7 +86,7 @@ await f.act(f.reviewer, id, "APPROVE_REVIEW", { questionnaire: REVIEWER });
 
 - [ ] **Step 4: Push and see the new tests fail**
 
-Run: `gh workflow run database-quick.yml --ref keep-reviewer-through-corrections -f files="tests/database-review.mjs tests/database-workload.mjs tests/database-catalog.mjs tests/database-clearance.mjs tests/database-hold.mjs"`
+Run: `gh workflow run database-quick.yml --ref keep-reviewer-through-corrections -f files="tests/database-review.mjs tests/database-workload.mjs tests/database-catalog.mjs tests/database-clearance.mjs tests/database-hold.mjs tests/database-volunteer-roster.mjs"`
 Expected: FAIL; the first failure is `reviewerId` null instead of the reviewer.
 
 - [ ] **Step 5: Write the migration**

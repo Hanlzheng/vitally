@@ -1,6 +1,6 @@
 ## 1. Database
 
-- [ ] 1.1 Write the failing database tests: the kept reviewer, the resubmission's two outcomes, read-only in the RPCs, reassigning during corrections, the withdrawal notice, `OPEN_WORK`
+- [ ] 1.1 Write the failing database tests: the kept reviewer, the resubmission's two outcomes, read-only in the RPCs, reassigning during corrections, the withdrawal notice, and `OPEN_WORK` (removal, and unticking the Reviewer role during corrections)
 - [ ] 1.2 Update the two catalog guards (`tests/database-catalog.mjs`, `tests/database-clearance.mjs`)
 - [ ] 1.3 Write the migration (number taken from `main`; planned 074)
 - [ ] 1.4 Update the existing tests and the seed test that expect no reviewer during corrections or a second claim after it

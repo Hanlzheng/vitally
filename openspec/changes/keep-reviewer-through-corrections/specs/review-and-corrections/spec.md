@@ -13,6 +13,10 @@ While the case is at Corrections in progress, its reviewer SHALL be able to open
 - **WHEN** another cleared reviewer sends a claim for the review of a case at Corrections in progress
 - **THEN** it is refused with `INVALID_TRANSITION`, and the case is unchanged
 
+#### Scenario: The kept reviewer's role can't be taken away
+- **WHEN** an admin unticks the Reviewer role of the reviewer of a case at Corrections in progress, or makes a change that would end their clearance
+- **THEN** the save is refused with `OPEN_WORK` listing "reviewing client <n>", and the roster entry and the case are unchanged
+
 ### Requirement: The reviewer can read but not change a case in corrections
 While a case is at Corrections in progress, the database SHALL refuse these from its reviewer with `FORBIDDEN`, unless the reviewer's effective capabilities include `admin` or `followup`:
 - changing contact details (`UPDATE_CONTACT`);
@@ -74,14 +78,14 @@ A resubmitted case SHALL go to Pending review with no reviewer, for any eligible
 - the case has no reviewer, as for a case that was already in corrections when this rule began; or
 - its reviewer is not cleared, has no active account, has no effective `review`, or is a preparation participant.
 
-The resubmission SHALL succeed in every one of these cases. The database SHALL lock the reviewer's roster entry before it checks them.
+The office can't normally cause the second case, because a roster save that takes the role or clearance from someone who holds a case is refused (`OPEN_WORK`); this rule is a safety net. The resubmission SHALL succeed in every one of these cases. The database SHALL lock the reviewer's roster entry before it checks them.
 
 #### Scenario: The reviewer lost their clearance
-- **WHEN** the reviewer's clearance is taken away while the case is in corrections, and the preparer resubmits
+- **WHEN** a case at Corrections in progress has a reviewer who is already not cleared, and the preparer resubmits
 - **THEN** the case is at Pending review with no reviewer and no active review, and another eligible reviewer can claim it
 
 #### Scenario: The reviewer can no longer review
-- **WHEN** the reviewer's Reviewer role is taken away while the case is in corrections, and the preparer resubmits
+- **WHEN** a case at Corrections in progress has a reviewer who already lacks the Reviewer role, and the preparer resubmits
 - **THEN** the case is at Pending review with no reviewer
 
 #### Scenario: A case from before this rule
