@@ -12,8 +12,6 @@ import {
   dayLabel,
   weekdayPlural,
   shiftLine,
-  coverageRows,
-  gapHeader,
   orderCandidates,
   scheduleRows,
   dragRole,
@@ -67,60 +65,6 @@ test("labels", () => {
     shiftLine({ date: "2027-02-02", startHour: 17, endHour: 20, role: "preparer" }),
     "Tue, Feb 2 · 5 pm – 8 pm · Preparer",
   );
-});
-
-const shift = (startHour, endHour, counts) => ({
-  shiftId: `s${startHour}${counts}`,
-  volunteerId: "v",
-  name: "N",
-  role: "preparer",
-  startHour,
-  endHour,
-  counts,
-});
-const targets = { preparersNeeded: 2, reviewersNeeded: 1, onSiteNeeded: 1 };
-
-test("coverageRows words what is missing, in order", () => {
-  const rows = coverageRows({
-    hours: { open: 10, close: 14 },
-    targets,
-    shifts: [
-      shift(11, 12, "preparer"),
-      shift(11, 12, "reviewer"),
-      shift(11, 12, "onSite"),
-      shift(12, 13, "preparer"),
-      shift(12, 13, "reviewer"),
-      shift(12, 13, "onSite"),
-      shift(12, 13, "preparer"),
-      shift(13, 14, "preparer"),
-      shift(13, 14, "preparer"),
-      shift(13, 14, "reviewer"),
-      shift(13, 14, null),
-    ],
-  });
-  assert.deepEqual(rows.map((r) => r.hour), [10, 11, 12, 13]);
-  assert.equal(rows[0].text, "2 more preparers, 1 more reviewer, 1 more on site");
-  assert.equal(rows[1].text, "1 more preparer");
-  assert.equal(rows[2].text, "OK");
-  assert.equal(rows[3].text, "1 more on site");
-  assert.deepEqual(rows[1].missing, { preparers: 1, reviewers: 0, onSite: 0 });
-});
-
-test("coverageRows: a target of zero never makes a gap; a closed day has no rows", () => {
-  const rows = coverageRows({
-    hours: { open: 10, close: 11 },
-    targets: { preparersNeeded: 2, reviewersNeeded: 1, onSiteNeeded: 0 },
-    shifts: [shift(10, 11, "preparer"), shift(10, 11, "preparer"), shift(10, 11, "reviewer")],
-  });
-  assert.equal(rows[0].text, "OK");
-  assert.deepEqual(coverageRows({ hours: null, targets, shifts: [] }), []);
-});
-
-test("gapHeader", () => {
-  const rows = (gaps, total) =>
-    Array.from({ length: total }, (_, i) => ({ hour: i, text: i < gaps ? "1 more preparer" : "OK" }));
-  assert.equal(gapHeader(rows(2, 6)), "2 of 6 hours have gaps");
-  assert.equal(gapHeader(rows(0, 6)), "No gaps");
 });
 
 test("orderCandidates puts usual-day people first, by name", () => {

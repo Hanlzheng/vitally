@@ -77,6 +77,7 @@ import { createSidebarPeek, peekZone, toggleLabel } from "./sidebar-peek.mjs";
 import { createRedrawHold } from "./redraw-hold.mjs";
 import { findItem, nextItem } from "./menu.mjs";
 import { createGesture, dragIgnores, dragResult, gestureLive } from "./schedule-drag.mjs";
+import { weekDates } from "./volunteer-schedule.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
@@ -2607,6 +2608,19 @@ if (!config?.configured) {
       case "schedule-today":
         await controller.scheduleGo(action.slice("schedule-".length));
         break;
+      case "schedule-select":
+        await controller.scheduleSelect(target.dataset.date);
+        break;
+      case "schedule-next-open": {
+        const { date } = target.dataset;
+        // It may be a day of next week, which then goes on screen first.
+        const moved = weekDates(controller.getState().schedule.date).includes(date) ? null : controller.scheduleGo("next");
+        const chosen = controller.scheduleSelect(date);
+        // The button is gone: the keyboard goes to the day on the strip.
+        root.querySelector(`#schedule-date-${date}`)?.focus();
+        await Promise.all([moved, chosen]);
+        break;
+      }
       case "open-add-shift":
       case "open-shift":
         openDialog("shift", { shiftId: target.dataset.shiftId || null }, describeFocus(target));

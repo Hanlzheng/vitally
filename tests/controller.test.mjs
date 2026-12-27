@@ -12276,6 +12276,17 @@ test("schedule: choosing a loaded day reads nothing", async () => {
   controller.stop();
 });
 
+// "Go to Tuesday, February 9" on a closed day whose week has no open day left.
+test("schedule: a day of next week can be chosen as soon as that week is on screen, with one read a day", async () => {
+  const { store, controller } = await onSchedule();
+  const from = store.days.length;
+  await Promise.all([controller.scheduleGo("next"), controller.scheduleSelect("2027-02-09")]);
+  assert.equal(controller.getState().schedule.date, "2027-02-09");
+  assert.equal(controller.getState().schedule.day.date, "2027-02-09");
+  assert.equal(store.days.length - from, 7);
+  controller.stop();
+});
+
 test("schedule: choosing a failed day reads that day only, and its answer ends the banner", async () => {
   const store = scheduleStore();
   store.failDays.add("2027-02-03");

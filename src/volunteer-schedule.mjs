@@ -1,5 +1,5 @@
 // The volunteer Schedule (capability `volunteer-schedule`): date helpers,
-// labels and the coverage arithmetic. Pure functions; the views render what
+// labels and the order of its rows. Pure functions; the views render what
 // they return. Dates are `YYYY-MM-DD` strings handled through UTC, never
 // parsed in the viewer's local time.
 
@@ -105,39 +105,6 @@ export function shiftLine({ date, startHour, endHour, role }) {
   const { month, day } = monthDay(date);
   const weekday = WEEKDAYS[isoWeekday(date) - 1].slice(0, 3);
   return `${weekday}, ${month.slice(0, 3)} ${day} · ${hourLabel(startHour)} – ${hourLabel(endHour)} · ${ROLE_LABELS[role]}`;
-}
-
-const missingText = ({ preparers, reviewers, onSite }) => {
-  const parts = [];
-  if (preparers) parts.push(`${preparers} more preparer${preparers === 1 ? "" : "s"}`);
-  if (reviewers) parts.push(`${reviewers} more reviewer${reviewers === 1 ? "" : "s"}`);
-  if (onSite) parts.push(`${onSite} more on site`);
-  return parts.join(", ");
-};
-
-// One row per open hour. The database decides what each shift counts toward
-// (`counts`); a shift with no count (Admin, uncleared, tagged) adds nothing.
-export function coverageRows({ hours, targets, shifts }) {
-  if (!hours) return [];
-  const rows = [];
-  for (let hour = hours.open; hour < hours.close; hour += 1) {
-    const have = { preparer: 0, reviewer: 0, onSite: 0 };
-    for (const s of shifts) {
-      if (s.counts && s.startHour <= hour && hour < s.endHour) have[s.counts] += 1;
-    }
-    const missing = {
-      preparers: Math.max(0, targets.preparersNeeded - have.preparer),
-      reviewers: Math.max(0, targets.reviewersNeeded - have.reviewer),
-      onSite: Math.max(0, targets.onSiteNeeded - have.onSite),
-    };
-    rows.push({ hour, missing, text: missingText(missing) || "OK" });
-  }
-  return rows;
-}
-
-export function gapHeader(rows) {
-  const gaps = rows.filter((r) => r.text !== "OK").length;
-  return gaps === 0 ? "No gaps" : `${gaps} of ${rows.length} hours have gaps`;
 }
 
 const byName = (a, b) => a.name.localeCompare(b.name);
