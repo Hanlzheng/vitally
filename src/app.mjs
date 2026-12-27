@@ -2727,7 +2727,9 @@ if (!config?.configured) {
         root.querySelector("#update-title")?.focus();
         break;
       case "post-draft": {
-        const text = actionToast("POST", await controller.updateAction(target.dataset.id, "POST"));
+        // The revision on the button: the row can be newer than the table on screen.
+        const receipt = await controller.updateAction(target.dataset.id, "POST", { shownRevision: target.dataset.revision });
+        const text = actionToast("POST", receipt);
         if (text) {
           root.querySelector("#posted-updates-title")?.focus();
           notify("success", text, by);

@@ -8428,6 +8428,20 @@ test("posted updates: a CONFLICT on an edit of an update published again meanwhi
   state = controller.getState();
   assert.deepEqual(state.updateEditing, { id: "u-1", revision: 5, status: "posted", conflict });
   assert.equal(state.updateForm.title, "My fix");
+  // Unpublished again: saving shows volunteers nothing, so it isn't said.
+  const { nowPosted, ...unpublished } = conflict;
+  Object.assign(store.postedUpdates[0], { status: "unpublished", revision: 6, unpublishedAt: "2026-11-12T15:00:00Z" });
+  store.failSaveUpdate = domainError("CONFLICT");
+  assert.equal(await controller.saveUpdate(state.updateForm, { post: true }), null);
+  state = controller.getState();
+  assert.deepEqual(state.updateEditing, { id: "u-1", revision: 6, status: "unpublished", conflict: unpublished });
+  // Posted again: said again.
+  Object.assign(store.postedUpdates[0], { status: "posted", revision: 7, unpublishedAt: null });
+  store.failSaveUpdate = domainError("CONFLICT");
+  assert.equal(await controller.saveUpdate(state.updateForm, { post: true }), null);
+  state = controller.getState();
+  assert.deepEqual(state.updateEditing, { id: "u-1", revision: 7, status: "posted", conflict: { ...unpublished, nowPosted } });
+  assert.equal(state.updateForm.title, "My fix");
   controller.stop();
 });
 
@@ -8559,22 +8573,44 @@ test("posted updates: an action whose answer was lost is retried with the same r
   controller.stop();
 });
 
-// Holds the next table read: `release` answers it with the rows as they were
-// when it started, or fails it with the error given.
-function holdNextPostedRead(store) {
-  const read = store.listPostedUpdates;
+// Holds the next table read, or the store's next `name`: `release` answers it
+// with what was there when it started, or fails it with the error given.
+function holdNextPostedRead(store, name = "listPostedUpdates") {
+  const read = store[name];
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
   });
-  store.listPostedUpdates = async () => {
-    store.listPostedUpdates = read;
-    const rows = await read();
+  store[name] = async () => {
+    store[name] = read;
+    const answer = await read();
     const error = await gate;
     if (error) throw error;
-    return rows;
+    return answer;
   };
   return { release: (error = null) => release(error) };
+}
+
+// A refresh that has stored the table's new rows and is still out, so the
+// screen hasn't been drawn from them. Resolves to the function that ends it.
+async function refreshBeforeRedraw(store, controller, now) {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  store.myCheckIn = async () => {
+    await gate;
+    return { canCheckIn: false, open: null };
+  };
+  Object.assign(store.postedUpdates[0], now);
+  const refreshing = controller.refresh();
+  for (let i = 0; i < 100 && controller.getState().postedUpdates[0].revision !== now.revision; i += 1)
+    await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controller.getState().postedUpdates[0].revision, now.revision, "stored, while the refresh is still out");
+  return async () => {
+    release();
+    await refreshing;
+  };
 }
 
 // The confirmation is drawn from the row as it was when it opened. A refresh
@@ -8587,31 +8623,53 @@ for (const { type, opened, now } of [
   test(`posted updates: ${type} confirmed at a revision the dialog never showed sends nothing`, async () => {
     const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", opened)] });
     controller.openDialog("delete-update", { updateId: "u-1", revision: opened.revision });
-    let release;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
-    store.myCheckIn = async () => {
-      await gate;
-      return { canCheckIn: false, open: null };
-    };
-    Object.assign(store.postedUpdates[0], now);
-    const refreshing = controller.refresh();
-    for (let i = 0; i < 100 && controller.getState().postedUpdates[0].revision !== now.revision; i += 1)
-      await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(controller.getState().postedUpdates[0].revision, now.revision, "stored, while the refresh is still out");
+    const endRefresh = await refreshBeforeRedraw(store, controller, now);
     const context = controller.getState().dialogContext;
     assert.equal(await controller.updateAction("u-1", type, { shownRevision: context.revision }), null);
     assert.equal(callCount(store, "updateAction"), 0, "no request");
     assert.equal(controller.getState().busy, false);
     assert.equal(controller.getState().dialog, "delete-update", "still open, to say it changed");
-    release();
-    await refreshing;
+    assert.equal(controller.getState().error, null, "the dialog says it, once");
+    await endRefresh();
     // Opened again, it shows what is there now, and goes through.
     assert.notEqual(await controller.updateAction("u-1", type, { shownRevision: now.revision }), null);
     assert.equal(store.updateRequests.at(-1).expectedRevision, now.revision);
     controller.stop();
   });
+
+// The table's Post opens no dialog, so the page says it.
+for (const { what, now } of [
+  { what: "posted and unpublished", now: { status: "unpublished", revision: 3, unpublishedAt: "2026-11-12T15:00:00Z" } },
+  { what: "changed", now: { title: "Their title", revision: 2 } },
+])
+  test(`posted updates: Post on a draft another admin ${what} meanwhile sends nothing and says so`, async () => {
+    const { store, controller, renders } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", { status: "draft", revision: 1 })] });
+    const endRefresh = await refreshBeforeRedraw(store, controller, now);
+    const drawn = renders.count;
+    const message = "Someone changed this update. Check the table and try again.";
+    assert.equal(await controller.updateAction("u-1", "POST", { shownRevision: "1" }), null);
+    assert.equal(callCount(store, "updateAction"), 0, "no request");
+    assert.equal(controller.getState().busy, false);
+    assert.equal(controller.getState().error?.message, message);
+    assert.ok(renders.count > drawn, "drawn again from the new row");
+    await endRefresh();
+    assert.equal(controller.getState().error?.message, message, "the refresh leaves it");
+    controller.stop();
+  });
+
+test("posted updates: Post on an unchanged draft posts it, and a lost answer is resent unchanged", async () => {
+  const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", { status: "draft", revision: 1 })] });
+  store.failUpdateAction = domainError("OFFLINE");
+  // The revision as the button's data attribute gives it.
+  assert.equal(await controller.updateAction("u-1", "POST", { shownRevision: "1" }), null);
+  const first = store.updateRequests.at(-1);
+  assert.equal(first.expectedRevision, 1);
+  assert.equal((await controller.updateAction("u-1", "POST", { shownRevision: "1" })).status, "posted");
+  assert.equal(callCount(store, "updateAction"), 2);
+  assert.equal(store.updateRequests.at(-1), first, "the same request object");
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
 
 test("posted updates: a confirmation whose answer was lost resends the same request", async () => {
   const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", { revision: 3 })] });
@@ -8711,6 +8769,77 @@ test("posted updates: a read is used while a newer one is still out, and kept wh
   const state = controller.getState();
   assert.equal(state.postedUpdates[0].revision, 4);
   assert.equal(state.error.code, "OFFLINE", "the newest read's failure is said");
+  controller.stop();
+});
+
+test("posted updates: a feed read answered after a newer one brings no deleted update back", async () => {
+  const store = staffStore({ feed: [feedItem("f-1"), feedItem("f-2")] });
+  const { controller } = build({ store });
+  await controller.start();
+  const held = holdNextPostedRead(store, "getUpdates");
+  const older = controller.loadFeed();
+  store.feed = store.feed.filter((item) => item.id !== "f-1");
+  await store.handlers.onChange({ table: "update_deletions" });
+  const shown = () => [controller.getState().updates.map((item) => item.id), controller.getState().updatesUnread];
+  assert.deepEqual(shown(), [["f-2"], 1]);
+  held.release();
+  await older;
+  assert.deepEqual(shown(), [["f-2"], 1], "the deleted update stays gone, from the badge too");
+  // An older read that fails late changes nothing either.
+  const failing = holdNextPostedRead(store, "getUpdates");
+  const lost = controller.loadFeed();
+  await controller.loadFeed();
+  failing.release(domainError("OFFLINE"));
+  await lost;
+  assert.equal(controller.getState().lists.updates, "ready");
+  assert.equal(controller.getState().connection, "online");
+  controller.stop();
+});
+
+test("posted updates: a feed read is used while a newer one is still out", async () => {
+  const store = staffStore({ feed: [feedItem("f-1")] });
+  const { controller } = build({ store });
+  await controller.start();
+  store.feed.unshift(feedItem("f-2"));
+  const older = holdNextPostedRead(store, "getUpdates");
+  const first = controller.loadFeed();
+  const newer = holdNextPostedRead(store, "getUpdates");
+  const second = controller.loadFeed();
+  older.release();
+  await first;
+  assert.deepEqual(controller.getState().updates.map((item) => item.id), ["f-2", "f-1"]);
+  assert.equal(controller.getState().updatesUnread, 2);
+  newer.release(domainError("OFFLINE"));
+  await second;
+  assert.equal(controller.getState().updates.length, 2);
+  assert.equal(controller.getState().lists.updates, "failed", "the newest read's failure is said");
+  controller.stop();
+});
+
+test("posted updates: an open panel still marks what is new when its own read was overtaken", async () => {
+  const store = staffStore({ feed: [feedItem("f-1")] });
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openDialog("notifications");
+  // The re-read after a mark marks nothing. It overtakes the read that a
+  // new update started.
+  const mark = store.markUpdates;
+  let held;
+  let overtaken;
+  store.markUpdates = async (request) => {
+    store.markUpdates = mark;
+    const answer = await mark(request);
+    store.feed.unshift(feedItem("f-2"));
+    held = holdNextPostedRead(store, "getUpdates");
+    overtaken = store.handlers.onChange({ table: "posted_updates" });
+    return answer;
+  };
+  await controller.openNotifications();
+  assert.deepEqual(store.marks.map(({ ids }) => ids), [["f-1"]]);
+  held.release();
+  await overtaken;
+  assert.deepEqual(store.marks.map(({ ids }) => ids), [["f-1"], ["f-2"]]);
+  assert.equal(controller.getState().updatesUnread, 0);
   controller.stop();
 });
 

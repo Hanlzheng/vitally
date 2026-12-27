@@ -2071,31 +2071,58 @@ export function createController({
   }
 
   // ---- posted updates (change add-posted-updates) --------------------------
-  //
+
+  // Reads of one list can overlap (opening Delete starts one, and so does the
+  // delete), so each has a number: an answer or a failure that comes after a
+  // later read's answer is dropped, or a deleted update would come back. One is
+  // never dropped for a read still out, because its caller may need the rows
+  // now (takeUpdateConflict).
+  function readOrder() {
+    let started = 0;
+    let latest = 0;
+    return {
+      start() {
+        const number = (started += 1);
+        return {
+          overtaken: () => number < latest,
+          applied: () => {
+            latest = number;
+          },
+        };
+      },
+    };
+  }
+
   // The feed: every staff window's, cleared or not. A read that fails marks
   // the feed failed and keeps what it showed; it never reaches the page-wide
   // error, so the board and the setup screen carry on. While the panel is
   // open, each read marks the unread items it shows (`markShown`), once:
   // the re-read after marking marks nothing, so an item the database did not
   // mark is never sent round again by that read.
+  const feedOrder = readOrder();
   async function readFeed({ mark = true } = {}) {
     if (!staffWindow() || typeof store.getUpdates !== "function") return;
     const asked = state.principal.userId;
     const same = () => staffWindow() && state.principal.userId === asked;
+    const read = feedOrder.start();
     let answer;
     try {
       answer = await store.getUpdates();
     } catch (error) {
-      if (!same()) return;
+      if (!same() || read.overtaken()) return;
       state.lists = { ...state.lists, updates: "failed" };
       if (error?.code === "OFFLINE") state.connection = "offline";
       return;
     }
     if (!same()) return;
-    state.updates = Array.isArray(answer?.items) ? answer.items.map((item) => ({ ...item })) : [];
-    state.updatesUnread = Math.max(0, Number(answer?.unread) || 0);
-    state.lists = { ...state.lists, updates: "ready" };
-    noteConnected();
+    if (!read.overtaken()) {
+      read.applied();
+      state.updates = Array.isArray(answer?.items) ? answer.items.map((item) => ({ ...item })) : [];
+      state.updatesUnread = Math.max(0, Number(answer?.unread) || 0);
+      state.lists = { ...state.lists, updates: "ready" };
+      noteConnected();
+    }
+    // Overtaken or not: the read that overtook it may be one that marks nothing.
     if (mark && panelShowing()) await markShown();
   }
 
@@ -2169,24 +2196,19 @@ export function createController({
   // Post an update's table: a workspace admin's, cleared or not. Like the
   // Roster's list, a first read that fails marks it failed, and one that
   // loaded once keeps what it shows. It throws, for loadData and refresh.
-  // Reads can overlap (opening Delete starts one, and so does the delete), so
-  // each has a number: an answer or a failure that comes after a later read's
-  // answer is dropped. One is never dropped for a read still out, because its
-  // caller may need the rows now (takeUpdateConflict).
-  let postedReads = 0;
-  let postedReadApplied = 0;
+  const postedOrder = readOrder();
   async function readPostedUpdates() {
     if (!staffWindow() || !workspaceAdmin(state.principal)) return;
-    const number = (postedReads += 1);
+    const read = postedOrder.start();
     try {
       const rows = await store.listPostedUpdates();
-      if (number < postedReadApplied) return;
-      postedReadApplied = number;
+      if (read.overtaken()) return;
+      read.applied();
       state.postedUpdates = Array.isArray(rows) ? rows : [];
       state.lists = { ...state.lists, postedUpdates: "ready" };
       noteConnected();
     } catch (error) {
-      if (number < postedReadApplied) return;
+      if (read.overtaken()) return;
       if (state.lists.postedUpdates !== "ready") state.lists = { ...state.lists, postedUpdates: "failed" };
       throw error;
     }
@@ -3429,12 +3451,16 @@ export function createController({
   }
 
   // A table action: POST (a draft, or an unpublished update again), UNPUBLISH
-  // (a posted update) or DELETE (any of them), with the revision the table shows. Resolves to the receipt,
-  // or null. A lost answer is kept and resent unchanged, as a save is.
-  // `shownRevision`: the one a confirmation was opened at. The row can have
-  // moved on without the screen being drawn again (a refresh stores its rows
-  // before its last reads), and then nothing is sent: the redraw says it
-  // changed. A kept request is for the row's own revision, so a resend passes.
+  // (a posted update) or DELETE (any of them), with the row's revision.
+  // Resolves to the receipt, or null. A lost answer is kept and resent
+  // unchanged, as a save is.
+  //
+  // `shownRevision`: the one on screen, which is the one a confirmation was
+  // opened at, or the one on the table's Post button. The row can have moved
+  // on without the screen being drawn again (a refresh stores its rows before
+  // its last reads), and then nothing is sent. The redraw says it changed in
+  // the confirmation; Post has none, so the page says it. A kept request is
+  // for the row's own revision, so a resend passes.
   async function updateAction(id, type, { shownRevision = null } = {}) {
     if (state.busy || !staffWindow() || !UPDATE_ACTIONS.includes(type)) return null;
     const row = state.postedUpdates.find((entry) => entry?.id === id);
@@ -3444,6 +3470,7 @@ export function createController({
       return null;
     }
     if (shownRevision !== null && Number(shownRevision) !== Number(row.revision)) {
+      if (!state.dialog) noteFailure({ code: "CONFLICT" }, { message: STAFF_UPDATE_CONFLICT_MESSAGE });
       show();
       return null;
     }

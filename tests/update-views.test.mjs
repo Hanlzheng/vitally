@@ -527,6 +527,8 @@ test("each status has its own actions", () => {
   assert.match(gone, />Publish again<\/button>/);
   assert.match(gone, />Delete<\/button>/);
   assert.match(draft, />Post<\/button>/);
+  // Post opens no dialog, so its button carries the revision on screen.
+  assert.match(draft, /data-action="post-draft" data-id="draft" data-revision="2"/);
   assert.match(draft, />Delete<\/button>/);
   assert.match(draft, /<span class="update-status draft">Draft<\/span>/);
   assert.match(gone, /<span class="update-status unpublished">Unpublished<\/span>/);
@@ -567,7 +569,7 @@ test("the confirms name the update and send nothing until confirmed", () => {
   assert.match(unpublishConfirm(row(), { busy: true }), /data-action="confirm-unpublish-update" data-id="r-1" disabled/);
 });
 
-const LEFT_ROSTER = "This includes people who have left the roster, so it can be higher than the table&#39;s count.";
+const LEFT_ROSTER = "This includes anyone who has left the roster, so it can be higher than the table&#39;s count.";
 
 test("Delete says how many read and confirmed, everyone counted", () => {
   const html = deleteUpdateConfirm(row({ readCount: 2, readTotal: 7, confirmedCount: 1, confirmedTotal: 6 }));
@@ -792,6 +794,10 @@ test("app.mjs opens a confirmation at the row's revision, and reads the row's st
   assert.match(open, /openDialog\([\s\S]*if \(action === "open-delete-update"\) void controller\.loadPostedUpdates\(\);/);
   const confirm = between('case "confirm-unpublish-update"', 'case "open-update-people"');
   assert.match(confirm, /const from = [\s\S]*?\.status;[\s\S]*actionToast\(type, receipt, from\)/);
+  // The table's Post goes with the revision on its button.
+  const post = between('case "post-draft"', 'case "open-unpublish-update"');
+  assert.match(post, /actionToast\("POST", receipt\)/);
+  assert.match(post, /updateAction\(target\.dataset\.id, "POST", \{ shownRevision: target\.dataset\.revision \}\)/);
   // The revision the dialog showed goes with it.
   assert.match(confirm, /const shownRevision = [^;]*dialogContext\?\.revision[^;]*;[\s\S]*updateAction\(target\.dataset\.id, type, \{ shownRevision \}\)/);
 });

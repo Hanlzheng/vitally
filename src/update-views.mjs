@@ -363,7 +363,9 @@ function postedCell(update) {
 }
 
 function rowActions(update) {
-  const named = (verb) => `data-id="${esc(update.id)}" aria-label="${esc(verb)} “${esc(update.title)}”"`;
+  // The revision on screen goes with Post, which opens no confirmation.
+  const shown = (action) => (action === "post-draft" ? ` data-revision="${esc(update.revision)}"` : "");
+  const named = (verb, action) => `data-id="${esc(update.id)}"${shown(action)} aria-label="${esc(verb)} “${esc(update.title)}”"`;
   // Edit and Delete around the one action the status decides.
   const own = {
     posted: ["Unpublish", "open-unpublish-update"],
@@ -372,7 +374,7 @@ function rowActions(update) {
   };
   if (!Object.hasOwn(own, update.status)) return "";
   return [["Edit", "edit-update"], own[update.status], ["Delete", "open-delete-update"]]
-    .map(([verb, action]) => button(verb, action, "text", named(verb)))
+    .map(([verb, action]) => button(verb, action, "text", named(verb, action)))
     .join("");
 }
 
@@ -496,7 +498,7 @@ function deleteCounts(update) {
   const readers = read === 1 ? "1 person has read it" : `${read} people have read it`;
   const confirmers = confirmed === 0 ? "nobody has" : confirmed === 1 ? "1 has" : `${confirmed} have`;
   const counts = update.askConfirm === true || confirmed ? `${readers} and ${confirmers} confirmed it.` : `${readers}.`;
-  return `${counts} This includes people who have left the roster, so it can be higher than the table's count.`;
+  return `${counts} This includes anyone who has left the roster, so it can be higher than the table's count.`;
 }
 
 /** Delete a posted or unpublished update; a draft has deleteDraftConfirm. */
