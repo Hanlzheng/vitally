@@ -71,8 +71,7 @@ const viewerDay = (over = {}) => ({
 
 const state = (day, over = {}) => ({
   screen: "schedule",
-  schedule: { date: day?.date ?? "2027-02-06", day, drawer: null },
-  lists: { schedule: "ready" },
+  schedule: { date: day?.date ?? "2027-02-06", day, failed: [], seeking: false, drawer: null },
   busy: false,
   ...over,
 });
@@ -235,9 +234,14 @@ test("schedule: no site hours asks for them, with a Season settings link only fo
   assert.match(coordinator, /data-action="open-season-settings"[^>]*>Season settings</);
 });
 
-test("schedule: loading and a failed first read", () => {
-  assert.match(scheduleScreen(state(null, { lists: { schedule: "loading" } })), /Loading the schedule/);
-  assert.match(scheduleScreen(state(null, { lists: { schedule: "failed" } })), /The schedule couldn&#39;t load\./);
+test("schedule: loading, a day that failed, and a closed today while the next open day is looked for", () => {
+  const view = (over) => scheduleScreen(state(null, { schedule: { date: "2027-02-06", day: null, failed: [], seeking: false, ...over } }));
+  assert.match(view({}), /Loading the schedule/);
+  assert.match(view({ failed: ["2027-02-03"] }), /Loading the schedule/);
+  assert.match(view({ failed: ["2027-02-06"] }), /This day couldn&#39;t load\./);
+  const seeking = view({ day: closedMonday(), seeking: true });
+  assert.match(seeking, /Loading the schedule/);
+  assert.doesNotMatch(seeking, /The site is closed/);
 });
 
 test("shift label: name, role and hours", () => {

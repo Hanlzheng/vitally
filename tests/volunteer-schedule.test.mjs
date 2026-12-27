@@ -5,6 +5,9 @@ import {
   addDays,
   isoWeekday,
   weekBounds,
+  weekDates,
+  weekLabel,
+  nextOpenDate,
   hourLabel,
   dayLabel,
   weekdayPlural,
@@ -34,6 +37,25 @@ test("date arithmetic on plain dates", () => {
 test("weekBounds runs Monday to Sunday", () => {
   assert.deepEqual(weekBounds("2026-11-01"), { monday: "2026-10-26", sunday: "2026-11-01" });
   assert.deepEqual(weekBounds("2027-03-10"), { monday: "2027-03-08", sunday: "2027-03-14" });
+});
+
+test("weekDates and weekLabel", () => {
+  assert.deepEqual(weekDates("2026-12-27"), ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]);
+  assert.equal(weekLabel("2026-12-24"), "December 21 – 27");
+  assert.equal(weekLabel("2027-01-02"), "December 28 – January 3");
+});
+
+test("nextOpenDate looks past the end of the week, never at the day itself", () => {
+  const open = (...on) => Object.fromEntries(weekDates("2026-12-24").map((d) => [d, { hours: on.includes(isoWeekday(d)) ? { open: 10, close: 16 } : null }]));
+  assert.equal(nextOpenDate(open(2, 6), "2026-12-25"), "2026-12-26");
+  assert.equal(nextOpenDate(open(2, 6), "2026-12-27"), "2026-12-29");
+  assert.equal(nextOpenDate(open(6), "2026-12-26"), null);
+  assert.equal(nextOpenDate(open(), "2026-12-21"), null);
+});
+
+test("nextOpenDate skips a weekday that has no answer", () => {
+  assert.equal(nextOpenDate({ "2026-12-25": { hours: null }, "2026-12-27": { hours: { open: 10, close: 16 } } }, "2026-12-25"), "2026-12-27");
+  assert.equal(nextOpenDate({}, "2026-12-25"), null);
 });
 
 test("labels", () => {

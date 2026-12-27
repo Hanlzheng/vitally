@@ -57,6 +57,12 @@ export function weekBounds(date) {
   return { monday, sunday: addDays(monday, 6) };
 }
 
+// The seven dates of the week that holds `date`, Monday first.
+export function weekDates(date) {
+  const { monday } = weekBounds(date);
+  return Array.from({ length: 7 }, (_, n) => addDays(monday, n));
+}
+
 export function hourLabel(h) {
   const hour = h % 24;
   const suffix = hour < 12 ? "am" : "pm";
@@ -71,6 +77,26 @@ const monthDay = (date) => {
 export function dayLabel(date) {
   const { month, day } = monthDay(date);
   return `${WEEKDAYS[isoWeekday(date) - 1]}, ${month} ${day}`;
+}
+
+// "December 21 – 27", or "December 28 – January 3" across two months.
+export function weekLabel(date) {
+  const { monday, sunday } = weekBounds(date);
+  const from = monthDay(monday);
+  const to = monthDay(sunday);
+  return `${from.month} ${from.day} – ${to.month === from.month ? "" : `${to.month} `}${to.day}`;
+}
+
+// The first open date after `date`, at most six days on, or null. Site hours
+// repeat weekly, so `days`, one week's answers by date, says which weekdays
+// are open. A weekday with no answer is skipped.
+export function nextOpenDate(days, date) {
+  const open = new Set(Object.keys(days).filter((key) => days[key]?.hours).map(isoWeekday));
+  for (let n = 1; n <= 6; n += 1) {
+    const next = addDays(date, n);
+    if (open.has(isoWeekday(next))) return next;
+  }
+  return null;
 }
 
 export const weekdayPlural = (weekday) => `${WEEKDAYS[weekday - 1]}s`;

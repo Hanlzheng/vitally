@@ -195,7 +195,6 @@ export function scheduleScreen(state) {
   const day = view.day ?? null;
   const date = view.date ?? day?.date ?? null;
   const admin = day?.canEdit === true;
-  const list = state?.lists?.schedule ?? "loading";
   // "+ Add check-in" on today and past days only (New York's today).
   const addShift = admin && day?.hours ? button("+ Add shift", "open-add-shift", "primary", disabled(state?.busy)) : "";
   const addCheckIn =
@@ -203,11 +202,13 @@ export function scheduleScreen(state) {
   const picker = `<div class="schedule-daybar">${button("‹ Prev", "schedule-prev", "secondary", 'aria-label="Previous day"')}<h2 id="schedule-day">${esc(
     date ? dayLabel(date) : "",
   )}</h2>${button("Next ›", "schedule-next", "secondary", 'aria-label="Next day"')}${button("Today", "schedule-today", "text")}</div>`;
-  const body = day
-    ? dayBody(day, admin)
-    : list === "failed"
-      ? unloadedLine("The schedule couldn't load.")
-      : loadingLine("Loading the schedule…");
+  // A closed today says nothing while the next open day is still looked for.
+  const body =
+    day && (day.hours || !view.seeking)
+      ? dayBody(day, admin)
+      : (view.failed ?? []).includes(date)
+        ? unloadedLine("This day couldn't load.")
+        : loadingLine("Loading the schedule…");
   return `<main id="main" class="narrow" tabindex="-1">${pageHeader({
     title: "Schedule",
     checkIn: checkInControl(state),

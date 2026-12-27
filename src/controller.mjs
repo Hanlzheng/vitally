@@ -1,5 +1,5 @@
 import { awaitingClearance, workspaceAdmin, scheduleViewer, withOwnCapabilities } from "./clearance.mjs";
-import { nyToday, addDays, SHIFT_REFUSALS, WEEKDAYS } from "./volunteer-schedule.mjs";
+import { nyToday, addDays, weekDates, nextOpenDate, SHIFT_REFUSALS, WEEKDAYS } from "./volunteer-schedule.mjs";
 import {
   CASE_ACTIONS,
   ASSISTANCE_ACTIONS,
@@ -195,13 +195,21 @@ const STAFF_SHIFT_CONFLICT_MESSAGE = "Someone changed this shift. The schedule h
 const STAFF_CHECK_IN_CONFLICT_MESSAGE = "Someone changed this check-in. The schedule has been refreshed.";
 const STAFF_SHIFT_ORDER_MESSAGE = "The shift must end after it starts.";
 const STAFF_SHIFT_VOLUNTEER_MESSAGE = "Choose a volunteer.";
-// The day on screen (null: today in New York, set when it opens), the
-// `vitally_schedule_day` answer as last read, and the open shift drawer's
-// draft. None persisted but the screen itself.
+// The chosen day (null until the page opens) and its week: `days` holds each
+// date's last `vitally_schedule_day` answer, `failed` the dates that never
+// loaded, and `day` is always `days[date] ?? null`. `seeking`: the page is
+// opening, and may still move from a closed today to the next open day.
+// `drawer` is the open shift drawer's draft. None persisted but the screen
+// itself.
 // `checkInDrawer` is the open check-in drawer's draft (change
 // add-volunteer-check-in): `{mode: "add" | "edit", checkInId, revision,
 // volunteerId, name, checkedIn: "HH:MM", checkedOut: "HH:MM" | null, actionId}`.
-const freshSchedule = () => ({ date: null, day: null, drawer: null, checkInDrawer: null });
+const freshSchedule = () => ({ date: null, day: null, days: {}, failed: [], seeking: false, drawer: null, checkInDrawer: null });
+// The reads of the week on screen, by date: the turn of the last one started
+// (`asked`), how many are out (`out`) and the turn of the answer shown
+// (`shown`). `stale`: the dates whose last read failed. `moved`: the reads of
+// the next week, when the next open day was there.
+const freshWeek = () => ({ asked: {}, out: {}, shown: {}, stale: new Set(), moved: null });
 // The site hours card on Season settings: what its save says, and the
 // sentence for each field the database can name (VT007 detail).
 const STAFF_SITE_HOURS_SAVED = "Site hours saved";
@@ -449,7 +457,6 @@ export function createController({
       updates: "loading",
       postedUpdates: "loading",
       seasonSettings: "loading",
-      schedule: "loading",
       myProfile: "loading",
       myShifts: "loading",
     },
@@ -518,9 +525,9 @@ export function createController({
     seasonSettings: null,
     clientDocumentsUrl: null,
     seasonSettingsUi: freshSettingsUi(),
-    // The Schedule (a schedule viewer's): `{date, day, drawer}`, where the
-    // drawer is `{mode: "add" | "edit", shiftId, revision, volunteerId, name,
-    // role, startHour, endHour, actionId}` or null.
+    // The Schedule (a schedule viewer's; see `freshSchedule`). Its drawer is
+    // `{mode: "add" | "edit", shiftId, revision, volunteerId, name, role,
+    // startHour, endHour, actionId}` or null.
     schedule: freshSchedule(),
     // My profile (a cleared staff window's): the `vitally_my_profile` answer
     // as last read, or null until then. Not persisted.
@@ -1409,7 +1416,7 @@ export function createController({
       // window has no realtime channel).
       if (awaitingClearance(state) && state.screen === "office-updates") await loadPostedUpdates();
       if (awaitingClearance(state) && state.screen === "office-settings") await loadSeasonSettings();
-      if (awaitingClearance(state) && state.screen === "schedule") await loadScheduleDay();
+      if (awaitingClearance(state) && state.screen === "schedule") await loadScheduleWeek({ draw: false });
       return;
     }
     // A wake event re-reads the clearance first: role changes never come
@@ -1431,6 +1438,7 @@ export function createController({
     // The feed never blocks the rest, and never fails the refresh.
     await readFeed();
     let failure = null;
+    let scheduleFailure = () => null;
     if (!dataLoaded) {
       // The first load never finished: read everything it reads.
       try {
@@ -1467,12 +1475,7 @@ export function createController({
         } catch (error) {
           failure = failure ?? error;
         }
-      if (state.screen === "schedule")
-        try {
-          await readScheduleDay();
-        } catch (error) {
-          failure = failure ?? error;
-        }
+      if (state.screen === "schedule") scheduleFailure = await scheduleFailureOf(readScheduleWeek());
       if (state.screen === "my-profile")
         try {
           await readMyProfile();
@@ -1500,6 +1503,7 @@ export function createController({
       else if (openUnanswered()) gone = error;
       else forgetGoneCase(error);
     }
+    failure = failure ?? scheduleFailure();
     // A refusal the person has been shown is theirs to dismiss or to act on.
     // Re-reading is not an answer to it: an unrelated change landing in
     // this window must not quietly replace "the demo cannot reach the server"
@@ -1633,13 +1637,14 @@ export function createController({
     if (state.paused || !state.principal) return;
     // An uncleared window holds a channel only while it is on the Schedule
     // (syncScheduleChannel), and hears nothing but its two tables: it never
-    // reads a case, a list or the workspace, only the schedule day.
+    // reads a case, a list or the workspace, only the schedule's days.
     if (staffWindow() && awaitingClearance(state)) {
       if (state.screen !== "schedule" || (change.table !== "shifts" && change.table !== "schedule_settings")) return;
       try {
-        await readScheduleDay();
+        await readScheduleChange(change);
       } catch (error) {
         noteFailure(error);
+        keepScheduleRetry();
       }
       show();
       return;
@@ -1672,15 +1677,8 @@ export function createController({
     // A posted update reaches the feed, and the admin's table when it shows
     // (a workspace change may move the season, and so every audience).
     const touchesUpdates = touchesWorkspace || change.table === "posted_updates";
-    // A shift or the site hours move the day on the Schedule (design D10).
-    // So does any check-in, on an admin's day only: the read-only day shows
-    // none (change add-volunteer-check-in, design D9).
-    const touchesSchedule =
-      state.screen === "schedule" &&
-      (touchesWorkspace ||
-        change.table === "shifts" ||
-        change.table === "schedule_settings" ||
-        (change.table === "check_ins" && state.schedule.day?.canEdit === true));
+    // The days of the Schedule's week that it moves.
+    const touchesSchedule = state.screen === "schedule" && scheduleDatesOf(change).length > 0;
     // ... and My profile's shifts this week, which a new season changes too
     // (design D8). The site hours do not: they move no shift.
     const touchesProfile = state.screen === "my-profile" && (touchesWorkspace || change.table === "shifts");
@@ -1724,7 +1722,7 @@ export function createController({
       }
       if (touchesAssistance) await loadAssistance();
       if (touchesUpdates && state.screen === "office-updates") await readPostedUpdates();
-      if (touchesSchedule && state.screen === "schedule") await readScheduleDay();
+      if (touchesSchedule && state.screen === "schedule") await readScheduleChange(change);
       if (touchesProfile && state.screen === "my-profile") await readMyShifts();
       if (touchesCheckIn) await readMyCheckIn();
       if (touchesSettings && state.screen === "office-settings") await readSeasonSettings();
@@ -1744,6 +1742,7 @@ export function createController({
     } catch (error) {
       if (error?.code !== "NOT_FOUND") {
         noteReadFailure(error);
+        keepScheduleRetry();
         keepOpenRetry();
       } else forgetGoneCase(error);
     }
@@ -1770,6 +1769,7 @@ export function createController({
   }
 
   async function loadData() {
+    let scheduleFailure = () => null;
     await readClientDocumentsUrl();
     await loadList();
     if (staffWindow()) {
@@ -1782,7 +1782,8 @@ export function createController({
       await readInvitations();
       if (state.screen === "office-updates") await readPostedUpdates();
       if (state.screen === "office-settings") await readSeasonSettings();
-      if (state.screen === "schedule") await readScheduleDay();
+      // One day that fails holds up none of the reads below.
+      if (state.screen === "schedule") scheduleFailure = await scheduleFailureOf(readScheduleWeek({ draw: true }));
       if (state.screen === "my-profile") {
         await readMyProfile();
         await readMyShifts();
@@ -1797,6 +1798,8 @@ export function createController({
       await loadWorkspace();
     }
     dataLoaded = true;
+    const failure = scheduleFailure();
+    if (failure) throw failure;
   }
 
   // The Roster's list (design D9). Only an admin's window asks: the policies
@@ -2194,62 +2197,214 @@ export function createController({
 
   // ---- The Schedule (change add-volunteer-schedule, design D7 and D10) ------
   //
-  // A schedule viewer's page, cleared or not: one day, read on open, on each
-  // day move, on focus, on a shifts or schedule_settings change (a cleared
-  // window's channel), and after each write. Like Season settings, a first
-  // read that fails marks it failed, and one that loaded once keeps what it
-  // shows. It throws, for loadData and refresh.
-  async function readScheduleDay() {
+  // A schedule viewer's page, cleared or not: a week, and one chosen day of
+  // it (change show-schedule-by-week, design D1 to D6).
+
+  // Every change of the date or the days goes through here, so `day` follows.
+  function setSchedule(changes) {
+    const next = { ...state.schedule, ...changes };
+    state.schedule = { ...next, day: next.days[next.date] ?? null };
+  }
+
+  // The week on screen. A new one makes every read of the last one late.
+  let scheduleWeek = freshWeek();
+  function startScheduleWeek(date, { seeking = false } = {}) {
+    scheduleWeek = freshWeek();
+    state.schedule = { ...freshSchedule(), date, seeking };
+  }
+  function resetSchedule() {
+    scheduleWeek = freshWeek();
+    state.schedule = freshSchedule();
+  }
+
+  // Reads these dates of the week on screen, all at once, outside the shared
+  // limit of `read-together.mjs` (design D2). Each answer is kept as it
+  // arrives, and drawn with `draw`. Dropped, failures too: what arrives for a
+  // week that was left, and what is older than the answer shown. Once all have
+  // settled it throws the first date's error that still stands.
+  async function readScheduleDays(dates, { draw = false } = {}) {
     if (!staffWindow() || !scheduleViewer(state.principal)) return;
-    const date = state.schedule.date ?? nyToday(clock());
-    if (!state.schedule.date) state.schedule = { ...state.schedule, date };
+    const week = scheduleWeek;
+    const here = () => week === scheduleWeek && state.screen === "schedule";
+    const errors = new Map();
+    // Read again: loading, not failed.
+    setSchedule({ failed: state.schedule.failed.filter((date) => !dates.includes(date)) });
+    await Promise.all(
+      dates.map(async (date) => {
+        const turn = (week.asked[date] ?? 0) + 1;
+        week.asked[date] = turn;
+        week.out[date] = (week.out[date] ?? 0) + 1;
+        let answer = null;
+        let failure = null;
+        try {
+          answer = await store.scheduleDay(date);
+        } catch (error) {
+          failure = error ?? {};
+        }
+        week.out[date] -= 1;
+        if (!here()) return;
+        const last = turn === week.asked[date];
+        if (failure) {
+          // A newer read of this day answers for it.
+          if (!last) return;
+          errors.set(date, failure);
+          week.stale.add(date);
+          if (!state.schedule.days[date]) setSchedule({ failed: [...state.schedule.failed, date] });
+        } else {
+          if (turn < (week.shown[date] ?? 0)) return;
+          week.shown[date] = turn;
+          if (last) week.stale.delete(date);
+          setSchedule({
+            days: { ...state.schedule.days, [date]: answer },
+            failed: state.schedule.failed.filter((entry) => entry !== date),
+          });
+          noteConnected();
+        }
+        seekOpenDay();
+        if (draw) show();
+      }),
+    );
+    if (week.moved) return await week.moved;
+    if (!here()) return;
+    // The last failed day is here: its banner goes.
+    if (!week.stale.size && localRetry === retrySchedule) {
+      dropLocalRetry();
+      clearReadError();
+    }
+    const failed = dates.find((date) => errors.has(date) && week.stale.has(date));
+    if (failed) throw errors.get(failed);
+  }
+
+  // While the page opens (design D5): an open today ends the search. A closed
+  // one ends it once the whole week has settled, on the next open day, which
+  // may be in the next week. Today's own failure stays on today.
+  function seekOpenDay() {
+    const { seeking, date, day, days, failed } = state.schedule;
+    if (!seeking) return;
+    const week = weekDates(date);
+    if (!day?.hours && !week.every((entry) => days[entry] || failed.includes(entry))) return;
+    setSchedule({ seeking: false });
+    const next = day && !day.hours ? nextOpenDate(days, date) : null;
+    if (!next) return;
+    if (week.includes(next)) {
+      setSchedule({ date: next });
+      return;
+    }
+    const left = scheduleWeek;
+    startScheduleWeek(next);
+    left.moved = readScheduleDays(weekDates(next), { draw: true });
+    // Its failure is reported by whoever waits for the week that was left.
+    left.moved.catch(() => {});
+  }
+
+  // The seven days of the week on screen, or of today when the page opens. It
+  // throws, for loadData and refresh.
+  async function readScheduleWeek({ draw = false } = {}) {
+    if (!staffWindow() || !scheduleViewer(state.principal)) return;
+    if (!state.schedule.date) startScheduleWeek(nyToday(clock()), { seeking: true });
+    await readScheduleDays(weekDates(state.schedule.date), { draw });
+  }
+
+  // The days of the week on screen that a change moves (design D4): its own
+  // date, and any day still showing the same shift or check-in. With no date,
+  // and for the site hours or a new season, all seven. A check-in moves an
+  // admin's days only: the read-only ones show none (change
+  // add-volunteer-check-in, design D9).
+  function scheduleDatesOf(change) {
+    const { date, days } = state.schedule;
+    const week = weekDates(date ?? nyToday(clock()));
+    if (change.table === "workspaces" || change.table === "schedule_settings") return week;
+    const checkIn = change.table === "check_ins";
+    if (!checkIn && change.table !== "shifts") return [];
+    if (checkIn && !Object.values(days).some((day) => day?.canEdit === true)) return [];
+    if (!change.date || !date) return week;
+    const holds = (day) =>
+      checkIn
+        ? (day?.checkIns ?? []).some((entry) => entry?.checkInId === change.id)
+        : (day?.shifts ?? []).some((entry) => entry?.shiftId === change.id);
+    return week.filter((entry) => entry === change.date || holds(days[entry]));
+  }
+
+  async function readScheduleChange(change) {
+    if (!state.schedule.date) return await readScheduleWeek();
+    await readScheduleDays(scheduleDatesOf(change));
+  }
+
+  // For a schedule read among others, whose failure is said after them all:
+  // resolves to a function that gives it then, or null when that week was left
+  // or its days have loaded since. Never rejects.
+  async function scheduleFailureOf(read) {
     try {
-      const day = await store.scheduleDay(date);
-      // A newer move asked for another day: this answer is not it.
-      if (state.schedule.date !== date) return;
-      state.schedule = { ...state.schedule, day };
-      state.lists = { ...state.lists, schedule: "ready" };
-      noteConnected();
+      await read;
+      return () => null;
     } catch (error) {
-      if (state.schedule.date === date && state.lists.schedule !== "ready")
-        state.lists = { ...state.lists, schedule: "failed" };
-      throw error;
+      const week = scheduleWeek;
+      return () => (week === scheduleWeek && state.screen === "schedule" && week.stale.size ? error : null);
     }
   }
 
-  // Reads the day and says a failure with its own Try again. Never rejects.
-  async function loadScheduleDay() {
+  // Runs a schedule read and says a failure with its own Try again. Never rejects.
+  async function sayScheduleRead(read) {
     try {
-      await readScheduleDay();
+      await read;
     } catch (error) {
-      noteLocalFailure(error, loadScheduleDay);
+      noteLocalFailure(error, retrySchedule);
       return;
     }
     show();
   }
+  const loadScheduleWeek = ({ draw = true } = {}) => sayScheduleRead(readScheduleWeek({ draw }));
 
-  // The sidebar link: the Schedule on today's New York date.
+  // Try again: only the days whose last read failed.
+  const retrySchedule = () => sayScheduleRead(readScheduleDays([...scheduleWeek.stale].sort(), { draw: true }));
+
+  // A read failure is on screen while a day of the week never loaded: Try
+  // again reads that day.
+  function keepScheduleRetry() {
+    if (state.screen === "schedule" && state.schedule.failed.length && state.error) setLocalRetry(retrySchedule);
+  }
+
+  // The sidebar link: the Schedule on today's New York date, or on the next
+  // open day when today is closed.
   async function openSchedule() {
     navigate("schedule");
     if (state.screen !== "schedule") return;
-    state.schedule = { ...freshSchedule(), date: nyToday(clock()) };
-    state.lists = { ...state.lists, schedule: "loading" };
+    startScheduleWeek(nyToday(clock()), { seeking: true });
     show();
-    await loadScheduleDay();
+    await loadScheduleWeek();
   }
 
-  // ‹ Prev, Next › and Today. Past days stay readable, and editable for admins.
+  // A day of the week on screen, pressed. A loaded one reads nothing, nor does
+  // one still being read; a failed one is read again.
+  async function scheduleSelect(date) {
+    if (state.screen !== "schedule" || !scheduleViewer(state.principal)) return;
+    if (!state.schedule.date || !weekDates(state.schedule.date).includes(date)) return;
+    setSchedule({ date, seeking: false, drawer: null, checkInDrawer: null });
+    // A failed day's banner stays with its Try again; any other error goes.
+    if (localRetry !== retrySchedule) {
+      state.error = null;
+      dropLocalRetry();
+    }
+    show();
+    if (state.schedule.day) return;
+    if (scheduleWeek.out[date] && !state.schedule.failed.includes(date)) return;
+    await sayScheduleRead(readScheduleDays([date], { draw: true }));
+  }
+
+  // ‹, › (the same weekday a week away) and Today. Past days stay readable,
+  // and editable for admins.
   async function scheduleGo(direction) {
     if (state.screen !== "schedule" || !scheduleViewer(state.principal)) return;
-    const from = state.schedule.date ?? nyToday(clock());
-    const date =
-      direction === "prev" ? addDays(from, -1) : direction === "next" ? addDays(from, 1) : nyToday(clock());
-    state.schedule = { date, day: null, drawer: null, checkInDrawer: null };
-    state.lists = { ...state.lists, schedule: "loading" };
+    const today = nyToday(clock());
+    const from = state.schedule.date;
+    if (direction !== "prev" && direction !== "next" && from && weekDates(from).includes(today))
+      return await scheduleSelect(today);
+    const date = direction === "prev" ? addDays(from ?? today, -7) : direction === "next" ? addDays(from ?? today, 7) : today;
+    startScheduleWeek(date);
     state.error = null;
     dropLocalRetry();
     show();
-    await loadScheduleDay();
+    await loadScheduleWeek();
   }
 
   const scheduleShift = (shiftId) =>
@@ -2292,7 +2447,8 @@ export function createController({
       };
     }
     endNotifications();
-    state.schedule = { ...state.schedule, drawer };
+    // A drawer belongs to its day: the page no longer moves by itself.
+    state.schedule = { ...state.schedule, drawer, seeking: false };
     state.openMenu = null;
     state.dialog = "shift";
     state.dialogContext = { shiftId: drawer.shiftId };
@@ -2333,9 +2489,10 @@ export function createController({
   }
 
   // One shift write: busy while it is out, the request kept for a lost answer
-  // (matched on `key`). After any answer the day is read again. CONFLICT
-  // closes the dialog and says the schedule was refreshed; another refusal is
-  // said in the dialog, which stays. Resolves to `{done, toast}` when the
+  // (matched on `key`). After any answer the day it was sent for is
+  // read again, if its week is still on screen. CONFLICT closes the dialog and
+  // says the schedule was refreshed; another refusal is said in the dialog,
+  // which stays. Resolves to `{done, toast}` when the
   // dialog is done with (`toast` the warning to show, or null), or null. A
   // check-in write (change add-volunteer-check-in) is the same, with its own
   // drawer, CONFLICT sentence and refusals.
@@ -2348,6 +2505,11 @@ export function createController({
     let request = pendingShiftWrite?.key === key ? pendingShiftWrite.request : null;
     pendingShiftWrite = null;
     if (!request) request = makeRequest();
+    const { date } = state.schedule;
+    const readAgain = async () => {
+      const now = state.schedule.date;
+      if (state.screen === "schedule" && now && weekDates(now).includes(date)) await readScheduleDays([date]);
+    };
     if (state.schedule[draftKey])
       state.schedule = { ...state.schedule, [draftKey]: { ...state.schedule[draftKey], actionId: request.actionId } };
     state.busy = true;
@@ -2372,7 +2534,7 @@ export function createController({
         noteFailure(error, reason ? { message: reason } : {});
       }
       // What the write did, or what changed under it: the day as it is now.
-      await readScheduleDay().catch(() => {});
+      await readAgain().catch(() => {});
       show();
       return result;
     }
@@ -2380,9 +2542,10 @@ export function createController({
     noteConnected();
     const result = done(null);
     try {
-      await readScheduleDay();
+      await readAgain();
     } catch (error) {
       noteFailure(error);
+      keepScheduleRetry();
     }
     show();
     return result;
@@ -2493,7 +2656,7 @@ export function createController({
 
   function showCheckInDrawer(drawer) {
     endNotifications();
-    state.schedule = { ...state.schedule, checkInDrawer: drawer };
+    state.schedule = { ...state.schedule, checkInDrawer: drawer, seeking: false };
     state.openMenu = null;
     state.dialog = "check-in";
     state.dialogContext = { checkInId: drawer.checkInId };
@@ -2619,7 +2782,7 @@ export function createController({
       state.dialog = null;
       state.dialogContext = null;
     }
-    state.schedule = freshSchedule();
+    resetSchedule();
     state.screen = homeScreen();
   }
 
@@ -3457,6 +3620,7 @@ export function createController({
     // A first load can fail after both lists are read (the workspace, say):
     // Try again still reads the rest.
     if (failed || !dataLoaded) setLocalRetry(readUnloaded);
+    else keepScheduleRetry();
     keepOpenRetry();
   }
 
@@ -3651,7 +3815,7 @@ export function createController({
     if (state.screen === "office-volunteers") await loadVolunteers();
     if (state.screen === "office-updates") await loadPostedUpdates();
     if (state.screen === "office-settings") await loadSeasonSettings();
-    if (state.screen === "schedule") await loadScheduleDay();
+    if (state.screen === "schedule") await loadScheduleWeek();
   }
 
   // An action refused NOT_CLEARED: the window is not cleared any more. It
@@ -3966,7 +4130,6 @@ export function createController({
       updates: "loading",
       postedUpdates: "loading",
       seasonSettings: "loading",
-      schedule: "loading",
       myProfile: "loading",
       myShifts: "loading",
     };
@@ -4010,7 +4173,7 @@ export function createController({
     pendingSettingsWrite = null;
     siteHoursBaseRevision = null;
     linksBaseRevision = null;
-    state.schedule = freshSchedule();
+    resetSchedule();
     pendingShiftWrite = null;
     state.myProfile = null;
     state.myShifts = null;
@@ -6935,8 +7098,9 @@ export function createController({
     saveSeasonSettings,
     openSchedule,
     scheduleGo,
-    readScheduleDay,
-    loadScheduleDay,
+    scheduleSelect,
+    readScheduleWeek,
+    loadScheduleWeek,
     saveScheduleSettings,
     beginSiteHoursEdit,
     beginSettingsLinksEdit,
