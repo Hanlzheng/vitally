@@ -821,7 +821,7 @@ behaviour is in the change's `volunteer-schedule` spec, and in `openspec/specs/`
   stored ones back with the site hours). They are `preparers_needed`, `reviewers_needed` and
   `on_site_needed` in `schedule_settings`: whole numbers from 0 to 9, and 0 never makes a gap. With no
   row, the defaults 2, 1 and 1 hold. To change them, run this in the project's SQL editor with all three
-  numbers and the workspace's id (`select id, name from public.workspaces`):
+  numbers and the workspace's id (`select id, current_season from public.workspaces`):
 
   ```sql
   insert into public.schedule_settings as s (workspace_id, preparers_needed, reviewers_needed, on_site_needed)
