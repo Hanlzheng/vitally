@@ -28,5 +28,5 @@
 ## 6. Verification
 
 - [x] 6.1 `npm test`, `npm run build:hant -- --check`, and `npm run build:intake` leaves nothing to commit
-- [ ] 6.2 Full CI on the pushed branch; review the story's screenshots
+- [x] 6.2 Full CI on the pushed branch; review the story's screenshots
 - [ ] 6.3 Before the PR: merge `main`, regenerate the migration under the next free number, and write the hosted steps and "Closes #334" in the PR body
