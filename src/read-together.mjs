@@ -57,8 +57,10 @@ export function createTogether(limit = READS_AT_ONCE, placeMs = PLACE_MS) {
 // caller is answered by a read that started before it asked. `of()` says what
 // is read now (which opening of a case, say): once that has changed, a new
 // call reads at once, and the old thing's waiting read never starts: its
-// callers get undefined. A read that doesn't answer holds the next one up for
-// `waitMs` at most, as it does a place above.
+// callers get undefined. `of` must never return a value it had before: going
+// back to an old one would look like no change, and start its waiting read. A
+// read that doesn't answer holds the next one up for `waitMs` at most, as it
+// does a place above.
 export function readInTurn(read, of, waitMs = PLACE_MS) {
   let out = null; // the last read started: { subject, run, next }
   const start = (subject) => {

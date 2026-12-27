@@ -6,11 +6,11 @@ A slim strip that tells everyone on a training copy of ViTally to use made-up in
 ## Requirements
 
 ### Requirement: A training site says so on every page
-When the site's `public-config.json` holds `"training": true`, every page SHALL show a strip across the top: the landing page, sign-in, client pages, staff pages, and the setup, error and paused screens. Staff pages SHALL say "Training site. Use made-up information only." Pages for visitors and clients SHALL say it in their chosen language: in 简体 "培训网站，请只填虚构信息。", and in 繁體 the text generated from it. When the setting is missing or is anything but `true`, there SHALL be no strip.
+When the site's `public-config.json` holds `"training": true`, every page SHALL show a strip across the top: the landing page, sign-in, client pages, staff pages, and the setup, error and paused screens. Staff pages SHALL say "Training site. Use made-up information only." Pages for visitors and clients SHALL say it in their chosen language: in 简体 "培训网站，请只填虚构资料。", and in 繁體 the text generated from it. When the setting is missing or is anything but `true`, there SHALL be no strip.
 
 #### Scenario: A client in 简体
 - **WHEN** a client whose language is 简体 opens their application on the training site
-- **THEN** the strip reads "培训网站，请只填虚构信息。"
+- **THEN** the strip reads "培训网站，请只填虚构资料。"
 
 #### Scenario: Changing language
 - **WHEN** a visitor on sign-in switches to 繁體
