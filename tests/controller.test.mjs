@@ -8382,6 +8382,31 @@ for (const status of ["posted", "unpublished"]) {
   });
 }
 
+test("posted updates: a table read that fails while the Delete confirmation is open shows there, and Try again reads it", async () => {
+  const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", { revision: 3 })] });
+  controller.openDialog("delete-update", { updateId: "u-1", revision: 3 });
+  const read = store.listPostedUpdates;
+  store.listPostedUpdates = async () => {
+    throw domainError("OFFLINE");
+  };
+  await controller.loadPostedUpdates();
+  let state = controller.getState();
+  assert.equal(state.dialog, "delete-update", "still open");
+  assert.equal(state.postedUpdates.length, 1, "the rows it had stay");
+  assert.equal(state.error.code, "OFFLINE");
+  assert.equal(state.retryable, true);
+  // Another admin changed it meanwhile: the read brings the new revision.
+  store.listPostedUpdates = read;
+  store.postedUpdates[0].revision = 4;
+  await controller.retryLast();
+  state = controller.getState();
+  assert.equal(state.error, null);
+  assert.equal(state.dialog, "delete-update");
+  assert.equal(state.dialogContext.revision, 3, "the revision it opened with");
+  assert.equal(state.postedUpdates[0].revision, 4);
+  controller.stop();
+});
+
 test("posted updates: a CONFLICT on an edit of an update published again meanwhile says it is posted now", async () => {
   const { store, controller } = await onUpdatesScreen({
     postedUpdates: [postedRow("u-1", { status: "unpublished", revision: 3, unpublishedAt: "2026-11-10T14:00:00Z" })],

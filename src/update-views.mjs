@@ -1,6 +1,6 @@
 // Posted updates (change add-posted-updates): the Notifications panel every
 // staff member reads, and the workspace admin's Post an update screen with its
-// live preview, its table, the who-has-read list and the two confirmations.
+// live preview, its table, the who-has-read list and the confirmations.
 // Staff screens stay English. Every value from the database or the form is
 // escaped here (Review Focus 5); `button` and `confirmBody` take HTML.
 import { esc, icon, button, confirmBody, loadingLine, unloadedLine, emptyLine } from "./ui.mjs";
@@ -26,6 +26,8 @@ export const UPDATE_TOASTS = Object.freeze({
   changed: "Changes saved.",
   unpublished: "Update unpublished.",
   deleted: "Draft deleted.",
+  postedAgain: "Update published again.",
+  removed: "Update deleted.",
 });
 
 // A save's toast: an edit of a posted or unpublished update says Changes
@@ -37,14 +39,18 @@ export function saveToast(receipt, editing) {
   return receipt.status === "posted" ? UPDATE_TOASTS.posted : UPDATE_TOASTS.draft;
 }
 
-// A table action's toast follows the type that was asked for.
+// A table action's toast follows the type that was asked for, and `from`, the
+// row's status before it: an unpublished update is published again, and what
+// was once posted is an update, not a draft.
 const ACTION_TOASTS = Object.freeze({
   POST: UPDATE_TOASTS.posted,
   UNPUBLISH: UPDATE_TOASTS.unpublished,
   DELETE: UPDATE_TOASTS.deleted,
 });
-export function actionToast(type, receipt) {
+export function actionToast(type, receipt, from = null) {
   if (!receipt) return null;
+  if (type === "POST" && from === "unpublished") return UPDATE_TOASTS.postedAgain;
+  if (type === "DELETE" && (from === "posted" || from === "unpublished")) return UPDATE_TOASTS.removed;
   return ACTION_TOASTS[type] ?? null;
 }
 
@@ -214,11 +220,13 @@ const checkRow = (id, name, on, text, hint) =>
   `<div class="update-options">${choice({ id, type: "checkbox", name, on, text, hint })}</div>`;
 
 export const UNPUBLISHED_EDIT_NOTE =
-  "This update is unpublished. Saving changes keeps it unpublished: volunteers don't see it, and it doesn't come back to their feed.";
+  "This update is unpublished. Saving changes keeps it unpublished: volunteers don't see it, and it doesn't come back to their feed. To send it out, use Publish again in the table.";
 
 export const UPDATE_CONFLICT_HEADING = "Another admin changed this update.";
 export const UPDATE_CONFLICT_NOTE =
   "Your text is still in the form. Saving again replaces their version with yours; Cancel keeps theirs.";
+// Added when it was unpublished when the edit began and is posted now.
+export const UPDATE_CONFLICT_POSTED = "It is posted now, so saving shows your changes to volunteers.";
 
 function updateForm(state) {
   const form = { ...emptyUpdateForm(), ...(state.updateForm ?? {}) };
@@ -244,7 +252,7 @@ function updateForm(state) {
   const conflictNote = conflict
     ? `<div class="notice amber update-conflict" role="alert" id="update-conflict-note">${icon("help")}<div><p><strong>${esc(
         UPDATE_CONFLICT_HEADING,
-      )}</strong> ${esc(UPDATE_CONFLICT_NOTE)}</p><p class="update-conflict-title"><span>Their title:</span> ${esc(
+      )}</strong> ${esc(UPDATE_CONFLICT_NOTE)}${when(conflict.nowPosted, ` ${esc(UPDATE_CONFLICT_POSTED)}`)}</p><p class="update-conflict-title"><span>Their title:</span> ${esc(
         conflict.title,
       )}</p><p class="update-conflict-message"><span>Their message:</span> ${esc(conflict.message)}</p></div></div>`
     : "";
@@ -356,18 +364,16 @@ function postedCell(update) {
 
 function rowActions(update) {
   const named = (verb) => `data-id="${esc(update.id)}" aria-label="${esc(verb)} “${esc(update.title)}”"`;
-  if (update.status === "posted")
-    return `${button("Edit", "edit-update", "text", named("Edit"))}${button("Unpublish", "open-unpublish-update", "text", named("Unpublish"))}`;
-  if (update.status === "draft")
-    return `${button("Edit", "edit-update", "text", named("Edit"))}${button("Post", "post-draft", "text", named("Post"))}${button(
-      "Delete",
-      "open-delete-update",
-      "text",
-      named("Delete"),
-    )}`;
-  // Unpublished: Edit only, to fix a mistake. Never re-posted or deleted.
-  if (update.status === "unpublished") return button("Edit", "edit-update", "text", named("Edit"));
-  return "";
+  // Edit and Delete around the one action the status decides.
+  const own = {
+    posted: ["Unpublish", "open-unpublish-update"],
+    draft: ["Post", "post-draft"],
+    unpublished: ["Publish again", "open-publish-update"],
+  };
+  if (!Object.hasOwn(own, update.status)) return "";
+  return [["Edit", "edit-update"], own[update.status], ["Delete", "open-delete-update"]]
+    .map(([verb, action]) => button(verb, action, "text", named(verb)))
+    .join("");
 }
 
 function updateRow(update) {
@@ -407,11 +413,17 @@ export function renderPostUpdatePage(state = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// The who-has-read list and the two confirmations
+// The who-has-read list and the confirmations
 // ---------------------------------------------------------------------------
 
 export const UPDATE_GONE = "This update is no longer in the table.";
-export const updateGoneBody = () => `<p>${esc(UPDATE_GONE)}</p>${button("Close", "close-dialog", "secondary")}`;
+export const UPDATE_CHANGED = "This update changed while this was open. Close this and check the table.";
+export const UPDATE_BEING_EDITED =
+  "You're editing this update. Save your changes or press Cancel in the form, then publish it again.";
+// A dialog that offers nothing but Close.
+const closeOnlyBody = (text) => `<p>${esc(text)}</p>${button("Close", "close-dialog", "secondary")}`;
+export const updateGoneBody = () => closeOnlyBody(UPDATE_GONE);
+export const updateChangedBody = () => closeOnlyBody(UPDATE_CHANGED);
 
 /** Every audience member with their read and confirmed dates, or Not yet. */
 export function renderUpdatePeople(update = {}) {
@@ -447,6 +459,60 @@ export function deleteDraftConfirm(update = {}, { busy = false } = {}) {
     lead: `Delete the draft ${quoted(update.title)}?`,
     note: { icon: "help", html: esc("Nobody has seen it. This can't be undone.") },
     confirm: button("Delete draft", "confirm-delete-update", "primary full", `data-id="${esc(update.id)}"${busy ? " disabled" : ""}`),
+    keep: "Keep it",
+  });
+}
+
+const PUBLISH_AGAIN_NOTE_END =
+  "as a new update, with today's date and your name. Its reads and confirmations are cleared, which can't be undone.";
+
+/**
+ * Publish an unpublished update again: who gets it, what is cleared, and a pin
+ * that has run out. `editing`: this admin has it open in the form, whose text
+ * would be lost, so it only says so.
+ */
+export function publishAgainConfirm(update = {}, { busy = false, editing = false } = {}) {
+  if (editing) return closeOnlyBody(UPDATE_BEING_EDITED);
+  const audience = update.audience === "roles" ? audienceLabel(update) : "all volunteers";
+  const keep = update.keepTopUntil;
+  // Noon UTC is the same calendar day in New York; the bare date is the day before.
+  const past = keep && !isPinned(keep, today())
+    ? ` Its “keep at the top until” date (${shortDay(`${keep}T12:00:00Z`)}) has passed, so it won't be pinned. To pin it, choose Not now and change the date with Edit.`
+    : "";
+  return confirmBody({
+    lead: `Publish ${quoted(update.title)} again?`,
+    note: { icon: "help", html: esc(`It goes to ${audience} ${PUBLISH_AGAIN_NOTE_END}${past}`) },
+    confirm: button("Publish again", "confirm-publish-update", "primary full", `data-id="${esc(update.id)}"${busy ? " disabled" : ""}`),
+    keep: "Not now",
+  });
+}
+
+// Everyone who read or confirmed it, on the roster or not: Delete removes all
+// of those records, while the table counts only the current audience.
+function deleteCounts(update) {
+  const read = Math.max(0, Number(update.readTotal) || 0);
+  const confirmed = Math.max(0, Number(update.confirmedTotal) || 0);
+  if (!read) return "Nobody has read it yet.";
+  const readers = read === 1 ? "1 person has read it" : `${read} people have read it`;
+  const confirmers = confirmed === 0 ? "nobody has" : confirmed === 1 ? "1 has" : `${confirmed} have`;
+  const counts = update.askConfirm === true || confirmed ? `${readers} and ${confirmers} confirmed it.` : `${readers}.`;
+  return `${counts} This includes people who have left the roster, so it can be higher than the table's count.`;
+}
+
+/** Delete a posted or unpublished update; a draft has deleteDraftConfirm. */
+export function deleteUpdateConfirm(update = {}, { busy = false } = {}) {
+  const record = update.status === "unpublished"
+    ? "keep it unpublished: volunteers don't see it, and it stays in your table."
+    : "use Unpublish instead: volunteers no longer see it, and it stays in your table.";
+  return confirmBody({
+    lead: `Delete ${quoted(update.title)}?`,
+    note: {
+      icon: "help",
+      html: esc(
+        `${deleteCounts(update)} Deleting removes it for good, with every read and confirmation. This can't be undone. If PCDC should keep a record of it, ${record}`,
+      ),
+    },
+    confirm: button("Delete update", "confirm-delete-update", "primary full", `data-id="${esc(update.id)}"${busy ? " disabled" : ""}`),
     keep: "Keep it",
   });
 }

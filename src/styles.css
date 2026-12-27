@@ -8124,7 +8124,13 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   color: var(--vt-primary);
   padding: 8px 10px;
 }
-/* Where the seven columns don't fit (the widest row needs 1040 px), an update
+/* Three buttons a row: the wide table needs 1049 px of its 1060 (measured). */
+@container updates-table (min-width: 1060px) {
+  .update-row-actions .btn.text {
+    padding: 8px 5px;
+  }
+}
+/* Where the seven columns don't fit (the widest row needs 1049 px), an update
    is a few short lines: its title, the facts, then its actions. The column
    headers are clipped, so each fact carries its own field name (data-label):
    Read and Confirmed show theirs, the others are only for screen readers. */
@@ -8192,6 +8198,7 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
     white-space: nowrap;
   }
   .updates-table .update-row-actions {
+    flex-wrap: wrap;
     justify-content: flex-start;
     margin-left: -10px;
   }

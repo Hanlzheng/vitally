@@ -96,4 +96,25 @@ export const STATES = Object.freeze({
       postedUpdates: [{ id: "r-2", status: "draft", title: 'Office <closed> & "early"', revision: 1 }],
     },
   ],
+  // Delete and Publish again (change republish-and-delete-updates).
+  publishUpdate: [
+    "dialog",
+    {
+      dialog: "publish-update",
+      dialogContext: { updateId: "r-3" },
+      postedUpdates: [
+        { id: "r-3", status: "unpublished", title: 'Office <closed> & "early"', audience: "everyone", roles: [], keepTopUntil: null, revision: 3 },
+      ],
+    },
+  ],
+  deletePostedUpdate: [
+    "dialog",
+    {
+      dialog: "delete-update",
+      dialogContext: { updateId: "r-4" },
+      postedUpdates: [
+        { id: "r-4", status: "posted", title: 'Office <closed> & "early"', askConfirm: true, readTotal: 7, confirmedTotal: 6, revision: 2 },
+      ],
+    },
+  ],
 });
