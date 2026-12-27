@@ -179,11 +179,18 @@ async function fillIntake2026(page) {
   const bank = page.locator('#intake-v2-form fieldset[data-q="same_bank_account"]');
   await bank.waitFor({ state: "visible", timeout: RENDER_MS });
   assert.match(await bank.innerText(), /not permission to take money/);
+  await chooseAnswer(page, "same_bank_account", "not_sure");
   await chooseAnswer(page, "refund_method", "other");
   await bank.waitFor({ state: "detached", timeout: RENDER_MS });
   await chooseAnswer(page, "refund_method", "direct_deposit");
   await bank.waitFor({ state: "visible", timeout: RENDER_MS });
-  await chooseAnswer(page, "same_bank_account", "not_sure");
+  await waitFor(
+    page,
+    "the bank question to show the earlier answer",
+    () => document.querySelector("#field-client-same_bank_account-not_sure")?.checked === true,
+    undefined,
+    RENDER_MS,
+  );
 
   // Typed last: the choices above redraw the sub-step.
   await page.locator("#field-client-payment_method_other").fill(PAY_OTHER);
