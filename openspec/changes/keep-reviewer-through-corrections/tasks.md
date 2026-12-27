@@ -8,9 +8,9 @@
 
 ## 2. Case page and contact log
 
-- [ ] 2.1 Add `canEditCase` and use it for labels, contact details, materials and document cards
-- [ ] 2.2 Show the contact log read-only to the reviewer during corrections
-- [ ] 2.3 Show the reviewer's sentence in Your next step, and the new confirmation after a resubmit
+- [x] 2.1 Add `canEditCase` and use it for labels, contact details, materials and document cards
+- [x] 2.2 Show the contact log read-only to the reviewer during corrections
+- [x] 2.3 Show the reviewer's sentence in Your next step, and the new confirmation after a resubmit
 
 ## 3. Workload and Follow-ups
 
