@@ -419,19 +419,25 @@ function splitWording(text) {
   return { en, zh };
 }
 
-// One clause per " AND ": `field = value`, `field ≠ value`, `field` is filled,
-// or rule `name`, which expands to that rule's conditions. An unknown rule
-// reads as unreadable.
+// One clause: `field = value`, `field ≠ value`, `field` is filled, or rule
+// `name`, which expands to that rule's conditions. An unknown rule reads as
+// unreadable. Clauses are joined by " AND " or by " OR ", never both; OR makes
+// one `any` condition with a group per clause.
 function parseCondition(text) {
-  return text.split(" AND ").flatMap((clause) => {
-    let m = clause.match(/^rule `([a-z_]+)`$/);
-    if (m) return Object.hasOwn(RULES, m[1]) ? structuredClone(RULES[m[1]]) : [null];
-    m = clause.match(new RegExp(`^\`(${ID}) (=|≠) (${VALUE})\`$`));
-    if (m) return [{ field: m[1], op: m[2] === "=" ? "eq" : "ne", value: m[3] }];
-    m = clause.match(new RegExp(`^\`(${ID})\` is filled$`));
-    if (m) return [{ field: m[1], op: "filled" }];
-    return [null];
-  });
+  if (!text.includes(" OR ")) return text.split(" AND ").flatMap(parseClause);
+  if (text.includes(" AND ")) return [null];
+  const groups = text.split(" OR ").map(parseClause);
+  return groups.some((group) => group.includes(null)) ? [null] : [{ op: "any", groups }];
+}
+
+function parseClause(clause) {
+  let m = clause.match(/^rule `([a-z_]+)`$/);
+  if (m) return Object.hasOwn(RULES, m[1]) ? structuredClone(RULES[m[1]]) : [null];
+  m = clause.match(new RegExp(`^\`(${ID}) (=|≠) (${VALUE})\`$`));
+  if (m) return [{ field: m[1], op: m[2] === "=" ? "eq" : "ne", value: m[3] }];
+  m = clause.match(new RegExp(`^\`(${ID})\` is filled$`));
+  if (m) return [{ field: m[1], op: "filled" }];
+  return [null];
 }
 
 // Intro and footer text: blockquote or plain lines, each English or Chinese

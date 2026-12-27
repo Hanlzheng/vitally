@@ -967,6 +967,26 @@ test("a 'rule' clause expands to the named rule, and AND joins it with other cla
   assert.throws(() => parseDraft(unknown, { role: "standard" }), /unreadable condition/);
 });
 
+const fullShowIf = (condition) => {
+  const text = addAfter(STANDARD, "`full` · Yes / No · Required", `**Show if** ${condition}`);
+  return parseDraft(text, { role: "standard" }).sections.flatMap((s) => s.questions).find((q) => q.id === "full").showIf;
+};
+
+test("a show-if joins conditions with OR", () => {
+  assert.deepEqual(fullShowIf("`colour = red` OR `hungry = yes`"), [
+    { op: "any", groups: [[{ field: "colour", op: "eq", value: "red" }], [{ field: "hungry", op: "eq", value: "yes" }]] },
+  ]);
+});
+
+test("a show-if that mixes AND and OR is refused", () => {
+  assert.throws(() => fullShowIf("`colour = red` OR `hungry = yes` AND `colour = blue`"), /unreadable condition/);
+});
+
+test("an OR that names an unknown field or option is refused", () => {
+  assert.throws(() => fullShowIf("`colour = red` OR `hungr = yes`"), /unknown field/);
+  assert.throws(() => fullShowIf("`colour = red` OR `colour = green`"), /is not an option of/);
+});
+
 test("Year 1900–{taxYear} parses to min 1900, max {taxYear:0}, and spouse_death_year's range must end at {taxYear:0}", () => {
   const year = parseDraft(STANDARD_TEXT, { role: "standard" }).sections.flatMap((s) => s.questions).find((q) => q.id === "spouse_death_year");
   assert.deepEqual([year.type, year.min, year.max], ["year", 1900, { taxYear: 0 }]);
