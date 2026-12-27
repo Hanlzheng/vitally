@@ -1,0 +1,45 @@
+## 1. The first migration: read functions and the signal
+
+- [ ] 1.1 Take the two migration numbers from `main` (planned 075 and 076) and confirm `keep-reviewer-through-corrections` is merged
+- [ ] 1.2 Add `--through <file>` to the migration tool, with its tests
+- [ ] 1.3 Write the failing tests for the five read functions, the helpers and the signal
+- [ ] 1.4 Write the first migration
+
+## 2. The second migration: narrower reads and writes
+
+- [ ] 2.1 Write the failing visibility test: each role on every case-data table, over a case's whole life
+- [ ] 2.2 Write the failing tests for `NOT_FOUND`, retries, claim races, read-only finished cases, help requests, and an Intaker's contacts with clients waiting for documents
+- [ ] 2.3 Update the catalog guards: the shared rule in every policy, and every callable function classified
+- [ ] 2.4 Write the second migration
+- [ ] 2.5 Convert the existing database tests that act as a volunteer on someone else's case
+
+## 3. The site's reads and live updates
+
+- [ ] 3.1 Narrow the store's list read for volunteers and add the five new reads
+- [ ] 3.2 Subscribe to the signal, and read the lists and the open case again
+- [ ] 3.3 Close a page whose case is gone; keep the confirmation after an action that ended access
+- [ ] 3.4 Write `tests/rollout-case-visibility.mjs` and the CI step that runs it at both migrations
+
+## 4. The Work board and the case page
+
+- [ ] 4.1 Draw waiting cases, drop "Everyone / Mine" for volunteers, add the finished-cases line and the Greeter's note
+- [ ] 4.2 Make finished cases read-only for their volunteers; show the help request holder what they can do
+- [ ] 4.3 Say who may have taken a case when a claim is refused
+
+## 5. Follow-ups for Intakers
+
+- [ ] 5.1 List open help requests and clients waiting for documents from their functions
+- [ ] 5.2 Add the documents row: missing documents, masked phone, last contact, Log contact and correcting one's own entry
+- [ ] 5.3 Add Find a client, the client's documents and Record document received
+
+## 6. Browser story and documentation
+
+- [ ] 6.1 Browser tests: the waiting list updates live, an open case closes after reassignment, an Intaker chases and records a document, a help request is claimed and resolved
+- [ ] 6.2 Update the developer guide, the setup guide (hosted order), the roadmap line, the demo script and the on-screen notes about names
+
+## 7. Checks
+
+- [ ] 7.1 `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`
+- [ ] 7.2 A full CI run on the final commit: `checks`, `database` with both migration states, `sign-in` and both `story` legs
+- [ ] 7.3 Look at the story's screenshots from the run
+- [ ] 7.4 Record the follow-ups: "My cases" in #110, and removing the two-state CI step after the hosted deploy
