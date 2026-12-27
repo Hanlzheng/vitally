@@ -96,7 +96,7 @@ Two additions on the screen:
 - When the update is open in the form: "You're editing this update. Save your changes or press Cancel in the form, then publish it again.", with Close only.
 
 **Delete** ("Delete this update?"), for posted and unpublished updates:
-- The counts: "<N> people have read it and <M> have confirmed it. This includes people who have left the roster, so it can be higher than the table's count." The second sentence is left out when nobody has read it.
+- The counts: "<N> people have read it and <M> have confirmed it. This includes anyone who has left the roster, so it can be higher than the table's count." The second sentence is left out when nobody has read it.
 - "Deleting removes it for good, with every read and confirmation. This can't be undone."
 - Posted: "If PCDC should keep a record of it, use Unpublish instead: volunteers no longer see it, and it stays in your table."
 - Unpublished: "If PCDC should keep a record of it, keep it unpublished: volunteers don't see it, and it stays in your table."

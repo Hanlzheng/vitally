@@ -22,7 +22,7 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 `docs/developer/database.md`, `frontend.md`, and the count of Realtime tables in `architecture.md` and `production-roadmap.md`
+- [x] 5.1 `docs/developer/database.md`, `frontend.md`, and the count of Realtime tables in `architecture.md` and `production-roadmap.md`
 
 ## 6. Checks
 

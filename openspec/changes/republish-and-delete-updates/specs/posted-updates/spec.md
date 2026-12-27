@@ -294,12 +294,12 @@ Nothing SHALL change until the admin confirms. Each confirmation SHALL name the 
 **Publish again** SHALL say who the update goes to, that it goes out as a new update with today's date and the admin's name, and that its reads and confirmations are cleared for good. When its keep-at-the-top date has passed, it SHALL say that the update won't be pinned. Its buttons SHALL be "Publish again" and "Not now". While that update is open in the edit form, the dialog SHALL instead ask the admin to save or cancel the edit first, and SHALL NOT offer "Publish again".
 
 **Delete** on a draft SHALL say the draft will be deleted, with "Delete draft" and "Keep it" buttons. **Delete** on a posted or unpublished update SHALL:
-- say how many people have read it and how many have confirmed it, counting everyone, in the audience now or not, and, when anybody has read it, that this count includes people who have left the roster and so can be higher than the table's;
+- say how many people have read it and how many have confirmed it, counting everyone, in the audience now or not, and, when anybody has read it, that this count includes anyone who has left the roster and so can be higher than the table's;
 - say that deleting removes the update and every read and confirmation for good;
 - suggest unpublishing a posted update, or keeping an unpublished one unpublished, when PCDC should keep a record of it;
 - have "Delete update" and "Keep it" buttons.
 
-When the update changes while its Publish again or Delete confirmation is open, the dialog SHALL say so and SHALL NOT offer the action.
+When the update changes while its Unpublish, Publish again or Delete confirmation is open, the dialog SHALL say so, SHALL NOT offer the action, and SHALL send nothing when it is pressed before the dialog says so. The table's Post SHALL send nothing in the same case: when the row has changed since it was drawn, it SHALL say that someone changed the update.
 
 #### Scenario: Keep it
 - **WHEN** an admin presses Unpublish and then Keep it
@@ -311,7 +311,7 @@ When the update changes while its Publish again or Delete confirmation is open, 
 
 #### Scenario: Delete says what is lost
 - **WHEN** 7 people have read a posted update and 6 have confirmed it, one of them no longer on the roster, and an admin presses Delete
-- **THEN** the dialog says 7 people have read it and 6 have confirmed it, that this count includes people who have left the roster and can be higher than the table's, that this can't be undone, and that Unpublish keeps a record
+- **THEN** the dialog says 7 people have read it and 6 have confirmed it, that this count includes anyone who has left the roster and can be higher than the table's, that this can't be undone, and that Unpublish keeps a record
 
 #### Scenario: Confirm delete
 - **WHEN** an admin presses Delete on a posted update and then "Delete update"
@@ -324,6 +324,10 @@ When the update changes while its Publish again or Delete confirmation is open, 
 #### Scenario: Publish again while editing it
 - **WHEN** an unpublished update is open in the edit form with unsaved changes, and the admin presses Publish again on it
 - **THEN** the dialog asks them to save or cancel first, and nothing is published
+
+#### Scenario: A draft posted and unpublished by another admin
+- **WHEN** an admin's table still shows a draft that another admin has just posted and unpublished, and they press Post
+- **THEN** nothing is sent, a message says someone changed the update, and it stays unpublished
 
 #### Scenario: Another admin posts the draft first
 - **WHEN** an admin has "Delete draft" open, and another admin posts that draft

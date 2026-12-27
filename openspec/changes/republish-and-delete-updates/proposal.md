@@ -41,6 +41,7 @@ None.
 
 - `posted-updates`: which updates can be deleted or published again, what remains after a delete, how open windows hear of it, the table's actions and the confirmations
 - `volunteer-roster`: one line on what the 10-minute read window covers
+- `volunteer-clearance`: the record of a deleted update is not gated by clearance, like the updates themselves, and the new confirmations are among the dialogs that keep their buttons
 
 ## Impact
 
