@@ -70,6 +70,7 @@ import {
   trapTarget,
 } from "./ui.mjs";
 import * as views from "./views.mjs";
+import { openingStatus } from "./case-opening.mjs";
 import * as client from "./client-views.mjs";
 import { staffPausedScreen, clientPausedScreen } from "./paused-views.mjs";
 import { createSidebarPeek, peekZone, toggleLabel } from "./sidebar-peek.mjs";
@@ -358,6 +359,9 @@ if (!config?.configured) {
     const lang = viewLang(state);
     document.documentElement.lang = lang;
     document.title = t("frame.title", { taxYear: screenTaxYear(state) }, lang);
+    // Written only when it changes, so one open is said once.
+    const said = openingStatus(state);
+    if (openingStatusHost.textContent !== said) openingStatusHost.textContent = said;
     placeMenu(menuBefore);
     // The page behind an open dialog is inert; the dialog and the live
     // regions are not (screen-states). Every render, because a realtime
@@ -919,6 +923,14 @@ if (!config?.configured) {
   toastDismiss.innerHTML = icon("close");
   toastHost.append(toastIcon, toastText, toastDismiss);
   root.after(toastHost);
+  // What a screen reader is told while a case opens (change
+  // open-cases-at-once). Beside #app like the toast: made once, never redrawn,
+  // so it is read out, and never inert.
+  const openingStatusHost = document.createElement("div");
+  openingStatusHost.id = "case-opening-status";
+  openingStatusHost.className = "sr-only";
+  openingStatusHost.setAttribute("role", "status");
+  root.after(openingStatusHost);
   let toastCameFrom = null;
   const toast = createToastTimer({
     setTimer: (fn, ms) => window.setTimeout(fn, ms),
@@ -1420,13 +1432,15 @@ if (!config?.configured) {
 
   async function reconcile(useMine, by) {
     const state = controller.getState();
-    await controller.reconcileAnswers({
+    const chosen = await controller.reconcileAnswers({
       answers: useMine ? state.draftAnswers : (state.savedCase?.answers ?? {}),
       expectedServerRevision: state.savedCase?.revision,
       // Version 2: the office's side also holds the four contact fields,
       // which the server keeps outside `answers`.
       fromServer: !useMine,
     });
+    // Another case was opened meanwhile: nothing was chosen.
+    if (!chosen) return;
     notify("info", t(useMine ? "toast.reconcile_mine" : "toast.reconcile_office", {}, screenLang()), by);
     // On Add a case the choice's panel goes once made, and its button with it:
     // the keyboard goes to Save draft, the next thing to press.
@@ -1518,11 +1532,6 @@ if (!config?.configured) {
       }
       if (controller.getState().dirty && !(await controller.saveAnswers())) return;
     }
-    // A control on the work board names the case it belongs to. Opening it
-    // first is what gives the action its case id and its expected revision.
-    const boardCaseId = target.dataset.caseId;
-    if (boardCaseId && state.savedCase?.id !== boardCaseId)
-      await controller.selectCase(boardCaseId, { navigate: false });
     // The payload rules are a pure function of the control and its form.
     // The two forms with checkbox groups read repeated names as lists; every
     // other form keeps its reader.
@@ -1530,10 +1539,40 @@ if (!config?.configured) {
       ? formValuesWithLists
       : (formElement) => Object.fromEntries(new FormData(formElement));
     const { payload } = payloadFor(type, target.dataset, form ? readValues(form) : {});
+    // A list row's control names its case, and the action goes to that one
+    // whatever is opened meanwhile. A claim then opens it, unless the person
+    // has moved on: their page stays, and the message names the case.
+    const rowCaseId = target.dataset.caseId;
+    if (rowCaseId) {
+      // Ending an earlier error redraws before anything is busy, which forgets
+      // the pressed button (`markPressed`): it is put back for the send.
+      const button = pressed;
+      const sending = controller.runRowAction(rowCaseId, type, payload);
+      pressed = button;
+      const { receipt, stayed, name } = await sending;
+      if (!receipt) return;
+      const named = !stayed && name ? `${name}: ` : "";
+      if (STAFF_NOTICES[type]) notify("success", named + STAFF_NOTICES[type], by);
+      // A failure to open it is on its page.
+      if (stayed && CLAIMS.includes(type)) await controller.selectCase(rowCaseId).catch(() => {});
+      return;
+    }
+    // The case it was pressed for: the open dialog's, or the page's.
+    const caseId = state.dialogContext?.caseId ?? state.savedCase?.id ?? null;
     // The receipt is the evidence the action landed. Nothing is announced
-    // without it: a refusal throws before this line, and a `null` would mean
+    // without it: a refusal throws before this line, and a `null` means
     // nothing was sent at all.
-    const receipt = await controller.runAction(type, payload);
+    const caseOpen = () => controller.getState().savedCase?.id === caseId;
+    const receipt = state.dialogContext?.caseId && !caseOpen() ? null : await controller.runAction(type, payload, { caseId });
+    if (!receipt) {
+      // The dialog's case is no longer the open one (deleted elsewhere while
+      // the dialog was up, say): its button could never work, so it goes.
+      if (!caseOpen() && controller.getState().dialogContext?.caseId === caseId) {
+        closeDialog("#case-title, #office-queue-title");
+        if (isStaffWindow(state.principal)) notify("warning", "Nothing was sent. That case is no longer open.", by);
+      }
+      return;
+    }
     // Sent: whatever was typed *for this action* is no longer a draft.
     clearFormDrafts(form);
     // The best-time form puts itself away once the change has landed (the
@@ -1583,13 +1622,11 @@ if (!config?.configured) {
       notify("success", t("toast.document_sent", {}, screenLang()), by);
       return;
     }
-    // A claim opens the case that was just taken on.
-    if (
-      CLAIMS.includes(type) &&
-      isStaffWindow(controller.getState().principal)
-    )
+    // A claim on the case page starts its page afresh, unless they have left it.
+    const now = controller.getState();
+    if (CLAIMS.includes(type) && isStaffWindow(now.principal) && now.screen === "staff-case" && now.savedCase?.id === caseId)
       controller.navigate("staff-case");
-    if (receipt && STAFF_NOTICES[type]) notify("success", STAFF_NOTICES[type], by);
+    if (STAFF_NOTICES[type]) notify("success", STAFF_NOTICES[type], by);
   }
 
   // ---- assistance actions -----------------------------------------------
@@ -2992,16 +3029,16 @@ if (!config?.configured) {
         // From the case page the button carries no case id and the dialog
         // opens at once. From a Follow-ups row it does: that case is read in
         // place (no navigation, so screening never starts from the queue)
-        // and the dialog opens only if it is the one now loaded.
+        // and the dialog opens only if it is the one now loaded and the
+        // person has not gone anywhere else. The dialog keeps its case's id.
         const opener = describeFocus(target);
         const caseId = target.dataset.caseId;
         const name = CASE_DIALOGS[target.dataset.action];
         if (caseId) {
           controller.dismissError();
-          await controller.selectCase(caseId, { navigate: false });
-          if (controller.getState().savedCase?.id !== caseId) break;
+          if (!(await controller.readInPlace(caseId))) break;
         }
-        openDialog(name, null, opener);
+        openDialog(name, { caseId: caseId ?? controller.getState().savedCase?.id ?? null }, opener);
         break;
       }
       case "open-close-unsigned":
@@ -3017,9 +3054,7 @@ if (!config?.configured) {
         const caseId = target.dataset.caseId;
         controller.dismissError();
         // A queue row carries no follow-up tasks, so the case is read in place.
-        await controller.selectCase(caseId, { navigate: false });
-        if (controller.getState().savedCase?.id === caseId)
-          openDialog("log-call", { caseId }, opener);
+        if (await controller.readInPlace(caseId)) openDialog("log-call", { caseId }, opener);
         break;
       }
       case "open-resolve-help":
@@ -3355,7 +3390,8 @@ if (!config?.configured) {
         // the controller answers null and says so on screen. "Sent again."
         // would be a claim that something left this window.
         const sent = await controller.retryLast();
-        if (sent && !sent.local) notify("success", t("toast.sent_again", {}, screenLang()), by);
+        const named = sent?.about ?? "";
+        if (sent && !sent.local) notify("success", named + t("toast.sent_again", {}, screenLang()), by);
         break;
       }
       case "retry-connection":
