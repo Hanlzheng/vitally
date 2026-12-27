@@ -4,6 +4,7 @@ import { isAuthTransportError } from "./auth.mjs";
 import { combineVolunteers, earlierVolunteers } from "./volunteer-roster.mjs";
 import { nyToday } from "./volunteer-schedule.mjs";
 import { sortLabels } from "./case-labels.mjs";
+import { createTogether } from "./read-together.mjs";
 
 // The one data adapter. Everything the browser knows about the database goes
 // through this file: the ten RPCs, the RLS-scoped SELECT reads,
@@ -361,6 +362,12 @@ export function createStore(client) {
 
   const read = async (query) => (await settled(query)) ?? [];
 
+  // One for the store: a case and the list share its places. The reads that
+  // decide what the caller may see take a place too, but each is made `alone`,
+  // answered before the next is asked for.
+  const together = createTogether();
+  const alone = async (one) => (await together({ one })).one;
+
   // The workspace's current season, or null when it has none (a database from
   // before migration 010): then staff read every season.
   const staffSeason = async () => {
@@ -371,17 +378,22 @@ export function createStore(client) {
   const call = (name, args) => settled(client.rpc(name, args));
 
   // Case labels (staff only): the workspace's labels and the active links of
-  // the given cases, joined here. Returns a function from case id to that
-  // case's sorted `{id, name, color}` list; a link to a missing label is dropped.
-  const readCaseLabels = async (caseIds) => {
-    const labelRows = await read(client.from("case_labels").select("id,name,color"));
-    const links = await read(
-      client
-        .from("case_label_links")
-        .select("case_id,label_id")
-        .in("case_id", caseIds)
-        .eq("active", true),
-    );
+  // the given cases. Two reads for `together`, and the join of their rows.
+  const labelReads = (caseIds) => ({
+    labelRows: () => read(client.from("case_labels").select("id,name,color")),
+    labelLinks: () =>
+      read(
+        client
+          .from("case_label_links")
+          .select("case_id,label_id")
+          .in("case_id", caseIds)
+          .eq("active", true),
+      ),
+  });
+
+  // Returns a function from case id to that case's sorted `{id, name, color}`
+  // list; a link to a missing label is dropped.
+  const labelsFrom = (labelRows, links) => {
     const byId = new Map(labelRows.map((row) => [row.id, row]));
     return (caseId) =>
       sortLabels(
@@ -550,79 +562,99 @@ export function createStore(client) {
     // the same RLS-scoped tables the case screen uses — not from the rows
     // themselves, which carry no related record at all (Ruling R56).
     async listCases() {
-      const staff = isStaffAccess(await access());
+      const staff = isStaffAccess(await alone(access));
       // Staff windows work on the current season (add-start-next-season D7):
       // this season's cases and the drafts that have no season yet. A past
       // season stays in the database, read by nobody here. The client path
       // is untouched.
-      const season = staff ? await staffSeason() : null;
+      const season = staff ? await alone(staffSeason) : null;
       let query = client.from("cases").select("*");
       if (season != null) query = query.or(`season.eq.${season},season.is.null`);
-      const cases = (await read(query.order("reference"))).map(mapCase);
+      const cases = (await alone(() => read(query.order("reference")))).map(mapCase);
       if (!staff || !cases.length) return cases;
       const ids = cases.map((record) => record.id);
-      const participants = await read(
-        client
-          .from("preparation_participants")
-          .select("case_id,person_id")
-          .in("case_id", ids)
-          .order("person_id"),
-      );
-      const followups = await read(
-        client
-          .from("admin_followups")
-          .select("case_id,assignee_person_id,purpose,reason")
-          .in("case_id", ids)
-          .eq("status", "open"),
-      );
-      const requests = await read(
-        client
-          .from("document_requests")
-          .select("case_id")
-          .in("case_id", ids)
-          .eq("status", "open"),
-      );
-      // The client's phone, for the list's masked column (D5). The phone
-      // alone: the case page reads the rest of the contact row.
-      const contacts = await read(
-        client
-          .from("case_contacts")
-          .select("case_id,phone")
-          .in("case_id", ids),
-      );
-      // The reviewer's call with the client, for Follow-ups' Mark ready to
-      // e-file (brainstorm Q12): the latest approved review's status alone.
-      const approvals = await read(
-        client
-          .from("reviews")
-          .select("case_id,client_contact_status,created_at")
-          .in("case_id", ids)
-          .eq("status", "approved")
-          .order("created_at"),
-      );
-      // The newest fix note of each case, for Follow-ups' Rejected row (staff
-      // only; the filing attempts themselves stay on the case page's read).
-      const fixNotes = await read(
-        client
-          .from("filing_notes")
-          .select("case_id,note")
-          .in("case_id", ids)
-          .order("recorded_at")
-          .order("id"),
-      );
-      // The newest contact logged on each case, for Workload's last activity.
-      // The logged time, so editing an entry changes nothing (staff only).
-      // Newest first, so a row cap on the response drops the oldest rows, not
-      // the newest: the first row of each case is its newest contact.
-      const contactLog = await read(
-        client
-          .from("contact_log")
-          .select("case_id,logged_at")
-          .in("case_id", ids)
-          .order("logged_at", { ascending: false })
-          .order("id", { ascending: false }),
-      );
-      const labelsOf = await readCaseLabels(ids);
+      const {
+        participants,
+        followups,
+        requests,
+        contacts,
+        approvals,
+        fixNotes,
+        contactLog,
+        labelRows,
+        labelLinks,
+      } = await together({
+        participants: () =>
+          read(
+            client
+              .from("preparation_participants")
+              .select("case_id,person_id")
+              .in("case_id", ids)
+              .order("person_id"),
+          ),
+        followups: () =>
+          read(
+            client
+              .from("admin_followups")
+              .select("case_id,assignee_person_id,purpose,reason")
+              .in("case_id", ids)
+              .eq("status", "open"),
+          ),
+        requests: () =>
+          read(
+            client
+              .from("document_requests")
+              .select("case_id")
+              .in("case_id", ids)
+              .eq("status", "open"),
+          ),
+        // The client's phone, for the list's masked column (D5). The phone
+        // alone: the case page reads the rest of the contact row.
+        contacts: () =>
+          read(
+            client
+              .from("case_contacts")
+              .select("case_id,phone")
+              .in("case_id", ids),
+          ),
+        // The reviewer's call with the client, for Follow-ups' Mark ready to
+        // e-file (brainstorm Q12): the latest approved review's status alone.
+        approvals: () =>
+          read(
+            client
+              .from("reviews")
+              .select("case_id,client_contact_status,created_at")
+              .in("case_id", ids)
+              .eq("status", "approved")
+              .order("created_at"),
+          ),
+        // The newest fix note of each case, for Follow-ups' Rejected row (staff
+        // only; the filing attempts themselves stay on the case page's read).
+        fixNotes: () =>
+          read(
+            client
+              .from("filing_notes")
+              .select("case_id,note")
+              .in("case_id", ids)
+              .order("recorded_at")
+              .order("id"),
+          ),
+        // The newest contact logged on each case, for Workload's last activity.
+        // The logged time, so editing an entry changes nothing (staff only).
+        // Newest first, so a row cap on the response drops the oldest rows, not
+        // the newest: the first row of each case is its newest contact.
+        contactLog: () =>
+          read(
+            client
+              .from("contact_log")
+              .select("case_id,logged_at")
+              .in("case_id", ids)
+              .order("logged_at", { ascending: false })
+              .order("id", { ascending: false }),
+          ),
+        ...labelReads(ids),
+      });
+      const labelsOf = labelsFrom(labelRows, labelLinks);
       const forCase = (rows, id) => rows.filter((row) => row.case_id === id);
       return cases.map((record) => {
         const open = forCase(followups, record.id);
@@ -654,8 +686,8 @@ export function createStore(client) {
     },
 
     async getCase(id) {
-      const staff = isStaffAccess(await access());
-      const rows = await read(client.from("cases").select("*").eq("id", id));
+      const staff = isStaffAccess(await alone(access));
+      const rows = await alone(() => read(client.from("cases").select("*").eq("id", id)));
       const row = rows[0];
       // Absent, another workspace's and another applicant's case are one
       // answer, with no reference, name or revision behind it.
@@ -663,7 +695,7 @@ export function createStore(client) {
       // A past-season case is not staff's to open: the same answer as an
       // absent case (add-start-next-season D7). Drafts have no season.
       if (staff && row.season != null) {
-        const season = await staffSeason();
+        const season = await alone(staffSeason);
         if (season != null && Number(row.season) !== season)
           throw createAppError({ code: "VT002" });
       }
@@ -674,111 +706,122 @@ export function createStore(client) {
       // recorded it — so the applicant's reads name their columns instead. The
       // staff path keeps `*`: its screens read the rest of them.
       const columns = (table) => (staff ? "*" : CLIENT_COLUMNS[table]);
-      const client_ = {
-        row,
-        requests: await relatedRows(
-          "document_requests",
-          id,
-          "id",
-          columns("document_requests"),
-        ),
-        documents: await relatedRows("documents", id, "id", columns("documents")),
-        history: await relatedRows(
-          "client_events",
-          id,
-          "id",
-          columns("client_events"),
-        ),
+      const shared = {
+        requests: () =>
+          relatedRows(
+            "document_requests",
+            id,
+            "id",
+            columns("document_requests"),
+          ),
+        documents: () => relatedRows("documents", id, "id", columns("documents")),
+        history: () =>
+          relatedRows(
+            "client_events",
+            id,
+            "id",
+            columns("client_events"),
+          ),
         // One row at most (case_id is its key), and no created_at to order by.
         // Both principals name its columns.
-        contacts: await read(
-          client
-            .from("case_contacts")
-            .select(CLIENT_COLUMNS.case_contacts)
-            .eq("case_id", id),
-        ),
+        contacts: () =>
+          read(
+            client
+              .from("case_contacts")
+              .select(CLIENT_COLUMNS.case_contacts)
+              .eq("case_id", id),
+          ),
         // Both principals, by named columns (the row carries no person).
-        cards: await read(
-          client
-            .from("case_document_cards")
-            .select(CLIENT_COLUMNS.case_document_cards)
-            .eq("case_id", id)
-            .order("slot_id"),
-        ),
+        cards: () =>
+          read(
+            client
+              .from("case_document_cards")
+              .select(CLIENT_COLUMNS.case_document_cards)
+              .eq("case_id", id)
+              .order("slot_id"),
+          ),
       };
-      if (!staff) return mapClientCase(client_);
-      const labelsOf = await readCaseLabels([id]);
-      return {
-        ...mapStaffCase({
-        ...client_,
-        participants: await relatedRows(
-          "preparation_participants",
-          id,
-          "person_id",
-        ),
-        followups: await relatedRows("admin_followups", id),
+      if (!staff) return mapClientCase({ row, ...(await together(shared)) });
+      const { labelRows, labelLinks, ...sections } = await together({
+        ...shared,
+        ...labelReads([id]),
+        participants: () =>
+          relatedRows(
+            "preparation_participants",
+            id,
+            "person_id",
+          ),
+        followups: () => relatedRows("admin_followups", id),
         // Staff only: the applicant path above never names these tables.
-        contactLog: await read(
-          client
-            .from("contact_log")
-            .select("*")
-            .eq("case_id", id)
-            .order("contacted_at")
-            .order("logged_at")
-            .order("id"),
-        ),
-        contactVersions: await read(
-          client
-            .from("contact_log_versions")
-            .select("*")
-            .eq("case_id", id)
-            .order("contact_id")
-            .order("version"),
-        ),
-        reviews: await relatedRows("reviews", id),
+        contactLog: () =>
+          read(
+            client
+              .from("contact_log")
+              .select("*")
+              .eq("case_id", id)
+              .order("contacted_at")
+              .order("logged_at")
+              .order("id"),
+          ),
+        contactVersions: () =>
+          read(
+            client
+              .from("contact_log_versions")
+              .select("*")
+              .eq("case_id", id)
+              .order("contact_id")
+              .order("version"),
+          ),
+        reviews: () => relatedRows("reviews", id),
         // Staff only: the applicant path above never names this table.
-        materials: await read(
-          client
-            .from("case_materials")
-            .select(STAFF_COLUMNS.case_materials)
-            .eq("case_id", id)
-            .order("item"),
-        ),
-        internalHistory: await relatedRows("case_events", id),
+        materials: () =>
+          read(
+            client
+              .from("case_materials")
+              .select(STAFF_COLUMNS.case_materials)
+              .eq("case_id", id)
+              .order("item"),
+          ),
+        internalHistory: () => relatedRows("case_events", id),
         // Staff only: the applicant path above never names these tables.
-        preparerQuestionnaires: await relatedRows("preparer_questionnaires", id),
-        reviewerQuestionnaires: await relatedRows("reviewer_questionnaires", id),
+        preparerQuestionnaires: () => relatedRows("preparer_questionnaires", id),
+        reviewerQuestionnaires: () => relatedRows("reviewer_questionnaires", id),
         // Staff only (migration 054), and never named on the applicant path.
-        returnToSigningExitForms: await relatedRows("return_to_signing_exit_forms", id),
+        returnToSigningExitForms: () => relatedRows("return_to_signing_exit_forms", id),
         // Staff only (migration 038), and never named on the applicant path.
-        preparerShadedFields: await relatedRows("preparer_shaded_fields", id),
+        preparerShadedFields: () => relatedRows("preparer_shaded_fields", id),
         // Staff only (migration 035). These tables have no created_at, so they
         // are ordered by their own keys rather than through relatedRows.
-        filingAttempts: await read(
-          client
-            .from("filing_attempts")
-            .select("*")
-            .eq("case_id", id)
-            .order("attempt", { ascending: false }),
-        ),
-        filingReturns: await read(
-          client
-            .from("filing_returns")
-            .select("*")
-            .eq("case_id", id)
-            .order("attempt")
-            .order("return_kind"),
-        ),
-        filingNotes: await read(
-          client
-            .from("filing_notes")
-            .select("*")
-            .eq("case_id", id)
-            .order("recorded_at")
-            .order("id"),
-        ),
-        }),
-        labels: labelsOf(id),
+        filingAttempts: () =>
+          read(
+            client
+              .from("filing_attempts")
+              .select("*")
+              .eq("case_id", id)
+              .order("attempt", { ascending: false }),
+          ),
+        filingReturns: () =>
+          read(
+            client
+              .from("filing_returns")
+              .select("*")
+              .eq("case_id", id)
+              .order("attempt")
+              .order("return_kind"),
+          ),
+        filingNotes: () =>
+          read(
+            client
+              .from("filing_notes")
+              .select("*")
+              .eq("case_id", id)
+              .order("recorded_at")
+              .order("id"),
+          ),
+      });
+      return {
+        ...mapStaffCase({ row, ...sections }),
+        labels: labelsFrom(labelRows, labelLinks)(id),
       };
     },
 

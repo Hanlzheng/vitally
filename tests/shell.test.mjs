@@ -474,7 +474,7 @@ test("app.mjs handles every version-2 action and no longer moves the form by ste
   assert.ok(draftCatch.startsWith("} catch (error) {"), "the catch block was found");
   assert.doesNotMatch(draftCatch, /notify\(/, "a draft failure never toasts");
   assert.doesNotMatch(viewDraftFn, /const failure/);
-  assert.match(app, /const sent = await controller\.retryLast\(\);\s*if \(sent && !sent\.local\) notify\("success", t\("toast\.sent_again"/);
+  assert.match(app, /const sent = await controller\.retryLast\(\);\s*const named = sent\?\.about \?\? "";\s*if \(sent && !sent\.local\) notify\("success", named \+ t\("toast\.sent_again"/);
   assert.match(app, /addEventListener\("afterprint"/);
   for (const gone of [/goToStep\(/, /goToV2Step/, /"go-step"/, /still-title/, /\bstepStatus\(/, /rail-step-\$\{step\}-status/, /formStep/, /setFormStep/, /"edit-"/])
     assert.doesNotMatch(app, gone);
@@ -943,6 +943,8 @@ const STAFF_ONLY_TOASTS = Object.freeze([
   "Season exported",
   // submitCloseUnsigned: the season-end close
   "The unsigned cases were closed as Dismissed.",
+  // runCaseAction: a dialog whose case is no longer open
+  "Nothing was sent. That case is no longer open.",
   // fillAssistedIntake: the office's fill on Add a case
   "Fictional details filled in. Nothing is saved yet.",
   // runCaseAction SUBMIT, staff branch only
@@ -1100,6 +1102,24 @@ test("src/ fetches site files through siteUrl, never page-relative", () => {
   assert.doesNotMatch(views, /src="src\//);
 });
 
+// Change open-cases-at-once, design D9: tests/controller.test.mjs covers what
+// runRowAction and readInPlace do; this keeps the page going through them.
+test("app.mjs sends a row's action for the row's case, and a dialog's for the dialog's case", () => {
+  const app = appSource();
+  const run = app.slice(app.indexOf("async function runCaseAction("), app.indexOf("// ---- assistance actions"));
+  const row = run.slice(run.indexOf("if (rowCaseId) {"), run.indexOf("// The case it was pressed for"));
+  assert.match(run, /const \{ payload \} = payloadFor\([^\n]+\n[\s\S]*?const rowCaseId = target\.dataset\.caseId;/, "the payload is built before the row's case is read");
+  assert.match(row, /const button = pressed;\s+const sending = controller\.runRowAction\(rowCaseId, type, payload\);\s+pressed = button;\s+const \{[^}]+\} = await sending;\s+if \(!receipt\) return;/, "the pressed button survives the redraw that ends an earlier error");
+  assert.match(row, /!stayed && name \? .+ : ""/, "the message names the case once they have moved on");
+  assert.match(row, /if \(stayed && CLAIMS\.includes\(type\)\) await controller\.selectCase\(rowCaseId\)/);
+  assert.equal(run.split("selectCase(").length, 2, "no case is opened before the action");
+  assert.match(run, /const caseId = state\.dialogContext\?\.caseId \?\? state\.savedCase\?\.id \?\? null;/);
+  assert.match(run, /state\.dialogContext\?\.caseId && !caseOpen\(\) \? null : await controller\.runAction\(type, payload, \{ caseId \}\);/);
+  assert.match(run, /if \(!receipt\) \{[\s\S]{0,300}if \(!caseOpen\(\) && controller\.getState\(\)\.dialogContext\?\.caseId === caseId\) \{\s+closeDialog\([\s\S]{0,300}\n {6}return;\n {4}\}/, "a dialog whose case has gone closes");
+  const log = app.slice(app.indexOf('case "open-log-call":'), app.indexOf('case "open-resolve-help":'));
+  assert.match(log, /if \(await controller\.readInPlace\(caseId\)\) openDialog\("log-call", \{ caseId \}, opener\);/);
+});
+
 // Cleanup (version-2 save path): a Save that saved nothing for the open case
 // resolves to null. Save, Save & exit and Submit's save first then neither
 // say "Saved", nor leave, nor submit.
@@ -1201,6 +1221,8 @@ test("a press's result message is shown only while the person who pressed is sig
   assert.match(app, /async function runNavigation\(action, target, by\)/);
   assert.match(app, /async function reconcile\(useMine, by\)/);
   assert.match(app, /async function viewDraft\(form, by, kind = "13614c"\)/);
+  // A choice dropped because another case was opened is announced by nothing.
+  assert.match(app, /const chosen = await controller\.reconcileAnswers\(\{[\s\S]*?\}\);\s+(?:\/\/[^\n]*\s+)*if \(!chosen\) return;\s+notify\(/);
   assert.match(app, /await reconcile\(true, by\)/);
   assert.match(app, /await reconcile\(false, by\)/);
   assert.match(app, /await viewDraft\(target\.dataset\.form \?\? "en", by, target\.dataset\.draft \?\? "13614c"\)/);
@@ -1437,7 +1459,7 @@ test("app.mjs opens, closes and announces the two e-file confirmations", () => {
   assert.match(app, /"open-mark-efiled": "mark-efiled"/);
   assert.match(app, /"open-record-filing-result": "record-filing-result"/);
   assert.match(app, /"open-return-to-signing": "return-to-signing"/);
-  assert.match(opener, /if \(caseId\) \{\s+controller\.dismissError\(\);\s+await controller\.selectCase\(caseId, \{ navigate: false \}\);\s+if \(controller\.getState\(\)\.savedCase\?\.id !== caseId\) break;\s+\}\s+openDialog\(name, null, opener\);/);
+  assert.match(opener, /if \(caseId\) \{\s+controller\.dismissError\(\);\s+if \(!\(await controller\.readInPlace\(caseId\)\)\) break;\s+\}\s+openDialog\(name, \{ caseId: caseId \?\? controller\.getState\(\)\.savedCase\?\.id \?\? null \}, opener\);/);
   // After a confirm the keyboard goes back to the opener, or, when its row has
   // left the queue, to the case title or the queue heading, whichever screen it is.
   assert.match(app, /if \(type === "MARK_READY_TO_EFILE" && receipt\) closeDialog\("#case-title, #office-queue-title"\);/);
@@ -1848,6 +1870,61 @@ test("case page: the link back, above the title, names the list the case was ope
   };
   for (const caseFrom of ["office-cases", "office-volunteers"])
     assert.deepEqual(back({ ...volunteer, caseFrom }), ["open-board", "Work board"], caseFrom);
+});
+
+// Change open-cases-at-once: the case page while its case is being read.
+const onOpeningPage = (over = {}) =>
+  controlState({ screen: "staff-case", savedCase: null, openingCase: { id: "case-1", status: "loading" }, cases: [headerCase], ...over });
+
+test("opening page: the name, the link back, check-in and the side menu, and nothing to act on", () => {
+  for (const [over, label] of [
+    [{ caseFrom: "office-cases" }, "All cases"],
+    [{ caseFrom: "office-volunteers" }, "Volunteers"],
+    [{ caseFrom: "staff" }, "Follow-ups"],
+    [{ caseFrom: "staff", workspaceSide: "cases" }, "Work board"],
+  ]) {
+    const html = staffScreen(onOpeningPage(over));
+    const link = html.match(/<button[^>]*id="case-back"[^>]*>[^]*?<\/button>/)[0];
+    assert.equal(link.replace(/<[^>]*>/g, "").trim(), label);
+    assert.equal(headerOf(html).match(/<h1>(.*?)<\/h1>/)[1].replace(/<[^>]*>/g, ""), "#1044 Wei Chen", label);
+    assert.ok(html.indexOf(link) < html.indexOf("<h1"), "above the title");
+    assert.ok(headerOf(html).includes('class="check-in-control"'), label);
+    assert.match(html, /<aside id="app-sidebar"/);
+    assert.match(html, /class="case-opening"/);
+    assert.doesNotMatch(html, /case-tabs|data-case-action|staff-header|id="case-title"|<form/);
+  }
+  assert.doesNotMatch(staffScreen(onOpeningPage({ checkIn: { loaded: true, canCheckIn: false } })), /check-in-control/);
+});
+
+test("opening page: a failed open has its own line beside one banner, whose Try again follows retryable", () => {
+  // The banner may hold another case's error, named: the line is this case's.
+  const error = { code: "NETWORK", message: "#1072 No name yet: The server could not be reached." };
+  for (const retryable of [true, false]) {
+    const state = onOpeningPage({ openingCase: { id: "case-1", status: "failed" }, error, retryable });
+    const html = page(state, staffScreen(state));
+    assert.equal((html.match(/class="problem-banner"/g) ?? []).length, 1);
+    assert.equal(html.includes('data-action="retry-action"'), retryable);
+    assert.match(html, /class="unloaded-line"[\s\S]*This case couldn&#39;t open\./);
+    assert.match(html, /id="case-back"/);
+    assert.doesNotMatch(html, /case-opening/);
+  }
+});
+
+test("opening page: with no case opening, the case page is the loaded one", () => {
+  const html = onCasePage({ openingCase: null });
+  assert.equal(titleText(html), "#1044 Wei Chen");
+  assert.match(html, /staff-header/);
+  assert.doesNotMatch(html, /case-opening|unloaded-line/);
+});
+
+// app.mjs has no DOM harness; the browser story proves what these lines do.
+test("opening page: one status element beside #app says it, and the pointer shows progress", () => {
+  const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+  const app = read("../src/app.mjs");
+  assert.match(app, /openingStatusHost\.id = "case-opening-status";\s*openingStatusHost\.className = "sr-only";\s*openingStatusHost\.setAttribute\("role", "status"\);\s*root\.after\(openingStatusHost\);/);
+  assert.match(app, /if \(openingStatusHost\.textContent !== said\) openingStatusHost\.textContent = said;/);
+  const css = read("../src/styles.css");
+  assert.match(css, /body:has\(\.case-opening\), body:has\(\.case-opening\) \* \{ cursor: progress !important; \}/);
 });
 
 test("page header: the setup screen has no control; an uncleared workspace admin's page has the header without one", () => {

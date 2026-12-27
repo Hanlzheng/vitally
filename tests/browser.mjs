@@ -12398,7 +12398,14 @@ test(
 // switch, a sidebar link and Switch to Cases each ask "Leave without saving?";
 // Keep editing keeps the note and puts the keyboard back on the pressed
 // control; Leave and discard switches and drops the note. With nothing typed,
-// My profile opens without asking. Fictional people only.
+// My profile opens without asking.
+//
+// Steps 6 to 10 are the case page while a case is being read (change
+// open-cases-at-once). They are here because Mara is already signed in with a
+// case to open. One case's read is held, or refused, so that each step sees
+// the page before the answer. While a read is held, the steps press and wait on
+// the page itself: waitForQuiet, and every helper that uses it, would wait for
+// the held read. Fictional people only.
 test(
   "a case page asks before dropping a half-typed note",
   { timeout: 300_000 },
@@ -12454,6 +12461,77 @@ test(
           inSidebar: Boolean(node?.closest("#app-sidebar")),
         };
       }, SWITCH);
+    // Holds one case's read until released: a GET of `cases` for that id alone,
+    // so the lists and every other case still answer. Counts the reads it saw.
+    const CASE_READS = "**/rest/v1/cases?*";
+    const readsCase = (request, id) =>
+      request.method() === "GET" && new URL(request.url()).searchParams.get("id") === `eq.${id}`;
+    const holdCaseRead = async (page, id) => {
+      let release;
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const held = { reads: 0, release: () => release() };
+      const handler = async (route) => {
+        if (readsCase(route.request(), id)) {
+          held.reads += 1;
+          await gate;
+        }
+        await route.continue();
+      };
+      await page.route(CASE_READS, handler);
+      held.unroute = () => page.unroute(CASE_READS, handler);
+      // The read is out and waiting, so what follows really comes before it.
+      held.out = async (what) => {
+        const until = Date.now() + RENDER_MS;
+        while (!held.reads && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+        assert.ok(held.reads, `${what}: the case was not read within ${RENDER_MS}ms`);
+      };
+      return held;
+    };
+    const rowButton = (id) => `button.board-reference[data-reference="${id}"]`;
+    // Opens a row from a still list; the page may then be waiting on a read.
+    const pressRow = (page, ref) =>
+      pressControl(page, page.locator(rowButton(ref)).first(), { selector: rowButton(ref), what: `the row for ${ref}` });
+    // A row's client number and name, as the list shows them.
+    const rowName = async (page, ref) => {
+      await rowFor(page, ref).first().waitFor({ timeout: ARRIVAL_MS });
+      const name = await page.evaluate((selector) => {
+        const link = document.querySelector(selector);
+        const number = link?.parentElement.querySelector(".client-number");
+        return `${number?.textContent.trim()} ${link?.textContent.trim()}`;
+      }, rowButton(ref));
+      assert.match(name, /^#\d+ \S/, "the row has no client number and name");
+      return name;
+    };
+    const waitForOpening = (page, title) =>
+      waitFor(
+        page,
+        `the case page opening ${title}`,
+        (wanted) =>
+          Boolean(document.querySelector("#main .case-opening")) &&
+          document.querySelector("#main h1")?.textContent.trim() === wanted,
+        title,
+        RENDER_MS,
+      );
+    // The case page while there is no case on it: opening, or not opened.
+    const casePage = (page) =>
+      page.evaluate(() => {
+        const text = (selector) => document.querySelector(selector)?.textContent.trim() ?? null;
+        return {
+          title: text("#main h1"),
+          opening: text("#main .case-opening"),
+          failed: text("#main .unloaded-line"),
+          back: text("#case-back"),
+          tabs: document.querySelectorAll(".case-tabs").length,
+          actions: document.querySelectorAll("[data-case-action]").length,
+          said: text("#case-opening-status"),
+          alerts: document.querySelectorAll('[role="alert"]').length,
+          retries: document.querySelectorAll('[role="alert"] [data-action="retry-action"]').length,
+        };
+      });
+    const shownReference = (page) =>
+      page.evaluate(() => document.querySelector("#case-reference")?.textContent.trim() ?? null);
     try {
       // Setup: Mara (Admin and Reviewer) and a case the fixture's Preparer
       // handed to review: Pending review, no reviewer.
@@ -12466,6 +12544,11 @@ test(
       const { reference, stage, preparer_id: preparerId } = await caseById(fixture, caseId);
       assert.equal(stage, "review_ready", "the case Mara opens");
       assert.notEqual(preparerId, mara.personId, "Mara prepared the case");
+      // Two cases nobody has claimed, for steps 6 to 10.
+      const firstId = await db.readyCase();
+      const secondId = await db.readyCase();
+      const { reference: firstRef } = await caseById(fixture, firstId);
+      const { reference: secondRef } = await caseById(fixture, secondId);
 
       const engine = await fixture.launch("chrome");
       const win = await engine.newPage({ viewport: DESKTOP });
@@ -12579,7 +12662,200 @@ test(
       assert.equal(await page.locator(".modal").count(), 0, "a dialog on My profile with nothing typed");
       step("5 my profile");
 
-      assert.deepEqual(win.pageErrors, [], "Mara's window threw in the page");
+      // 6. A slow read. The row's case page shows at once, with the row's
+      //    number and name, "Opening…" and the link back, and nothing to act on.
+      const office = `${SWITCH} [data-action="set-workspace-side"][data-side="office"]`;
+      await pressControl(page, page.locator(office), { selector: office, what: "Office" });
+      await openAllCases(page);
+      const firstName = await rowName(page, firstRef);
+      const secondName = await rowName(page, secondRef);
+      const reviewName = await rowName(page, reference);
+      assert.notEqual(firstName, secondName, "the two unclaimed cases read the same");
+      const slow = await holdCaseRead(page, firstId);
+      await pressRow(page, firstRef);
+      await waitForOpening(page, firstName);
+      await slow.out("a slow read");
+      assert.deepEqual(
+        await casePage(page),
+        {
+          title: firstName,
+          opening: "Opening…",
+          failed: null,
+          back: "All cases",
+          tabs: 0,
+          actions: 0,
+          said: `Opening ${firstName}…`,
+          alerts: 0,
+          retries: 0,
+        },
+        "the case page while its case is read",
+      );
+      assert.equal(
+        await page.evaluate(() => getComputedStyle(document.querySelector("#case-back")).cursor),
+        "progress",
+        "the pointer over the link back while a case opens",
+      );
+      const shot = await capture(page, SHOTS, "case-opening");
+      assert.equal(
+        shot.overflow.scrollWidth,
+        shot.overflow.clientWidth,
+        `case-opening: the page scrolls sideways at ${MOBILE_WIDTH}px`,
+      );
+      // capture() shoots at 720 and 390 px, then goes back to DESKTOP, where
+      // the side menu opens again.
+      await waitFor(
+        page,
+        "the side menu to be open again at the desktop width",
+        () =>
+          document.querySelector('[data-action="toggle-sidebar"]')?.getAttribute("aria-expanded") === "true" &&
+          document.querySelector("#app-sidebar")?.hidden === false,
+        undefined,
+        RENDER_MS,
+      );
+      await page.screenshot({ path: path.join(SHOTS, `case-opening-${DESKTOP.width}.png`), fullPage: true });
+      step("6 opening");
+
+      // 6a. Check in works while the case opens, and the case is still opening
+      //     after it.
+      await page.locator('#check-in-button[data-action="check-in"]').click({ timeout: CLICK_MS });
+      await waitFor(
+        page,
+        "Check in to become Check out on the opening page",
+        () => document.querySelector("#check-in-button")?.matches('[data-action="check-out"]:not([disabled])') === true,
+        undefined,
+        ARRIVAL_MS,
+      );
+      assert.equal((await casePage(page)).opening, "Opening…", "the case page after Check in");
+      step("6a checked in");
+
+      // 6b. The keyboard is on the link back when the case arrives, and stays.
+      await page.locator("#case-back").focus({ timeout: CLICK_MS });
+      slow.release();
+      await waitForCaseWorkspace(page, firstRef);
+      await waitForQuiet(page);
+      assert.equal((await focused(page)).id, "case-back", "the keyboard once the case arrived");
+      assert.equal((await casePage(page)).said, "", "the opening sentence once the case arrived");
+      await slow.unroute();
+      step("6b arrived");
+
+      // 7. Going back while a case opens: All cases shows, and stays when the
+      //    answer comes.
+      await pressControl(page, page.locator("#case-back"), { selector: "#case-back", what: "the link back to All cases" });
+      await waitForHeading(page, ALL_CASES_HEADING);
+      const left = await holdCaseRead(page, secondId);
+      await pressRow(page, secondRef);
+      await waitForOpening(page, secondName);
+      await left.out("going back");
+      await page.locator("#case-back").click({ timeout: CLICK_MS });
+      await waitForHeading(page, ALL_CASES_HEADING);
+      left.release();
+      await waitForQuiet(page);
+      const afterBack = await casePage(page);
+      assert.deepEqual(
+        { title: afterBack.title, opening: afterBack.opening, said: afterBack.said, alerts: afterBack.alerts },
+        { title: ALL_CASES_HEADING, opening: null, said: "", alerts: 0 },
+        "the page after the answer to a case that was left",
+      );
+      assert.equal(await shownReference(page), null, "a case that was left came back");
+      await left.unroute();
+      step("7 went back");
+
+      // 8. A quick second click: the first case's answer comes after the
+      //    second case is on the page, and changes nothing.
+      const late = await holdCaseRead(page, firstId);
+      await pressRow(page, firstRef);
+      await waitForOpening(page, firstName);
+      await late.out("a second click");
+      await page.locator("#case-back").click({ timeout: CLICK_MS });
+      await waitForHeading(page, ALL_CASES_HEADING);
+      await page.locator(rowButton(secondRef)).first().click({ timeout: CLICK_MS });
+      await waitForCaseWorkspace(page, secondRef);
+      late.release();
+      await waitForQuiet(page);
+      assert.equal(await shownReference(page), secondRef, "the case on the page after the first one's late answer");
+      await late.unroute();
+      step("8 second click");
+
+      // 9. A case that can't be read: its page stays and says so, with one
+      //    alert and its Try again, which opens it. The wait is ARRIVAL_MS
+      //    because the database client asks four times, over about 7 seconds,
+      //    before it gives up.
+      await pressControl(page, page.locator("#case-back"), { selector: "#case-back", what: "the link back to All cases" });
+      await waitForHeading(page, ALL_CASES_HEADING);
+      const refuse = (route) => (readsCase(route.request(), caseId) ? route.abort() : route.continue());
+      await page.route(CASE_READS, refuse);
+      await pressRow(page, reference);
+      await waitFor(
+        page,
+        "the case page to say its case couldn't open",
+        () => Boolean(document.querySelector("#main .unloaded-line")),
+        undefined,
+        ARRIVAL_MS,
+      );
+      assert.deepEqual(
+        await casePage(page),
+        {
+          title: reviewName,
+          opening: null,
+          failed: "This case couldn't open.",
+          back: "All cases",
+          tabs: 0,
+          actions: 0,
+          said: "",
+          alerts: 1,
+          retries: 1,
+        },
+        "the page of a case that couldn't open",
+      );
+      await page.unroute(CASE_READS, refuse);
+      await clickAction(page, "retry-action");
+      await waitForCaseWorkspace(page, reference);
+      await waitForQuiet(page);
+      const opened = await casePage(page);
+      assert.deepEqual(
+        { failed: opened.failed, alerts: opened.alerts },
+        { failed: null, alerts: 0 },
+        "the failure once Try again opened the case",
+      );
+      step("9 failed and tried again");
+
+      // 10. Claim on one row, then another case opened before the claim is
+      //     sent. The claim goes to its own row's case, the other case stays on
+      //     the page unclaimed, and the message names the claimed one.
+      const cases = `${SWITCH} [data-action="set-workspace-side"][data-side="cases"]`;
+      await pressControl(page, page.locator(cases), { selector: cases, what: "Cases" });
+      await openBoard(page);
+      await showBoardTab(page, "available");
+      assert.equal(await rowName(page, firstRef), firstName, "the claimed row's name on the Work board");
+      await rowFor(page, secondRef).first().waitFor({ timeout: RENDER_MS });
+      const claim = await holdCaseRead(page, firstId);
+      await clickCaseAction(page, "CLAIM_PREPARATION", { attributes: `[data-case-id="${firstId}"]` });
+      await claim.out("a claim");
+      await page.locator(rowButton(secondRef)).first().click({ timeout: CLICK_MS });
+      await waitForCaseWorkspace(page, secondRef);
+      assert.equal((await caseById(fixture, firstId)).preparer_id, null, "the claim was sent before its case was read");
+      claim.release();
+      await waitFor(
+        page,
+        "the message naming the claimed case",
+        (wanted) => document.querySelector("#toast .toast-text")?.textContent.trim() === wanted,
+        `${firstName}: This case is yours to prepare.`,
+        ARRIVAL_MS,
+      );
+      await waitForQuiet(page);
+      assert.equal(await shownReference(page), secondRef, "the case on the page after the claim");
+      const claimed = await caseById(fixture, firstId);
+      const untouched = await caseById(fixture, secondId);
+      assert.equal(claimed.preparer_id, mara.personId, "the claimed row's preparer");
+      assert.equal(claimed.stage, "preparing", "the claimed row's stage");
+      assert.equal(untouched.preparer_id, null, "the opened case was claimed");
+      assert.equal(untouched.stage, "preparation_ready", "the opened case's stage");
+      await claim.unroute();
+      step("10 claimed the row's case");
+
+      // The page threw nothing. The console may hold refused or failed
+      // requests, as step 9's reads are, and nothing else.
+      assertConsoleQuiet(win, { name: "Mara's window", allow: REFUSAL_LINES });
     } finally {
       t.diagnostic(`leave-case-page steps ${JSON.stringify(marks)}`);
       await fixture.close();
