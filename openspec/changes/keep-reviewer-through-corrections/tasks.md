@@ -19,8 +19,8 @@
 
 ## 4. Browser story and documentation
 
-- [ ] 4.1 Update the story: the reviewer reads the case during corrections, and gets it back without claiming
-- [ ] 4.2 Update `docs/developer/database.md` and `docs/setup.md`
+- [x] 4.1 Update the story: the reviewer reads the case during corrections, and gets it back without claiming
+- [x] 4.2 Update `docs/developer/database.md` and `docs/setup.md`
 
 ## 5. Checks
 
