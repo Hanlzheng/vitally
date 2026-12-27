@@ -3,7 +3,7 @@
 // run npm run build:landing-text afterwards.
 export default Object.freeze({
   "Skip to content": {"zh-Hans":"跳到主要内容","zh-Hant":"跳到主要內容"},
-  "Training site. Use made-up information only.": {"zh-Hans":"培训网站，请只填虚构信息。","zh-Hant":"培訓網站，請只填虛構信息。"},
+  "Training site. Use made-up information only.": {"zh-Hans":"培训网站，请只填虚构资料。","zh-Hant":"培訓網站，請只填虛構資料。"},
   "How it works": {"zh-Hans":"运作流程","zh-Hant":"運作流程"},
   "Community tax help": {"zh-Hans":"社区报税协助","zh-Hant":"社區報稅協助"},
   "FAQ": {"zh-Hans":"常见问题","zh-Hant":"常見問題"},
@@ -63,7 +63,7 @@ export default Object.freeze({
   "ViTally checks volunteer clearance in the database before granting access to case data.": {"zh-Hans":"ViTally 会先在数据库中核验志愿者资格，再开放申请资料的访问权限。","zh-Hant":"ViTally 會先在數據庫中核驗志願者資格，再開放申請資料的訪問權限。"},
   "Work boards show no taxpayer names, addresses or document contents, and phone numbers stay masked.": {"zh-Hans":"工作看板不显示纳税人姓名、地址或文件内容，电话号码也会部分隐藏。","zh-Hant":"工作看板不顯示納稅人姓名、地址或文件內容，電話號碼也會部分隱藏。"},
   "Tax documents are uploaded to PCDC’s OneDrive, not stored in ViTally.": {"zh-Hans":"报税文件会上传至 PCDC 的 OneDrive，不会保存在 ViTally 中。","zh-Hant":"報稅文件會上傳至 PCDC 的 OneDrive，不會保存在 ViTally 中。"},
-  "The current test environment uses fictional data. If you’re testing, use fictional information.": {"zh-Hans":"当前测试环境使用虚构资料。测试时请填写虚构信息。","zh-Hant":"當前測試環境使用虛構資料。測試時請填寫虛構信息。"},
+  "The current test environment uses fictional data. If you’re testing, use fictional information.": {"zh-Hans":"当前测试环境使用虚构资料。测试时请填写虚构资料。","zh-Hant":"當前測試環境使用虛構資料。測試時請填寫虛構資料。"},
   "Common Questions": {"zh-Hans":"常见问题","zh-Hant":"常見問題"},
   "Getting started": {"zh-Hans":"开始使用","zh-Hant":"開始使用"},
   "How do I get tax help from PCDC VITA?": {"zh-Hans":"如何申请 PCDC VITA 报税协助？","zh-Hant":"如何申請 PCDC VITA 報稅協助？"},

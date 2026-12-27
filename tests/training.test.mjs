@@ -12,8 +12,8 @@ import HANT_MAP from "../src/zh-hant.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const EN = "Training site. Use made-up information only.";
-const ZH = "培训网站，请只填虚构信息。";
-const HANT = "培訓網站，請只填虛構信息。";
+const ZH = "培训网站，请只填虚构资料。";
+const HANT = "培訓網站，請只填虛構資料。";
 const STRIP = /<p class="training-strip" role="note">([^<]*)<\/p>/g;
 const strips = (html) => [...html.matchAll(STRIP)].map(([, text]) => text);
 
