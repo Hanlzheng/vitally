@@ -207,9 +207,10 @@ const STAFF_SHIFT_VOLUNTEER_MESSAGE = "Choose a volunteer.";
 const freshSchedule = () => ({ date: null, day: null, days: {}, failed: [], seeking: false, drawer: null, checkInDrawer: null });
 // The reads of the week on screen, by date: the turn of the last one started
 // (`asked`), how many are out (`out`) and the turn of the answer shown
-// (`shown`). `stale`: the dates whose last read failed. `moved`: the reads of
-// the next week, when the next open day was there.
-const freshWeek = () => ({ asked: {}, out: {}, shown: {}, stale: new Set(), moved: null });
+// (`shown`). `stale`: the dates whose last read failed. `failure`: the last
+// such error, until it is dismissed or every day is here. `moved`: the reads
+// of the next week, when the next open day was there.
+const freshWeek = () => ({ asked: {}, out: {}, shown: {}, stale: new Set(), failure: null, moved: null });
 // The site hours card on Season settings: what its save says, and the
 // sentence for each field the database can name (VT007 detail).
 const STAFF_SITE_HOURS_SAVED = "Site hours saved";
@@ -947,10 +948,15 @@ export function createController({
 
   // `clearanceRead`: the failure is the clearance read's own, which never
   // starts a re-check (no loop).
+  // A schedule read's failure is never said in an open Schedule dialog: it
+  // isn't that dialog's. `sayScheduleFailure` says it once the dialog is gone.
   function noteFailure(error, { message, clearanceRead = false, byItself = false } = {}) {
-    const kept = byItself && rowFailed() ? state.error : null;
+    const ofSchedule = scheduleErrors.has(error);
+    const held = ofSchedule && SCHEDULE_DIALOGS.includes(state.dialog);
+    const kept = held || (byItself && rowFailed());
+    const before = state.error;
     if (!kept) dropLocalRetry();
-    state.errorCount += 1;
+    if (!held) state.errorCount += 1;
     // Refused because the workspace is paused (design D6): the paused screen
     // says it, after one read of who paused it and when.
     if (error?.code === "PAUSED") {
@@ -971,7 +977,11 @@ export function createController({
       // the editor couldn't be opened (SHADED_EDITOR).
       ...(error?.place === SHADED_UPLOAD || error?.place === SHADED_EDITOR ? { place: error.place } : {}),
     };
-    if (kept) state.error = kept;
+    if (ofSchedule) {
+      scheduleWeek.failure = error;
+      scheduleError = state.error;
+    }
+    if (kept) state.error = before;
     // A newer error replaces a shaded save's "Saved".
     state.shadedStatus = null;
     if (error?.code === "OFFLINE") state.connection = "offline";
@@ -2208,6 +2218,9 @@ export function createController({
 
   // The week on screen. A new one makes every read of the last one late.
   let scheduleWeek = freshWeek();
+  // The errors schedule reads threw, and the `state.error` made from the last.
+  const scheduleErrors = new WeakSet();
+  let scheduleError = null;
   function startScheduleWeek(date, { seeking = false } = {}) {
     scheduleWeek = freshWeek();
     state.schedule = { ...freshSchedule(), date, seeking };
@@ -2229,6 +2242,7 @@ export function createController({
     const errors = new Map();
     // Read again: loading, not failed.
     setSchedule({ failed: state.schedule.failed.filter((date) => !dates.includes(date)) });
+    if (draw) show();
     await Promise.all(
       dates.map(async (date) => {
         const turn = (week.asked[date] ?? 0) + 1;
@@ -2267,12 +2281,17 @@ export function createController({
     if (week.moved) return await week.moved;
     if (!here()) return;
     // The last failed day is here: its banner goes.
-    if (!week.stale.size && localRetry === retrySchedule) {
-      dropLocalRetry();
-      clearReadError();
+    if (!week.stale.size) {
+      week.failure = null;
+      if (localRetry === retrySchedule) {
+        dropLocalRetry();
+        clearReadError();
+      }
     }
     const failed = dates.find((date) => errors.has(date) && week.stale.has(date));
-    if (failed) throw errors.get(failed);
+    if (!failed) return;
+    scheduleErrors.add(errors.get(failed));
+    throw errors.get(failed);
   }
 
   // While the page opens (design D5): an open today ends the search. A closed
@@ -2348,8 +2367,9 @@ export function createController({
     try {
       await read;
     } catch (error) {
-      noteLocalFailure(error, retrySchedule);
-      return;
+      replaceFailedSave();
+      noteFailure(error);
+      keepScheduleRetry();
     }
     show();
   }
@@ -2358,10 +2378,17 @@ export function createController({
   // Try again: only the days whose last read failed.
   const retrySchedule = () => sayScheduleRead(readScheduleDays([...scheduleWeek.stale].sort(), { draw: true }));
 
-  // A read failure is on screen while a day of the week never loaded: Try
-  // again reads that day.
+  // Only a schedule read's own error gets the Schedule's Try again.
   function keepScheduleRetry() {
-    if (state.screen === "schedule" && state.schedule.failed.length && state.error) setLocalRetry(retrySchedule);
+    if (state.error && state.error === scheduleError && scheduleWeek.stale.size) setLocalRetry(retrySchedule);
+  }
+
+  // A Schedule dialog is gone: a failure it held back, or covered, is said if
+  // a day's read still stands failed.
+  function sayScheduleFailure() {
+    if (state.screen !== "schedule" || !scheduleWeek.failure || !scheduleWeek.stale.size) return;
+    noteFailure(scheduleWeek.failure);
+    keepScheduleRetry();
   }
 
   // The sidebar link: the Schedule on today's New York date, or on the next
@@ -2370,7 +2397,6 @@ export function createController({
     navigate("schedule");
     if (state.screen !== "schedule") return;
     startScheduleWeek(nyToday(clock()), { seeking: true });
-    show();
     await loadScheduleWeek();
   }
 
@@ -2385,9 +2411,10 @@ export function createController({
       state.error = null;
       dropLocalRetry();
     }
-    show();
-    if (state.schedule.day) return;
-    if (scheduleWeek.out[date] && !state.schedule.failed.includes(date)) return;
+    if (state.schedule.day || (scheduleWeek.out[date] && !state.schedule.failed.includes(date))) {
+      show();
+      return;
+    }
     await sayScheduleRead(readScheduleDays([date], { draw: true }));
   }
 
@@ -2403,7 +2430,6 @@ export function createController({
     startScheduleWeek(date);
     state.error = null;
     dropLocalRetry();
-    show();
     await loadScheduleWeek();
   }
 
@@ -2535,6 +2561,7 @@ export function createController({
       }
       // What the write did, or what changed under it: the day as it is now.
       await readAgain().catch(() => {});
+      if (result && !state.error) sayScheduleFailure();
       show();
       return result;
     }
@@ -2547,6 +2574,7 @@ export function createController({
       noteFailure(error);
       keepScheduleRetry();
     }
+    if (!state.error) sayScheduleFailure();
     show();
     return result;
   }
@@ -3751,9 +3779,12 @@ export function createController({
   async function loadWork({ focus = false } = {}) {
     // The feed first: it never fails the load, and the load never stops it.
     await readFeed();
+    const before = state.error;
     try {
       await loadData();
-      state.error = null;
+      // The Schedule is in use before the load ends: an error said there
+      // meanwhile (another week's day, a refused save) stays.
+      if (state.screen !== "schedule" || state.error === before) state.error = null;
     } catch (error) {
       noteReadFailure(error);
     }
@@ -4376,7 +4407,8 @@ export function createController({
       show();
       return;
     }
-    if (SCHEDULE_DIALOGS.includes(state.dialog)) state.schedule = { ...state.schedule, drawer: null, checkInDrawer: null };
+    const ofSchedule = SCHEDULE_DIALOGS.includes(state.dialog);
+    if (ofSchedule) state.schedule = { ...state.schedule, drawer: null, checkInDrawer: null };
     // Keeping the account (or the roster entry, or not sending, or keeping the
     // invitation) goes back to the drawer it was asked from.
     if (
@@ -4390,11 +4422,13 @@ export function createController({
     }
     state.dialog = null;
     state.dialogContext = null;
+    if (ofSchedule) sayScheduleFailure();
     endNotifications();
     show();
   }
 
   function dismissError() {
+    if (state.error && state.error === scheduleError) scheduleWeek.failure = null;
     dropLocalRetry();
     dropRowRetry();
     state.error = null;
