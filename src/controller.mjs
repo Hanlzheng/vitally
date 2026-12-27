@@ -2169,14 +2169,24 @@ export function createController({
   // Post an update's table: a workspace admin's, cleared or not. Like the
   // Roster's list, a first read that fails marks it failed, and one that
   // loaded once keeps what it shows. It throws, for loadData and refresh.
+  // Reads can overlap (opening Delete starts one, and so does the delete), so
+  // each has a number: an answer or a failure that comes after a later read's
+  // answer is dropped. One is never dropped for a read still out, because its
+  // caller may need the rows now (takeUpdateConflict).
+  let postedReads = 0;
+  let postedReadApplied = 0;
   async function readPostedUpdates() {
     if (!staffWindow() || !workspaceAdmin(state.principal)) return;
+    const number = (postedReads += 1);
     try {
       const rows = await store.listPostedUpdates();
+      if (number < postedReadApplied) return;
+      postedReadApplied = number;
       state.postedUpdates = Array.isArray(rows) ? rows : [];
       state.lists = { ...state.lists, postedUpdates: "ready" };
       noteConnected();
     } catch (error) {
+      if (number < postedReadApplied) return;
       if (state.lists.postedUpdates !== "ready") state.lists = { ...state.lists, postedUpdates: "failed" };
       throw error;
     }

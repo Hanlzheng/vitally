@@ -8124,8 +8124,13 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   color: var(--vt-primary);
   padding: 8px 10px;
 }
-/* Three buttons a row: the wide table needs 1049 px of its 1060 (measured). */
+/* Three buttons a row, and counts of an audience in three digits: the wide
+   table needs 1049 px of its 1060 with every count 888/888 (measured). */
 @container updates-table (min-width: 1060px) {
+  .updates-table :is(thead, tbody) :is(th, td) {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
   .update-row-actions .btn.text {
     padding: 8px 5px;
   }

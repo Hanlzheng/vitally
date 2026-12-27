@@ -8559,6 +8559,81 @@ test("posted updates: an action whose answer was lost is retried with the same r
   controller.stop();
 });
 
+// Holds the next table read: `release` answers it with the rows as they were
+// when it started, or fails it with the error given.
+function holdNextPostedRead(store) {
+  const read = store.listPostedUpdates;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  store.listPostedUpdates = async () => {
+    store.listPostedUpdates = read;
+    const rows = await read();
+    const error = await gate;
+    if (error) throw error;
+    return rows;
+  };
+  return { release: (error = null) => release(error) };
+}
+
+test("posted updates: a table read answered after a newer one changes nothing", async () => {
+  const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1"), postedRow("u-2")] });
+  // Opening Delete starts a read; the delete and its own re-read finish first.
+  controller.openDialog("delete-update", { updateId: "u-1" });
+  const held = holdNextPostedRead(store);
+  const opening = controller.loadPostedUpdates();
+  const act = store.updateAction;
+  store.updateAction = async (request) => {
+    const receipt = await act(request);
+    store.postedUpdates = store.postedUpdates.filter((entry) => entry.id !== request.updateId);
+    return receipt;
+  };
+  assert.equal((await controller.updateAction("u-1", "DELETE")).status, "deleted");
+  const ids = () => controller.getState().postedUpdates.map((entry) => entry.id);
+  assert.deepEqual(ids(), ["u-2"]);
+  held.release();
+  await opening;
+  assert.deepEqual(ids(), ["u-2"], "the deleted row stays gone");
+  controller.stop();
+});
+
+test("posted updates: an older read that fails after a newer one says nothing", async () => {
+  const store = adminStaffStore({ postedUpdates: [postedRow("u-1")] });
+  const { controller } = build({ store });
+  await controller.start();
+  controller.navigate("office-updates");
+  const held = holdNextPostedRead(store);
+  const older = controller.loadPostedUpdates();
+  await controller.loadPostedUpdates();
+  held.release(domainError("OFFLINE"));
+  await older;
+  const state = controller.getState();
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  assert.equal(state.lists.postedUpdates, "ready");
+  assert.equal(state.postedUpdates.length, 1);
+  controller.stop();
+});
+
+test("posted updates: a read is used while a newer one is still out, and kept when that one fails", async () => {
+  const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", { revision: 3 })] });
+  const older = holdNextPostedRead(store);
+  store.postedUpdates[0].revision = 4;
+  const first = controller.loadPostedUpdates();
+  const newer = holdNextPostedRead(store);
+  const second = controller.loadPostedUpdates();
+  older.release();
+  await first;
+  assert.equal(controller.getState().postedUpdates[0].revision, 4);
+  newer.release(domainError("OFFLINE"));
+  await second;
+  const state = controller.getState();
+  assert.equal(state.postedUpdates[0].revision, 4);
+  assert.equal(state.error.code, "OFFLINE", "the newest read's failure is said");
+  controller.stop();
+});
+
 test("posted updates: Publish again sends POST with the row's revision, and a lost answer is resent unchanged", async () => {
   const { store, controller } = await onUpdatesScreen({
     postedUpdates: [postedRow("u-3", { status: "unpublished", revision: 4, unpublishedAt: "2026-11-12T15:00:00Z" })],
