@@ -14,8 +14,8 @@
 
 ## 3. Workload and Follow-ups
 
-- [ ] 3.1 List a case in corrections, uncounted, in its reviewer's Workload row, with Reassign
-- [ ] 3.2 Name the preparer in the withdrawal notice from corrections
+- [x] 3.1 List a case in corrections, uncounted, in its reviewer's Workload row, with Reassign
+- [x] 3.2 Name the preparer in the withdrawal notice from corrections
 
 ## 4. Browser story and documentation
 
