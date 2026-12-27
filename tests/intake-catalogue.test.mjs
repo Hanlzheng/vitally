@@ -14,7 +14,7 @@ import { makeSampleAnswers } from "../src/sample-data.mjs";
 import { INTAKE_VALUE_CASES, VALUE_CASES_TAX_YEAR } from "./support/intake-value-cases.mjs";
 import { setHantMap } from "../src/hant.mjs";
 import HANT_MAP from "../src/zh-hant.mjs";
-import { withholdInvalid } from "../src/intake-form.mjs";
+import { renderQuestion, withholdInvalid } from "../src/intake-form.mjs";
 
 const q = (id) => findQuestion(2, id);
 
@@ -1007,6 +1007,12 @@ test("tax year 2026 asks the work states", () => withTaxYear(2026, () => {
   assert.deepEqual(work.options.map((o) => o.value), ["pa", "nj", "de", "ny", "other", "none", "not_sure"]);
   assert.equal(wording(work, { answers: { marital_status: "married" } }), "In which states did you or your spouse work in 2026?");
   assert.equal(wording(work, { answers: {} }), "In which states did you work in 2026?");
+  assert.equal(wording(work, { variant: "senior", answers: { marital_status: "married" } }), "In 2026, which states did you or your spouse work in?");
+  const jointTip = /Include the states where you and your spouse worked\. If neither of you worked, choose &quot;Did not work\.&quot;/;
+  for (const variant of ["general", "senior"]) {
+    assert.match(renderQuestion(work, null, { variant, answers: { marital_status: "married" } }), jointTip, variant);
+    assert.doesNotMatch(renderQuestion(work, null, { variant, answers: { marital_status: "never_married" } }), jointTip, variant);
+  }
   const missing = missingToSubmit(2, {});
   assert.ok(missing.includes("work_states"));
   assert.ok(!missing.includes("work_states_other"));
@@ -1034,8 +1040,18 @@ test("the split tip shows only for a split refund", () => withTaxYear(2026, () =
     assert.equal(tips[variant][0].showIf, undefined, variant);
     assert.deepEqual(tips[variant][1].showIf, [{ field: "refund_method", op: "eq", value: "split" }], variant);
   }
-  assert.match(tips.general[0].en, /not permission to take money/);
-  assert.match(tips.senior[0].en, /does not let us take money/);
+  const hints = {
+    general: {
+      en: "This is only your preference, not permission to take money from your account. Staff will confirm the amount and date with you before any payment.",
+      zh: "这只是您的意愿，并不是授权我们扣款。在任何付款之前，工作人员都会先与您确认金额和日期。",
+    },
+    senior: {
+      en: "This only tells us what you prefer. It does not let us take money from your account. Before any payment, staff will check the amount and date with you.",
+      zh: "这只是问问您的想法，不是同意我们扣钱。付钱之前，工作人员会先和您确认金额和日期。",
+    },
+  };
+  for (const [variant, hint] of Object.entries(hints))
+    for (const lang of ["en", "zh"]) assert.equal(tips[variant][0][lang], hint[lang], `${variant} ${lang}`);
 }));
 
 test("tax year 2025 asks neither", () => withTaxYear(2025, () => {

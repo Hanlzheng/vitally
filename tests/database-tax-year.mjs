@@ -262,7 +262,7 @@ test("the database resolves year rules with the case's tax year", async (t) => {
 
     await t.test("PCDC's own questions from tax year 2026", async () => {
       // intake_missing over the stored case, contacts included, at its own tax year.
-      const missingOf = async (caseId) =>
+      const missingWithContacts = async (caseId) =>
         (
           await f.sql(
             `select vitally_private.intake_missing(c.intake_version, c.answers, coalesce((select jsonb_strip_nulls(jsonb_build_object(
@@ -290,7 +290,7 @@ test("the database resolves year rules with the case's tax year", async (t) => {
         const { work_states: _states, ...noStates } = complete;
         const unanswered = await emptyDraft();
         await save(unanswered, noStates);
-        assert.deepEqual(await missingOf(unanswered), ["work_states"]);
+        assert.deepEqual(await missingWithContacts(unanswered), ["work_states"]);
         await assert.rejects(submit(unanswered), rejected("VALIDATION"));
 
         // Tax year 2025 asks none of them; 2026 asks both required ones.
@@ -322,7 +322,7 @@ test("the database resolves year rules with the case's tax year", async (t) => {
 
         const unsure = await emptyDraft();
         await save(unsure, { ...complete, work_states: ["not_sure"], same_bank_account: "no" });
-        assert.deepEqual(await missingOf(unsure), []);
+        assert.deepEqual(await missingWithContacts(unsure), []);
         await submit(unsure);
         assert.equal(await stageOf(unsure), "received");
 
@@ -331,7 +331,7 @@ test("the database resolves year rules with the case's tax year", async (t) => {
         await save(changed, complete);
         await save(changed, { refund_method: "other", payment_method: "other" });
         assert.equal((await storedAnswers(changed)).same_bank_account, "yes");
-        assert.deepEqual(await missingOf(changed), []);
+        assert.deepEqual(await missingWithContacts(changed), []);
         await submit(changed);
         assert.equal((await storedAnswers(changed)).same_bank_account, "yes");
 

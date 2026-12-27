@@ -332,6 +332,8 @@ test("PCDC's own questions are exported", () => {
   const rows = rowsFor(asked);
   assert.equal(rows.find((r) => r[2] === "work_states")[4], "Pennsylvania (PA); New Jersey (NJ)");
   assert.equal(rows.find((r) => r[2] === "same_bank_account")[4], "Yes");
+  const elsewhere = rowsFor({ ...asked, work_states: ["pa", "other"], work_states_other: "Maryland" });
+  assert.equal(elsewhere.find((r) => r[2] === "work_states_other")?.[4], "Maryland");
   const hidden = rowsFor({ ...asked, refund_method: "other", payment_method: "other" });
   assert.equal(hidden.find((r) => r[2] === "same_bank_account"), undefined);
 });

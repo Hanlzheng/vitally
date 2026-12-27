@@ -2260,6 +2260,11 @@ test("PCDC's own questions in the staff answers", () => withTaxYear(2026, () => 
   const bare = panel({ refund_method: "direct_deposit" }, "work_states", "same_bank_account");
   assert.match(states(bare)[0], /^<div class="detail-row is-missing">.*<strong>Not answered<\/strong>/);
   assert.match(bare, /<div class="detail-row is-missing"><span>[^<]*same bank account[^<]*<\/span><strong>Not answered<\/strong>/i);
+
+  const answered = panel({ refund_method: "direct_deposit", same_bank_account: "yes" });
+  assert.match(answered, /<div class="detail-row"><span>May we use the same bank account for your federal, state and city taxes\?<\/span><strong>Yes<\/strong>/);
+  const unasked = panel({ refund_method: "other", payment_method: "other", same_bank_account: "yes" });
+  assert.doesNotMatch(unasked, /same bank account/i);
 }));
 
 test("a viewer who may not see contact details gets the phones locked in the answers, and no best time or note", () => {

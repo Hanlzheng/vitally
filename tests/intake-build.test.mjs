@@ -1117,7 +1117,7 @@ const withoutRev2026 = (catalogue) => ({
   })),
 });
 
-test("catalogueFor(2026) names 2026 where the fixture names 2025, apart from the Rev. 10-2026 changes", () => {
+test("catalogueFor(2026) names 2026 where the fixture names 2025, apart from the Rev. 10-2026 changes and PCDC's own questions", () => {
   const moved = JSON.parse(
     JSON.stringify(TY2025_FIXTURE).replaceAll("2025", "2026").replaceAll("2027", "2028").replaceAll("2023", "2024"),
   );

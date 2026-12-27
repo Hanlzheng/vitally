@@ -17,7 +17,9 @@ const passesEveryCheck = (answers, { notAsked = [] } = {}) => {
 test("a version-2 sample passes every value check and leaves nothing to answer", () => {
   // The default sample completes a draft in every supported tax year; with
   // `taxYear` it holds only that year's questions (add-13614c-rev-10-2026,
-  // ruling R8): tax year 2026 doesn't ask evt_energy.
+  // ruling R8): tax year 2026 doesn't ask evt_energy. Tax year 2025 asks
+  // neither of PCDC's own questions, work_states and same_bank_account (#334),
+  // which start with 2026.
   for (const year of [2025, 2026])
     withTaxYear(year, () => {
       for (const seed of [0, 7])
