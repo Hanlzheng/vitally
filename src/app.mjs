@@ -1475,7 +1475,7 @@ if (!config?.configured) {
     SUBMIT_REVIEW:
       "Preparation is recorded as complete. The case is waiting for a reviewer.",
     RESUBMIT_REVIEW:
-      "The corrections are recorded. The case is waiting for a reviewer.",
+      "The corrections are recorded, and the case is back in review.",
     REQUEST_CORRECTIONS: "The preparer was asked for corrections.",
     APPROVE_REVIEW: "The review result is recorded.",
     RECORD_REVIEW_CONTACT: "The conversation is recorded.",

@@ -36,6 +36,7 @@ import {
   contactsPanel,
   logContactForm,
   mayEditContact,
+  CORRECTIONS_READ_ONLY,
   taskContacts,
   outcomeGroup,
   shadedPanel,
@@ -4046,4 +4047,87 @@ test("the reviewer questionnaire has one Remarks preview, under the Remarks box"
   const html = stepFor(REVIEWING, MORGAN);
   assert.equal((html.match(/data-remarks-preview/g) ?? []).length, 1);
   assert.match(html, /name="remarks"[^>]*><\/textarea><\/label><div class="remarks-preview" data-remarks-preview><div data-remarks-print hidden><span>Prints on the Exit Form as:<\/span><p data-remarks-lines><\/p><\/div><p class="field-note" data-remarks-cut role="status"><\/p><\/div>/);
+});
+
+// ---------------------------------------------------------------------------
+// Keep the reviewer through corrections (design D3, D7, D8)
+// ---------------------------------------------------------------------------
+
+const correctingCase = (over = {}) =>
+  v2Case({
+    stage: "corrections_required",
+    preparationVersion: 1,
+    preparerId: "alex",
+    reviewerId: "morgan",
+    participants: ["alex"],
+    reviews: [reviewRow({ status: "corrections_requested", findings: "Fix the W-2 wages." })],
+    contacts: [contactEntry({ loggedByPersonId: "morgan" })],
+    labels: [CITY],
+    ...over,
+  });
+// Everything left open from the review: both card forms and the label menu.
+const leftOpen = {
+  openPanels: ["edit-contact", "contact-edit:c1"],
+  labels: WORKSPACE_LABELS,
+  labelMenu: { caseId: "case-a", search: "", editing: null },
+  openMenu: "doc-photo-id-taxpayer",
+};
+const CHANGES_THE_CASE =
+  /data-case-action="(UPDATE_CONTACT|RECORD_MATERIALS|SET_DOCUMENT_CARD|SET_DOCUMENT_GROUP|RESUBMIT_REVIEW)"|toggle-edit-contact|toggle-contact-edit|contact-new|contact-edit-c1|data-action="(mark-card|move-card|open-label-menu|toggle-case-label|create-label|edit-label)"|Remove label|id="(contact-form|label-search)"/;
+const escaped = (text) => text.replaceAll("'", "&#39;");
+
+test("staffEligibility: during corrections the reviewer sees contact details and edits nothing", () => {
+  assert.equal(
+    CORRECTIONS_READ_ONLY,
+    "The preparer is making corrections. You can read this case; it comes back to you when they finish.",
+  );
+  const rights = staffEligibility(correctingCase(), MORGAN);
+  assert.equal(rights.seesContact, true);
+  for (const key of ["editContact", "recordMaterials", "markDocumentCard", "moveDocumentCard"])
+    assert.deepEqual(rights[key], { allowed: false, reason: CORRECTIONS_READ_ONLY }, key);
+  assert.equal(staffEligibility(correctingCase(), ALEX).editContact.allowed, true);
+});
+
+test("the case page offers the reviewer no change during corrections, and keeps everything readable", () => {
+  const html = renderStaffCase(correctingCase(), MORGAN, leftOpen);
+  assert.doesNotMatch(html, CHANGES_THE_CASE);
+  // The only boxes left are the materials', and each is disabled.
+  for (const box of html.match(/<input[^>]*name="received"[^>]*>/g)) assert.match(box, / disabled/);
+  assert.match(html, /Fix the W-2 wages\./);
+  assert.ok(nextStepPanel(html).includes(escaped(CORRECTIONS_READ_ONLY)), "the next step says why");
+  assert.doesNotMatch(nextStepPanel(html), /current preparer/);
+  assert.match(html, /class="phone-mask" id="contact-phone"/);
+  assert.match(html, /What the client told us/);
+  assert.match(html, /data-action="copy-contact"/);
+  assert.match(html, /City Tax/);
+  // In place of the Log contact form, the contact card and the materials card.
+  const tab = (name) => html.slice(html.indexOf(`id="case-panel-${name}"`));
+  assert.ok(tab("contacts").includes(escaped(CORRECTIONS_READ_ONLY)));
+  assert.equal(html.split(escaped(CORRECTIONS_READ_ONLY)).length - 1, 5, "next step, contact card, materials, documents, contacts");
+});
+
+test("the reviewer who is also an admin keeps every edit during corrections", () => {
+  const html = renderStaffCase(correctingCase(), { ...MORGAN, capabilities: ["review", "admin"] }, leftOpen);
+  assert.match(html, /contact-new/);
+  assert.match(html, /contact-edit-c1/);
+  assert.match(html, /data-case-action="UPDATE_CONTACT"/);
+  assert.match(html, /data-case-action="RECORD_MATERIALS"/);
+  assert.match(html, /data-action="toggle-case-label"/);
+  assert.ok(!html.includes(escaped(CORRECTIONS_READ_ONLY)));
+});
+
+test("a corrected case keeps the preparation tab and is not the reviewer's review work (D8)", () => {
+  const record = boardCase({ stage: "corrections_required", preparerId: "alex", reviewerId: "morgan", preparationVersion: 1 });
+  const mineOn = (status) => filterCases([record], { status, assignment: "mine" }, MORGAN);
+  assert.deepEqual(mineOn("preparation"), [record]);
+  assert.deepEqual(mineOn("review"), []);
+  const rights = staffEligibility(record, MORGAN);
+  assert.equal(rights.claimReview.allowed, false);
+  const html = renderStaffBoard([record], PEOPLE, {
+    person: MORGAN,
+    filters: { status: "preparation", assignment: "mine" },
+  });
+  assert.match(html, /VT-AAAA-1111/);
+  assert.doesNotMatch(html, /CLAIM_REVIEW/);
+  assert.doesNotMatch(nextStep(record, rights), /CLAIM_REVIEW/);
 });

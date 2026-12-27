@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   CATALOGUE, stepsFor, questionsFor, findQuestion, wording, isVisible, checkValue,
   missingToSubmit, isAnswered, CONTACT_FIELDS, serviceLabel, languageLabel, MATERIALS_ITEMS,
-  canSeeContact, substepsFor, findSubstep, substepOfQuestion, substepQuestions, visibleAnswers, isMemberId,
+  canSeeContact, canEditCase, readsOnly, substepsFor, findSubstep, substepOfQuestion, substepQuestions, visibleAnswers, isMemberId,
   memberNameParts, spouseShown, spouseOnReturn, substepTitleOf, leadOf, introOf,
   LANGUAGE_LETTERS, clientLanguages, languageLetters, languageNames, speaksLanguage, languageFilterLabels, languageSummary, languageOptions,
   resolveCatalogue, catalogueFor, useTaxYear, withTaxYear, activeTaxYear, CATALOGUE_SOURCE, offeredAnswers, isQuestionId,
@@ -196,6 +196,27 @@ test("empty strings and arrays are unanswered everywhere", () => {
   assert.ok(hh.includes("hh[0].dob"));
   for (const id of ["tp_first_name", "tp_dob", "best_contact_time", "hh", "tp_phone"])
     for (const empty of [null, "", []]) assert.equal(checkValue(q(id), empty), null, id);
+});
+
+test("canEditCase: the reviewer reads but does not edit during corrections", () => {
+  const at = (stage) => ({ stage, preparerId: "p", reviewerId: "r" });
+  const reviewer = { id: "r", capabilities: ["prepare", "review"] };
+  assert.equal(canEditCase(at("reviewing"), reviewer), true);
+  assert.equal(canEditCase(at("corrections_required"), reviewer), false);
+  assert.equal(canSeeContact(at("corrections_required"), reviewer), true);
+  assert.equal(canEditCase(at("corrections_required"), { id: "p", capabilities: ["prepare"] }), true);
+  assert.equal(canEditCase(at("corrections_required"), { id: "r", capabilities: ["review", "admin"] }), true);
+  assert.equal(canEditCase(at("preparing"), { id: "x", capabilities: ["prepare"] }), false);
+});
+
+test("readsOnly: only the case's reviewer, without office access, during corrections (074's reads_only)", () => {
+  const record = { stage: "corrections_required", preparerId: "p", reviewerId: "r" };
+  assert.equal(readsOnly(record, { id: "r", capabilities: ["review"] }), true);
+  assert.equal(readsOnly(record, { id: "r", capabilities: ["review", "followup"] }), false);
+  assert.equal(readsOnly(record, { id: "p", capabilities: ["prepare"] }), false);
+  assert.equal(readsOnly({ ...record, stage: "review_approved" }, { id: "r", capabilities: ["review"] }), false);
+  assert.equal(readsOnly({ ...record, reviewerId: null }, { id: null, capabilities: [] }), false);
+  assert.equal(readsOnly(record, null), false);
 });
 
 test("canSeeContact: office staff always, a volunteer only on their own case (D5, 013's works_on_case)", () => {
