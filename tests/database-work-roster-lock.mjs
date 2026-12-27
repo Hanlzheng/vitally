@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createDatabaseFixture, applyArgs, assistanceArgs } from "./support/database-fixture.mjs";
+import { createDatabaseFixture, applyArgs, assistanceArgs, PREPARER } from "./support/database-fixture.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
 
 // Migration 066 (#312): every path that gives a person work locks their
@@ -35,7 +35,7 @@ const rolesOf = async (f, personId) =>
     )
   ).roles;
 const caseOf = (f, caseId) =>
-  one(f, "select stage,preparer_id,revision from public.cases where id=$1", [caseId]);
+  one(f, "select stage,preparer_id,reviewer_id,revision from public.cases where id=$1", [caseId]);
 const itemOf = (f, itemId) =>
   one(f, "select status,assignee_person_id,revision from public.assistance_items where id=$1", [itemId]);
 const clientOf = async (f, caseId) =>
@@ -86,8 +86,8 @@ const call = (fn, args) => ({
   rpc: (client) => client.rpc(fn, args),
 });
 
-// The first call, in an open transaction as `userId`: its locks are held
-// until `commit`.
+// The first call, in an open transaction as `userId` (null: as the privileged
+// connection itself): its locks are held until `commit`.
 async function holdAs(userId, { text, values }) {
   const db = await openDatabase({ kind: "test" });
   let open = false;
@@ -95,10 +95,12 @@ async function holdAs(userId, { text, values }) {
     const pid = (await db.query("select pg_backend_pid() as pid")).rows[0].pid;
     await db.query("begin");
     open = true;
-    await db.query("select set_config('request.jwt.claims',$1,true)", [
-      JSON.stringify({ sub: userId, role: "authenticated" }),
-    ]);
-    await db.query("set local role authenticated");
+    if (userId) {
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({ sub: userId, role: "authenticated" }),
+      ]);
+      await db.query("set local role authenticated");
+    }
     const answer = (await db.query(text, values)).rows[0].answer;
     const finish = async (statement) => {
       if (!open) return;
@@ -269,6 +271,72 @@ test("a claim or an assignment and a Save that drops its role never both land (0
       assert.deepEqual(await rolesOf(f, member.personId), ["greeter"]);
       const after = await itemOf(f, itemId);
       assert.deepEqual([after.status, after.assignee_person_id], ["open", null]);
+    });
+
+    // 074: a resubmission gives the case back to its reviewer, under the same
+    // lock. Save refuses to drop the role while the reviewer holds the case, so
+    // the entry-first direction changes the entry directly.
+    const inCorrections = async (reviewer) => {
+      const caseId = await f.preparedCase();
+      await f.act(reviewer.client, caseId, "CLAIM_REVIEW", {});
+      await f.act(reviewer.client, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+      return caseId;
+    };
+    const resubmit = async (caseId) =>
+      call(
+        "vitally_apply_action",
+        applyArgs({
+          caseId,
+          revision: Number((await caseOf(f, caseId)).revision),
+          type: "RESUBMIT_REVIEW",
+          payload: { questionnaire: PREPARER, resolution: "Corrected and rechecked in external software." },
+        }),
+      );
+    const reviewsOf = async (caseId) =>
+      (
+        await f.sql(
+          "select reviewer_person_id,status from public.reviews where workspace_id=$1 and case_id=$2 order by preparation_version",
+          [f.workspaceId, caseId],
+        )
+      ).rows.map((row) => [row.reviewer_person_id, row.status]);
+
+    await t.test("resubmitted first: Save waits, then OPEN_WORK", async () => {
+      const member = await staff(["review"]);
+      const caseId = await inCorrections(member);
+      const { error } = await race(f, {
+        first: await resubmit(caseId),
+        firstUserId: f.preparerUserId,
+        second: await save(member.personId),
+        secondClient: sc,
+      });
+      refusedForOpenWork(error, `reviewing client ${await clientOf(f, caseId)}`);
+      assert.deepEqual(await rolesOf(f, member.personId), ["reviewer"]);
+      const after = await caseOf(f, caseId);
+      assert.deepEqual([after.stage, after.reviewer_id], ["reviewing", member.personId]);
+    });
+
+    await t.test("the entry changed first: the resubmission waits, then reads the committed entry", async () => {
+      const member = await staff(["review"]);
+      const caseId = await inCorrections(member);
+      const { error } = await race(f, {
+        first: {
+          fn: "a change of the reviewer's entry",
+          sql: {
+            text: `update public.roster_entries r set roles=array['greeter'] from public.workspaces w
+              where w.id=r.workspace_id and r.season=w.current_season and r.workspace_id=$1 and r.person_id=$2
+              returning r.roles as answer`,
+            values: [f.workspaceId, member.personId],
+          },
+        },
+        firstUserId: null,
+        second: await resubmit(caseId),
+        secondClient: f.preparer,
+      });
+      assert.equal(error, null, failure(error));
+      assert.deepEqual(await rolesOf(f, member.personId), ["greeter"]);
+      const after = await caseOf(f, caseId);
+      assert.deepEqual([after.stage, after.reviewer_id], ["review_ready", null]);
+      assert.deepEqual(await reviewsOf(caseId), [[member.personId, "corrections_requested"]], "no active review");
     });
   } finally {
     await f.close();
