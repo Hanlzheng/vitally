@@ -27,8 +27,8 @@ The Workload SHALL NOT show an hours column.
 - **THEN** they have no row
 
 #### Scenario: A role removed while holding a case
-- **WHEN** an admin unticks the Preparer role of a volunteer who is preparing VT-ABCD-EFGH, leaving them only Greeter
-- **THEN** the volunteer keeps a row tagged "Holds cases without the role", with Open 1, and expanding it lists VT-ABCD-EFGH with "No prepare role" and Reassign
+- **WHEN** a volunteer whose only role is Greeter is already the preparer of VT-ABCD-EFGH, which is at Filing in progress
+- **THEN** the volunteer has a row tagged "Holds cases without the role", with Open 1, and expanding it lists VT-ABCD-EFGH with "No prepare role" and Reassign
 
 #### Scenario: A former reviewer with a case in corrections
 - **WHEN** a volunteer whose only role is Greeter is already the reviewer of a case at Corrections in progress
