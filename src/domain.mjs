@@ -326,6 +326,11 @@ export function mustContactToWithdraw(record) {
   return ["review_approved", "ready_to_efile", "rejected"].includes(stage);
 }
 
+// The client's own stop-work notice from Corrections in progress, as the database
+// stores it: the case keeps its reviewer there, and the preparer is the one to tell.
+export const CORRECTIONS_NOTICE_REASON =
+  "The client withdrew the application during corrections: tell the preparer to stop work.";
+
 // The stored texts of the follow-up an admin's close before filing opens: one for a
 // withdrawal, one for any other reason from a signing hold. Follow-ups shows either
 // as stored, and tells them from the client's own stop-work notice by it.

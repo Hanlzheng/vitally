@@ -9905,6 +9905,22 @@ test("assignCase sends ASSIGN_CASE with the revision and holder the drawer opene
   controller.stop();
 });
 
+test("Reassign from a case waiting for corrections sends ASSIGN_CASE for the reviewer it showed", async () => {
+  const store = workloadStore();
+  store.records.set("case-w4", { id: "case-w4", reference: "VT-WORK-0004", stage: "corrections_required", revision: 9, answers: {}, preparerId: "v-2", reviewerId: "v-1" });
+  const { controller } = build({ store });
+  await controller.start();
+  controller.navigate("office-volunteers");
+  await controller.setVolunteerTab("workload");
+  controller.openAssign("case-w4", "reviewer");
+  assert.equal(controller.getState().dialogContext.holderId, "v-1");
+  const done = await controller.assignCase("v-2");
+  assert.equal(store.writes.at(-1).expectedRevision, 9);
+  assert.deepEqual(store.writes.at(-1).payload, { slot: "reviewer", personId: "v-2", expectedHolderId: "v-1" });
+  assert.equal(done.notice, "Assigned Riley Quinn as reviewer.");
+  controller.stop();
+});
+
 test("assignCase as reviewer says so", async () => {
   const store = workloadStore();
   store.records.set("case-w3", { id: "case-w3", reference: "VT-WORK-0003", stage: "prepared", revision: 5, answers: {}, preparerId: "v-1", reviewerId: null });
