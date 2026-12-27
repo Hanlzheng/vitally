@@ -2242,6 +2242,26 @@ test('"Not sure" is highlighted with the words and an icon, and counted', () => 
   assert.doesNotMatch(none, /not-sure-count|is-not-sure|not-sure-flag/);
 }));
 
+test("PCDC's own questions in the staff answers", () => withTaxYear(2026, () => {
+  const panel = (answers, ...drop) => v2Panel(without(v2Case({ answers }), ...drop));
+  const states = (html) => html.match(/<div class="detail-row[^"]*"><span>In which states did you work in 2026\?<\/span><strong>.*?<\/strong><\/div>/g) ?? [];
+
+  const two = panel({ work_states: ["pa", "nj"] });
+  assert.equal(states(two).length, 1);
+  assert.match(states(two)[0], /^<div class="detail-row"><span>[^<]*<\/span><strong>Pennsylvania \(PA\), New Jersey \(NJ\)<\/strong>/);
+  assert.doesNotMatch(two, /not-sure-count|is-not-sure|not-sure-flag/);
+
+  const unsure = panel({ work_states: ["pa", "not_sure"] });
+  assert.equal((unsure.match(/detail-row is-not-sure/g) ?? []).length, 1);
+  assert.match(states(unsure)[0], /^<div class="detail-row is-not-sure">.*Pennsylvania \(PA\), I&#39;m not sure<span class="not-sure-flag">.*? Not sure<\/span>/);
+  assert.match(unsure, /1 answer is "Not sure"\./);
+  assert.match(panel({ work_states: ["pa", "not_sure"], inc_tips: "not_sure" }), /2 answers are "Not sure"\./);
+
+  const bare = panel({ refund_method: "direct_deposit" }, "work_states", "same_bank_account");
+  assert.match(states(bare)[0], /^<div class="detail-row is-missing">.*<strong>Not answered<\/strong>/);
+  assert.match(bare, /<div class="detail-row is-missing"><span>[^<]*same bank account[^<]*<\/span><strong>Not answered<\/strong>/i);
+}));
+
 test("a viewer who may not see contact details gets the phones locked in the answers, and no best time or note", () => {
   const html = v2Panel(v2Case({ married: true }), null);
   assert.match(html, /Phone number<\/span><strong><span class="phone-mask is-locked"/);
