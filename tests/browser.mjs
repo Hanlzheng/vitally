@@ -11616,6 +11616,7 @@ test(
     const REVIEWER_MESSAGE = "Reviewers meet in the back room at 9:30, before the first clients arrive.";
     const ALL_TITLE = "Bring your signed Form 13615 to Saturday's training";
     const ALL_MESSAGE = "The front desk collects signed forms before training starts at 10 AM.";
+    const DRAFT_TITLE = "Office hours next week";
     const NEW_NAME = "Jordan Vale";
     // Keep at the top until a week from today, in New York.
     const today = nowInput().slice(0, 10);
@@ -11776,6 +11777,19 @@ test(
       await admin.getByRole("heading", { name: "Post an update", exact: true }).waitFor({ timeout: RENDER_MS });
       await waitForText(admin, "No updates yet. Posted updates and drafts appear here.");
       assert.equal((await admin.locator("#update-form-title").innerText()).trim(), "New update");
+      // Enter in Title saves a draft: it never posts to every volunteer.
+      await admin.locator("#update-kind-office_notice").check();
+      await admin.locator("#update-message").fill("Not ready to post.");
+      await admin.locator("#update-title").fill(DRAFT_TITLE);
+      const draftMark = await alertMark(admin);
+      await admin.locator("#update-title").press("Enter");
+      await toastSince(admin, "Draft saved.", draftMark);
+      await rowOf(admin, DRAFT_TITLE).locator(".update-status.draft").waitFor({ timeout: ARRIVAL_MS });
+      const { rows: afterEnter } = await fixture.database.sql(
+        "select title, status from public.posted_updates where workspace_id=$1",
+        [fixture.database.workspaceId],
+      );
+      assert.deepEqual(afterEnter, [{ title: DRAFT_TITLE, status: "draft" }], "Enter in Title did more than save a draft");
       await postUpdate(admin, {
         kind: "irs_policy",
         title: IRS_TITLE,

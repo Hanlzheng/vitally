@@ -545,7 +545,12 @@ test("a draft chosen in its menu opens its tab inside the press, with the keyboa
 test("the draft menus look like the buttons of their row and keep to 44px", () => {
   const css = stylesheet();
   assert.match(css, /\n\.draft-menu \.menu-button\s*\{[^}]*border:\s*1px solid var\(--vt-primary-line\)/);
-  assert.doesNotMatch(css.match(/\n\.draft-menu \.menu-button\s*\{([^}]*)\}/)[1], /height/);
+  // 44px comes from the shared menu button, and no draft-menu rule, the phone's included, sets another height.
+  assert.match(css, /--vt-tap:\s*44px;/);
+  assert.match(css, /\n\.menu-button\s*\{[^}]*min-height:\s*var\(--vt-tap\);/);
+  const own = [...css.matchAll(/\n\s*\.draft-menu \.menu-button\s*\{([^}]*)\}/g)];
+  assert.equal(own.length, 2);
+  for (const [, rule] of own) assert.doesNotMatch(rule, /height/);
   // Opened near the bottom of the window, the first choice's focus brings the rest in too.
   assert.match(css, /\n\.draft-menu \.menu-item:first-child\s*\{\s*scroll-margin-bottom:\s*96px;/);
 });

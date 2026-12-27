@@ -9,7 +9,7 @@ import { button, esc, icon } from "./ui.mjs";
 const each = (parts) => parts.filter(Boolean).join(" ");
 
 function menuItem(item, id) {
-  const { label, action, attrs = "", count, checked, indent = false, disabled = false, reason = "" } = item;
+  const { label, action, attrs = "", count, checked, indent = false, disabled = false, reason = "", lead = "", lang = "" } = item;
   const radio = typeof checked === "boolean";
   const classes = each(["menu-item", count === 0 && "is-zero", indent && "is-indented"]);
   // A refused item keeps the keyboard, so its reason can be reached, but
@@ -17,7 +17,9 @@ function menuItem(item, id) {
   const does = disabled ? 'aria-disabled="true"' : each([`data-action="${esc(action)}"`, attrs]);
   return `<button type="button" class="${classes}" id="${id}" role="${radio ? "menuitemradio" : "menuitem"}" ${does}${
     radio ? ` aria-checked="${checked}"` : ""
-  } tabindex="-1">${radio ? `<span class="menu-tick">${checked ? icon("check") : ""}</span>` : ""}<span class="menu-label">${esc(label)}${
+  } tabindex="-1">${radio ? `<span class="menu-tick">${checked ? icon("check") : ""}</span>` : ""}${
+    lead ? `<span class="sr-only">${esc(lead)}</span>` : ""
+  }<span class="menu-label"${lang ? ` lang="${esc(lang)}"` : ""}>${esc(label)}${
     reason ? `<small>${esc(reason)}</small>` : ""
   }</span>${count === undefined ? "" : `<span class="menu-count">${esc(count)}</span>`}</button>`;
 }
@@ -26,9 +28,10 @@ function menuItem(item, id) {
  * @param {object}  args
  * @param {string}  args.id        the button is `menu-<id>`, its list `menu-<id>-list`
  * @param {string}  args.label     the button's words
- * @param {object[]} args.items    `{label, action, attrs, count, checked, indent, disabled, reason}`;
+ * @param {object[]} args.items    `{label, action, attrs, count, checked, indent, disabled, reason, lead, lang}`;
  *   `attrs` is HTML the caller has already escaped. With `checked` a boolean the
- *   item is one of a set; without it, a plain action.
+ *   item is one of a set; without it, a plain action. `lead` is read before the
+ *   label and not seen; `lang` is the label's own language, not the lead's.
  * @param {boolean} args.on        tints the button: something other than the default is chosen
  * @param {string}  args.name      what the menu chooses, read before the label ("Language: Cantonese")
  * @param {string}  args.className for the wrapper

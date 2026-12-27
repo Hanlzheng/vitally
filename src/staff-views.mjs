@@ -1339,7 +1339,11 @@ const draftMenu = (id, label, forms, openMenu, data = "") =>
       return {
         label: language,
         action: "view-draft",
-        attrs: `${data}data-form="${form}" lang="${lang}" aria-label="${esc(`${label}, ${language}`)}"`,
+        attrs: `${data}data-form="${form}"`,
+        // Read as "Draft 13614-C, 繁體中文", with only the Chinese words marked
+        // as Chinese; seen as the language alone.
+        lead: `${label}, `,
+        lang,
       };
     }),
   });

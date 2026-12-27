@@ -26,8 +26,10 @@ const DAYS = Object.freeze([
 const frame = (state, body) =>
   `<main id="main" class="narrow" tabindex="-1">${pageHeader({ title: "My profile", checkIn: checkInControl(state) })}${body}</main>`;
 
-// A label at the left and its value or control at the right.
-const row = (label, content) => `<div class="profile-row"><span>${label}</span>${content}</div>`;
+// A label at the left and its value or control at the right. What the page only
+// shows is a description list, which ties each value to its label.
+const fact = (label, content) => `<div class="profile-row"><dt>${label}</dt><dd>${content}</dd></div>`;
+const facts = (...rows) => `<dl class="profile-facts">${rows.join("")}</dl>`;
 
 const field = (id, label, name, value, { type = "text", maxlength = 80, attrs = "" } = {}) =>
   `<div class="profile-row"${attrs}><label for="${id}">${label}</label><input id="${id}" name="${name}" type="${type}" value="${esc(
@@ -49,8 +51,10 @@ function detailsSection(p, busy) {
   const days = DAYS.map(([value, label]) => ({ value, label }));
   const rows = [
     field("my-profile-name", "Name", "name", p.name),
-    row("Email", `<div><strong>${esc(p.email ?? "")}</strong><small>Your email is how you sign in.</small></div>`),
-    row("Account", `<strong>${esc(accountLabel({ account: { status: p.accountStatus } }))}</strong>`),
+    facts(
+      fact("Email", `<strong>${esc(p.email ?? "")}</strong><small>Your email is how you sign in.</small>`),
+      fact("Account", `<strong>${esc(accountLabel({ account: { status: p.accountStatus } }))}</strong>`),
+    ),
     field("my-profile-phone", "Phone (optional)", "phone", p.phone, { type: "tel", maxlength: 30 }),
     choices("Works", "radio", "works", WORKS, [p.works || "on_site"]),
     choices("Languages", "checkbox", "languages", LANGUAGES, languages),
@@ -70,10 +74,10 @@ function seasonSection(p) {
     values?.length
       ? `<strong>${esc(values.map((value) => labelOf(all, value)).join(", "))}</strong>`
       : `<span class="muted">${none}</span>`;
-  return `<section class="panel my-profile-section" id="my-profile-season" aria-labelledby="my-profile-season-title"><h2 id="my-profile-season-title">This season</h2><p class="muted">Managed by the office</p>${row(
-    "Roles",
-    list(p.roles, ROLES, "No roles this season"),
-  )}${row("Certificates", list(p.certificates, CERTIFICATES, "None confirmed"))}</section>`;
+  return `<section class="panel my-profile-section" id="my-profile-season" aria-labelledby="my-profile-season-title"><h2 id="my-profile-season-title">This season</h2><p class="muted">Managed by the office</p>${facts(
+    fact("Roles", list(p.roles, ROLES, "No roles this season")),
+    fact("Certificates", list(p.certificates, CERTIFICATES, "None confirmed")),
+  )}</section>`;
 }
 
 // Your shifts this week (change add-volunteer-schedule, design D8): read on

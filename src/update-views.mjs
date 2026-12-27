@@ -280,11 +280,13 @@ function updateForm(state) {
       "Clears every read and confirmation, so everyone sees it as new.",
     ),
   )}`;
-  // Enter in a field presses the form's first submit button. That is a hidden
-  // Save draft, so Enter never posts to every volunteer.
+  // Enter in a field presses the form's first submit button. That is a Save
+  // draft out of sight, so Enter never posts to every volunteer. It is clipped,
+  // not `hidden`: some versions of Safari pass over a submit button that isn't
+  // rendered and press the next one, which posts.
   const submits = editingPosted || editingUnpublished
     ? `<button type="submit" class="btn primary" name="intent" value="post" id="update-post"${busy}>Save changes</button>`
-    : `<button type="submit" name="intent" value="draft" hidden${busy}></button><button type="submit" class="btn primary" name="intent" value="post" id="update-post"${busy}>${icon(
+    : `<button type="submit" class="sr-only" name="intent" value="draft" tabindex="-1" aria-hidden="true"${busy}></button><button type="submit" class="btn primary" name="intent" value="post" id="update-post"${busy}>${icon(
         "megaphone",
       )} Post update</button><button type="submit" class="btn text" name="intent" value="draft" id="update-draft"${busy}>Save draft</button>`;
   const actions = `<div class="update-actions">${submits}${when(editing, button("Cancel", "cancel-update-edit", "text"))}</div>`;

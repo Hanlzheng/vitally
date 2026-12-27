@@ -63,6 +63,16 @@ test("the email is text with its hint, and the form sends only the person's own 
   assert.ok(!page({ email: "<img src=x>" }).includes("<img"));
 });
 
+test("what the page only shows is tied to its label", () => {
+  const facts = [...page({ certificates: [] }).matchAll(/<dl class="profile-facts">(.*?)<\/dl>/g)].map(([, list]) =>
+    [...list.matchAll(/<div class="profile-row"><dt>(.*?)<\/dt><dd>(.*?)<\/dd><\/div>/g)].map(([, label, value]) => [label, text(value).trim()]),
+  );
+  assert.deepEqual(facts, [
+    [["Email", "mira@example.org Your email is how you sign in."], ["Account", "Active"]],
+    [["Roles", "Preparer"], ["Certificates", "None confirmed"]],
+  ]);
+});
+
 test("two columns: the details, then the season, the shifts and Form 13615", () => {
   const html = page();
   const [left, right] = html.split('<div class="profile-side">');

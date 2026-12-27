@@ -2750,7 +2750,11 @@ test("each draft menu offers its form's languages, as actions named by form and 
       const attr = (name) => html.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? null;
       assert.equal(attr("role"), "menuitem");
       assert.equal(attr("aria-checked"), null, "an action is never shown as chosen");
-      return [attr("data-draft"), attr("data-form"), attr("lang"), attr("aria-label"), html.match(/menu-label">([^<]*)</)[1]];
+      // Read whole, with only the language's own words in that language.
+      assert.equal(attr("aria-label"), null);
+      const [, lead, lang, language] = html.match(/tabindex="-1"><span class="sr-only">([^<]*)<\/span><span class="menu-label" lang="([^"]*)">([^<]*)<\/span><\/button>$/);
+      assert.equal(html.match(/ lang=/g).length, 1);
+      return [attr("data-draft"), attr("data-form"), lang, lead + language, language];
     });
   const staffPage = (record, openMenu, person) => renderStaffCase(record, person, { openMenu });
   const officePage = (record, openMenu, person) => renderAdminCase(record, { person, openMenu });

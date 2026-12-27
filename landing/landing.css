@@ -450,6 +450,7 @@ html{scroll-padding-top:var(--training-strip)}
   position:sticky;top:0;z-index:19;height:var(--training-strip);padding:0 12px;
   background:#fef3c7;color:#92400e;font-size:14px;font-weight:600;
   line-height:var(--training-strip);text-align:center;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
 }
 @media(max-width:399px){.training-strip{font-size:13px}}
 @media print{:root:has(.training-strip:not([hidden])){--training-strip:0px}.training-strip{display:none!important}}

@@ -393,7 +393,7 @@ volunteer and office pages):
 - **Materials received** (D9): the eleven `MATERIALS_ITEMS`, saved with RECORD_MATERIALS by
   anyone who passes `canSeeContact`, read-only for everyone else.
 - **The draft menus** (`draftTools` in `src/staff-views.mjs`), one for each form: Draft 13614-C in
-  three languages (`#menu-draft-13614c`) and Draft Form 14446 in two (`#menu-draft-14446`), after the
+  three languages (`#menu-draft-13614c`) and Draft 14446 in two (`#menu-draft-14446`), after the
   claim. Their choices (`view-draft`) exist only while the menu is open. Only for people who pass
   `canSeeContact`, because the draft prints the phones. `viewDraft` (`app.mjs`) makes a 13614-C only for a staff window (`isStaffWindow`: a staff account); for anyone else it returns before any tab opens, with no tab, link or error. `writeTab(tab, text, kind)` titles the tab by form: `draft.tab_title` ("Draft 13614-C"), `draft14446.tab_title` ("Draft Form 14446"), or "Exit Form" for `kind: "exit-form"` (staff only, so English), which all the Exit Form's tabs pass (#122).
 

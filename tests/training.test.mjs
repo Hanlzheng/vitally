@@ -92,6 +92,14 @@ test("the landing page holds the strip hidden, in the app's words", async () => 
   assert.deepEqual(LANDING_TEXT[EN], { "zh-Hans": ZH, "zh-Hant": HANT });
 });
 
+test("the strip is one line that can't widen the page, in the app and on the landing page", async () => {
+  for (const path of ["src/styles.css", "landing/landing.css"]) {
+    const rule = (await read(path)).match(/\n\.training-strip\s*\{([^}]*)\}/)[1];
+    for (const line of [/height:\s*var\(--training-strip\)/, /white-space:\s*nowrap/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/])
+      assert.match(rule, line, `${path} ${line}`);
+  }
+});
+
 test("the landing page shows the strip only for training: true", async () => {
   const script = await read("landing/landing.mjs");
   const source = script.match(/async function showTraining\(\) \{[^]*?\n\}\n/)[0];

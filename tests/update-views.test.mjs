@@ -262,12 +262,19 @@ test("Post update comes before Save draft, and Enter still saves a draft", () =>
   for (const updateEditing of [null, { id: "r-1", revision: 1, status: "draft" }]) {
     const html = renderPostUpdatePage(adminState({ updateEditing }));
     assert.ok(html.indexOf("Post update</button>") < html.indexOf(">Save draft</button>"));
-    // Enter in a field presses the form's first submit button: a hidden one
-    // that saves a draft, so nothing is posted by accident.
-    // The two in sight have ids, so a redraw never looks for the hidden one.
+    // Enter in a field presses the form's first submit button: one out of
+    // sight that saves a draft, so nothing is posted by accident. It is
+    // rendered, because some versions of Safari pass over one that isn't.
+    // The two in sight have ids, so a redraw never looks for that one.
     assert.match(html, /value="post" id="update-post"[\s\S]*value="draft" id="update-draft"/);
     const [first] = html.match(/<button type="submit"[^>]*>/);
-    assert.match(first, /name="intent" value="draft" hidden/);
+    assert.match(first, /class="sr-only" name="intent" value="draft" tabindex="-1" aria-hidden="true">$/);
+    assert.doesNotMatch(first, / hidden| id=/);
+    // While a save runs Enter submits nothing.
+    const busy = renderPostUpdatePage(adminState({ updateEditing, busy: true }));
+    const submits = busy.match(/<button type="submit"[^>]*>/g);
+    assert.equal(submits.length, 3);
+    for (const submit of submits) assert.match(submit, / disabled>$/);
   }
   for (const status of ["posted", "unpublished"])
     assert.equal(renderPostUpdatePage(adminState({ updateEditing: { id: "r-1", revision: 2, status } })).match(/type="submit"/g).length, 1, status);

@@ -24,6 +24,16 @@ test("a filter menu shows its choice, counts and tick", () => {
   assert.match(html, /Mandarin<\/span><span class="menu-count">0<\/span>/);
 });
 
+test("an item's words before its label are read, not seen, and in the page's language", () => {
+  const draw = (item) => menu({ id: "x", label: "X", open: true, items: [{ label: "繁體中文", action: "go", ...item }] });
+  assert.match(
+    draw({ lead: "Draft <1>, ", lang: "zh-Hant" }),
+    /tabindex="-1"><span class="sr-only">Draft &lt;1&gt;, <\/span><span class="menu-label" lang="zh-Hant">繁體中文<\/span><\/button>/,
+  );
+  // Without them, nothing is added to an item.
+  assert.match(draw({}), /role="menuitem" data-action="go" tabindex="-1"><span class="menu-label">繁體中文<\/span><\/button>/);
+});
+
 test("a closed menu draws no choices", () => {
   const html = languages({ open: false });
   assert.doesNotMatch(html, /role="menu"/);

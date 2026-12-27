@@ -112,6 +112,10 @@ html {
   line-height: var(--training-strip);
   text-align: center;
   white-space: nowrap;
+  /* One line at 320px in all three languages. Text made larger on its own is
+     cut here, so it can't widen the page or change the height. */
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @media (max-width: 399px) {
   .training-strip {
@@ -6897,7 +6901,8 @@ textarea::placeholder {
   width: 200px;
 }
 /* Opening focuses the first choice: near the bottom of the window, that brings
-   the two under it in as well. */
+   the two under it in as well: 2 x 44px, the list's 6px padding and 1px border,
+   and 1px to spare. */
 .draft-menu .menu-item:first-child {
   scroll-margin-bottom: 96px;
 }
@@ -9044,7 +9049,11 @@ fieldset.profile-row {
   min-height: 36px;
   padding: 0;
 }
-.profile-row > :is(label, legend, span:first-child) {
+.profile-facts,
+.profile-row > dd {
+  margin: 0;
+}
+.profile-row > :is(label, legend, dt) {
   font-size: 15px;
   color: var(--vt-muted);
 }
