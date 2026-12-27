@@ -3116,6 +3116,21 @@ async function runPermutation(t, roles) {
         !duringCorrections.includes(FINDINGS),
         "the reviewer's findings reached the client window",
       );
+      // The Reviewer keeps the case through the corrections (074): they read
+      // it, with the reason, and the Contacts tab offers no form.
+      const readOnlyReason = "The preparer is making corrections.";
+      await waitForText(staff, readOnlyReason, RENDER_MS);
+      await shoot(staff, "staff-case-corrections-reviewer");
+      await openCaseTab(staff, "contacts");
+      const contactsTab = staff.locator("#case-panel-contacts");
+      assert.ok((await contactsTab.innerText()).includes(readOnlyReason), "the Contacts tab does not say why it is read-only");
+      assert.equal(
+        await contactsTab.locator("form.contact-form").count(),
+        0,
+        "the reviewer is offered Log contact while the preparer makes corrections",
+      );
+      await shoot(staff, "staff-case-corrections-reviewer-contacts");
+      await openCaseTab(staff, "overview");
 
       await use("preparer", classReference);
       await waitForText(staff, "Corrections the reviewer asked for", RENDER_MS);
@@ -3137,7 +3152,7 @@ async function runPermutation(t, roles) {
             .fill(CORRECTION_NOTE, { timeout: CLICK_MS });
           await fillPreparer(staff, { confirmedMethod: "email" });
         },
-        { badge: "Pending review" },
+        { badge: "Review in progress" },
       );
       assert.equal(
         (
@@ -3151,14 +3166,16 @@ async function runPermutation(t, roles) {
         "the resubmission did not store its own questionnaire",
       );
 
+      // The case is back with the same reviewer: nothing to claim.
       await use("reviewer", classReference);
-      await act(staff, "CLAIM_REVIEW", { badge: "Review in progress" });
+      await waitForBadge(staff, "Review in progress");
       // The reviewer form is in "Your next step", above Approve, never in a
       // dialog. Local SIT gets an amount and nothing else: the approval is
       // refused with a sentence naming it, and that group is open again.
       const approveButton = staff.locator('button[type="submit"][data-case-action="APPROVE_REVIEW"]');
       await approveButton.waitFor({ state: "visible", timeout: RENDER_MS });
       await waitForQuiet(staff);
+      assert.equal(await caseActionCount(staff, "CLAIM_REVIEW"), 0, "the reviewer is asked to claim the review again");
       const placement = await staff.evaluate(() => {
         const button = document.querySelector('button[type="submit"][data-case-action="APPROVE_REVIEW"]');
         const last = document.querySelector('[id="field-rev-remarks"]');

@@ -433,8 +433,12 @@ volunteer and office pages):
   "Contact details are shown to the office, and to the preparer and reviewer once the case is
   claimed." and the contact questions are left out of the answers. Staff edit the best time and
   the note ("Edit best time", UPDATE_CONTACT), never a phone.
+- **Read-only during corrections.** Who may change a case they can see is `canEditCase(record,
+  person)`. It is false for the case's reviewer while the preparer makes corrections, unless they
+  are office staff (`readsOnly`, both in `src/intake-catalogue.mjs`). That reviewer reads the whole
+  case and gets no form or button that changes it, with one reason (`CORRECTIONS_READ_ONLY`).
 - **Materials received** (D9): the eleven `MATERIALS_ITEMS`, saved with RECORD_MATERIALS by
-  anyone who passes `canSeeContact`, read-only for everyone else.
+  anyone who passes `canEditCase`, read-only for everyone else.
 - **The draft menus** (`draftTools` in `src/staff-views.mjs`), one for each form: Draft 13614-C in
   three languages (`#menu-draft-13614c`) and Draft 14446 in two (`#menu-draft-14446`), after the
   claim. Their choices (`view-draft`) exist only while the menu is open. Only for people who pass
@@ -970,7 +974,8 @@ selectable (a note in the dialog says why). An admin records and verifies docume
 and a documents Hold. In All cases' stage menu, Waiting for documents sits under Waiting on client, Hold
 under Needs attention, and Closed has a reason filter (with "No reason" for older cases).
 Follow-ups gains the kinds "Waiting for documents", "Hold" and "Withdrawn" (the
-`withdrawal_notice` task, "The client withdrew; tell <name> to stop work.", or, for an admin's
+`withdrawal_notice` task, "The client withdrew; tell <name> to stop work." (the reviewer, or the
+preparer when there is none or the client withdrew during corrections), or, for an admin's
 close before filing, "The client withdrew; make sure the return is not transmitted in TaxSlayer."
 (reason Withdrawn) or "The case was closed before filing; make sure the return is not transmitted
 in TaxSlayer." (any other reason from a signing hold), told apart by the notice's stored text, which the list summary carries as
@@ -1144,7 +1149,8 @@ side is in [Database: case labels](database.md#case-labels). The rules that deci
 live in [`src/case-labels.mjs`](../../src/case-labels.mjs); the database decides what is allowed.
 
 - **`src/case-labels.mjs`** is pure: `LABEL_COLORS`, `canLabelCase(record, person)` (an `admin` or
-  `followup` person, or the case's preparer or reviewer, on a case that is not closed),
+  `followup` person, or the case's preparer or reviewer, on a case that is not closed; not the
+  reviewer during corrections),
   `canManageLabels(person)` (`admin`), `sortLabels` and `labelNameTaken` (equal ignoring case).
 - **Chips.** `labelChip` in `ui.mjs` draws a label as a colored chip. The case page's card
   (`caseLabels` in `staff-views.mjs`) shows the case's chips, with a remove button
@@ -1195,7 +1201,8 @@ database side is in [Database: the contact log](database.md#the-contact-log).
   (`syncContactForms` in `app.mjs`), and an incoming contact has neither. With `contact` it
   edits that entry ("Save changes"). It is rendered by:
   - the **Contacts tab** (`contactsPanel`, in both `renderStaffCase` and `renderAdminCase`): Copy
-    all, the form, then the entries newest first with Copy, Edit and an "Earlier versions" list;
+    all, the form, then the entries newest first with Copy, Edit and an "Earlier versions" list
+    (the case's reviewer gets the reason instead of the form, and no Edit, during corrections);
   - the case page's **Follow-up tab** and the office queue's **Log contact** drawer, inside each
     open task when the signed-in person holds `followup`, whoever the task is assigned to (042;
     `followupForms` in `admin-views.mjs`), linked to that task.

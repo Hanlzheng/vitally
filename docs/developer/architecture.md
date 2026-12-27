@@ -96,7 +96,8 @@ D5 themselves through `canSeeContact` in
 [`src/intake-catalogue.mjs`](../../src/intake-catalogue.mjs): office staff (`followup` or `admin`)
 on any case, a volunteer only on a case they prepare or review. The actions that change contact
 details or materials (`UPDATE_CONTACT`, `RECORD_MATERIALS`) enforce the same rule in the database
-(`vitally_private.works_on_case`, migration 013). Enforcing it on reads too is part 5 of the
+(`vitally_private.works_on_case`, migration 013), except that a case's reviewer only reads it while
+the preparer makes corrections (074; `canEditCase` on screen). Enforcing it on reads too is part 5 of the
 redesign (access and masking) and part of [staff identity](production-roadmap.md#1-staff-identity).
 
 ## The intake version

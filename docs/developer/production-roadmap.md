@@ -123,7 +123,7 @@ The demo's stages against the spec's state machine (spec §8.2):
 | Hold | `on_hold` (036) | Built. An admin puts a case on hold from Waiting for documents or Ready to exit; "Got in touch" resumes it |
 | PendingReview | `review_ready` | |
 | InReview | `reviewing` | |
-| (not in spec) | `corrections_required` | Reviewer sends back to the same preparer, who resubmits a new version |
+| (not in spec) | `corrections_required` | Reviewer sends back to the same preparer, who resubmits a new version to the same reviewer (074) |
 | ReadyToExit | `review_approved` | The reviewer records a follow-up conversation with the client |
 | NeedSign | `review_approved`, then `ready_to_efile` | `review_approved` is the wait for the client's signature; once the reviewer's call is recorded, an admin records the signature (`MARK_READY_TO_EFILE`) |
 | Efiled | `efiled`, then `accepted` or `rejected` | An admin records the e-filing and each return's method (`MARK_EFILED`), then the IRS's and Pennsylvania's answers by hand (`RECORD_FILING_RESULT`). A rejection returns to signing (`RETURN_TO_SIGNING`) and is filed again; nothing is sent to or read from the IRS or Pennsylvania |
