@@ -12,9 +12,9 @@
 
 ## 3. The table and the confirmations
 
-- [ ] 3.1 Row actions for each status, the Publish again and Delete confirmations, the changed and editing bodies, the conflict sentence and the toasts (D6, D7); view and dialog tests
-- [ ] 3.2 Wire the actions in `src/app.mjs`: open, confirm, refresh the counts on Delete, focus after closing
-- [ ] 3.3 Button spacing in the wide table and wrapping in the short-line layout (D8)
+- [x] 3.1 Row actions for each status, the Publish again and Delete confirmations, the changed and editing bodies, the conflict sentence and the toasts (D6, D7); view and dialog tests
+- [x] 3.2 Wire the actions in `src/app.mjs`: open, confirm, refresh the counts on Delete, focus after closing
+- [x] 3.3 Button spacing in the wide table and wrapping in the short-line layout (D8)
 
 ## 4. Browser test
 
