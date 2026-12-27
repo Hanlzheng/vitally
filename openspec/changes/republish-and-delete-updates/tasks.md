@@ -7,8 +7,8 @@
 
 ## 2. Controller
 
-- [ ] 2.1 A change on `update_deletions` re-reads the feed, and the admin's table when it is on screen (D4); unit tests, with the panel open and closed
-- [ ] 2.2 The conflict state says when an unpublished update has been published again (D6); unit tests, with Publish again's request, replay and refusals
+- [x] 2.1 A change on `update_deletions` re-reads the feed, and the admin's table when it is on screen (D4); unit tests, with the panel open and closed
+- [x] 2.2 The conflict state says when an unpublished update has been published again (D6); unit tests, with Publish again's request, replay and refusals
 
 ## 3. The table and the confirmations
 
