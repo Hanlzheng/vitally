@@ -51,6 +51,7 @@ const STAFF_TABLES = Object.freeze([
   "case_labels",
   "case_label_links",
   "posted_updates",
+  "update_deletions",
   "shifts",
   "schedule_settings",
   "check_ins",
@@ -64,7 +65,8 @@ export const SUBSCRIBED_TABLES = Object.freeze({
 const isStaffAccess = (access) => access === "staff";
 
 // INSERT and UPDATE only. A deleted row is never announced, and a refresh is
-// how the browser learns that.
+// how the browser learns that. A deleted posted update is announced by the
+// `update_deletions` row written with the delete.
 const WATCHED_EVENTS = Object.freeze(["INSERT", "UPDATE"]);
 
 const CONNECTION_STATES = Object.freeze({

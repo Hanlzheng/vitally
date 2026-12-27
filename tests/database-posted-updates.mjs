@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createDatabaseFixture } from "./support/database-fixture.mjs";
+import { openDatabase } from "../tools/admin/database.mjs";
 
 // OpenSpec change add-posted-updates (design D1-D4): admins post updates, and
 // every staff member, cleared or not, reads the ones addressed to them. Spec:
@@ -9,6 +10,8 @@ import { createDatabaseFixture } from "./support/database-fixture.mjs";
 // changed values for an existing key, so every staff member below has a person
 // key of their own. Every assertion is on this file's own workspace: feeds are
 // checked by the ids each test posted, or by rules that hold for any item.
+// Migration 074 (republish-and-delete-updates, design D1-D5): an admin deletes
+// posted and unpublished updates, and publishes unpublished ones again.
 
 const FORBIDDEN = "VT001";
 const NOT_FOUND = "VT002";
@@ -93,6 +96,12 @@ const readsOf = async (f, id) =>
       [id],
     )
   ).rows;
+const deletionOf = (f, id) => one(f, "select * from public.update_deletions where update_id=$1", [id]);
+const deletionIds = async (client, ids) => {
+  const { data, error } = await client.from("update_deletions").select("update_id").in("update_id", ids);
+  assert.equal(error, null, "update_deletions read");
+  return data.map((row) => row.update_id).sort();
+};
 const updateCount = async (f) =>
   Number((await one(f, "select count(*) as n from public.posted_updates where workspace_id=$1", [f.workspaceId])).n);
 const feed = (client) => call(client, "vitally_my_updates", {});
@@ -136,6 +145,51 @@ const isMember = async (f, personId, audience = "everyone", roles = []) =>
       roles,
     ])
   ).answer;
+
+// The first call, in an open transaction as `userId`: its locks are held
+// until `commit`.
+async function holdAs(userId, { text, values }) {
+  const db = await openDatabase({ kind: "test" });
+  let open = false;
+  try {
+    const pid = (await db.query("select pg_backend_pid() as pid")).rows[0].pid;
+    await db.query("begin");
+    open = true;
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: userId, role: "authenticated" }),
+    ]);
+    await db.query("set local role authenticated");
+    const answer = (await db.query(text, values)).rows[0].answer;
+    const finish = async (statement) => {
+      if (!open) return;
+      open = false;
+      try {
+        await db.query(statement);
+      } finally {
+        await db.end();
+      }
+    };
+    return { pid, answer, commit: () => finish("commit"), abort: () => finish("rollback") };
+  } catch (error) {
+    if (open) await db.query("rollback").catch(() => {});
+    await db.end();
+    throw error;
+  }
+}
+
+async function seenWaiting(f, fn, blockerPid) {
+  for (let i = 0; i < 100; i += 1) {
+    const { w } = await one(
+      f,
+      `select exists(select 1 from pg_stat_activity where wait_event_type='Lock' and query ilike $1
+        and $2 = any(pg_blocking_pids(pid))) as w`,
+      [`%${fn}%`, blockerPid],
+    );
+    if (w) return true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
 
 test("posted updates against real Supabase", async (t) => {
   const f = await createDatabaseFixture();
@@ -407,20 +461,16 @@ test("posted updates against real Supabase", async (t) => {
       assert.equal(deleted.status, "deleted");
       assert.equal(deleted.updateId, removed.updateId);
       assert.equal(await rowOf(f, removed.updateId), undefined, "gone");
+      assert.equal(await deletionOf(f, removed.updateId), undefined, "a deleted draft leaves no record");
 
-      const posted = await post({ title: "Posted, never deleted" });
+      const posted = await post({ title: "Posted, not posted twice" });
       const postedRow = await rowOf(f, posted.updateId);
-      await refusedWith(f, admin, ACTION, actionArgs(posted.updateId, 1, "DELETE"), INVALID_TRANSITION);
       await refusedWith(f, admin, ACTION, actionArgs(posted.updateId, 1, "POST"), INVALID_TRANSITION);
       assert.deepEqual(await rowOf(f, posted.updateId), postedRow, "posted unchanged");
 
-      // An unpublished update is never deleted, re-posted or unpublished again
-      // (editing it is allowed: see "unpublished: an admin edits it ...").
-      const gone = await post({ title: "Unpublished, never re-posted" });
+      const gone = await post({ title: "Unpublished, not unpublished twice" });
       await call(admin, ACTION, actionArgs(gone.updateId, 1, "UNPUBLISH"));
       const goneRow = await rowOf(f, gone.updateId);
-      await refusedWith(f, admin, ACTION, actionArgs(gone.updateId, 2, "DELETE"), INVALID_TRANSITION);
-      await refusedWith(f, admin, ACTION, actionArgs(gone.updateId, 2, "POST"), INVALID_TRANSITION);
       await refusedWith(f, admin, ACTION, actionArgs(gone.updateId, 2, "UNPUBLISH"), INVALID_TRANSITION);
       assert.deepEqual(await rowOf(f, gone.updateId), goneRow, "unpublished unchanged");
 
@@ -685,6 +735,7 @@ test("posted updates against real Supabase", async (t) => {
         "audience",
         "audienceSize",
         "confirmedCount",
+        "confirmedTotal",
         "createdAt",
         "editedAt",
         "id",
@@ -696,6 +747,7 @@ test("posted updates against real Supabase", async (t) => {
         "postedAt",
         "postedByName",
         "readCount",
+        "readTotal",
         "revision",
         "roles",
         "status",
@@ -805,8 +857,242 @@ test("posted updates against real Supabase", async (t) => {
       assert.equal(later.status, "unpublished");
       assert.deepEqual(await selectedIds(f.preparer, [gone.updateId]), [], "no audience row after the window");
       assert.deepEqual(await selectedIds(admin, [gone.updateId]), [gone.updateId]);
-      // Delete stays drafts only.
-      await refusedWith(f, admin, ACTION, actionArgs(gone.updateId, 4, "DELETE"), INVALID_TRANSITION);
+      // It can be deleted at its latest revision.
+      const deleted = await call(admin, ACTION, actionArgs(gone.updateId, 4, "DELETE"));
+      assert.equal(deleted.status, "deleted");
+      assert.equal(await rowOf(f, gone.updateId), undefined, "gone");
+    });
+
+    // ---- Migration 074: delete, and publish again ------------------------
+
+    // A second workspace admin, for the tests with two of them.
+    const second = await f.staff({
+      key: "rowan_second_admin",
+      name: "Rowan Ellery",
+      capabilities: [],
+      cleared: false,
+      siteCoordinator: true,
+    });
+
+    await t.test("delete: a posted update goes with its reads and leaves a record without text", async () => {
+      const title = `Deleted title ${randomUUID()}`;
+      const message = `Deleted message ${randomUUID()}`;
+      const posted = await post({ title, message, askConfirm: true });
+      await mark(f.preparer, [posted.updateId], true);
+      assert.equal((await readsOf(f, posted.updateId)).length, 1, "a read before the delete");
+      const args = actionArgs(posted.updateId, 1, "DELETE");
+      const deleted = await call(admin, ACTION, args);
+      assert.deepEqual(deleted, { actionId: args.p_action_id, updateId: posted.updateId, revision: 2, status: "deleted" });
+      assert.equal(await rowOf(f, posted.updateId), undefined, "gone");
+      assert.deepEqual(await readsOf(f, posted.updateId), [], "reads gone");
+      assert.equal((await feedIds(f.preparer)).includes(posted.updateId), false, "not in the feed");
+      assert.equal(await listed(admin, posted.updateId), undefined, "not in the admin list");
+      const record = await deletionOf(f, posted.updateId);
+      assert.deepEqual(Object.keys(record).sort(), [
+        "audience",
+        "audience_roles",
+        "deleted_at",
+        "deleted_by_person_id",
+        "update_id",
+        "workspace_id",
+      ]);
+      assert.equal(record.workspace_id, f.workspaceId);
+      assert.equal(record.audience, "everyone");
+      assert.deepEqual(record.audience_roles, []);
+      assert.equal(record.deleted_by_person_id, f.siteCoordinatorId);
+      assert.ok(record.deleted_at, "deleted_at");
+      // The receipts of the save and the delete are there, without the text.
+      const receipts = await one(
+        f,
+        `select count(*) filter (where r.target_id=$2)::int as own,
+            count(*) filter (where position($3 in to_jsonb(r)::text)>0 or position($4 in to_jsonb(r)::text)>0)::int as with_text
+          from public.action_receipts r where r.workspace_id=$1`,
+        [f.workspaceId, posted.updateId, title, message],
+      );
+      assert.deepEqual(receipts, { own: 2, with_text: 0 });
+    });
+
+    await t.test("delete: an unpublished update", async () => {
+      const gone = await post({ title: "Unpublished, then deleted" });
+      await call(admin, ACTION, actionArgs(gone.updateId, 1, "UNPUBLISH"));
+      const deleted = await call(admin, ACTION, actionArgs(gone.updateId, 2, "DELETE"));
+      assert.equal(deleted.status, "deleted");
+      assert.equal(deleted.revision, 3);
+      assert.equal(await rowOf(f, gone.updateId), undefined, "gone");
+      assert.equal((await deletionOf(f, gone.updateId)).deleted_by_person_id, f.siteCoordinatorId);
+    });
+
+    await t.test("publish again: counts as newly posted", async () => {
+      const entry = { title: "Training room moved", askConfirm: true, keepTopUntil: await nyDay(f, -1) };
+      const again = await post(entry);
+      await mark(f.preparer, [again.updateId], true);
+      await call(admin, SAVE, editArgs(again.updateId, 1, update({ ...entry, title: "Training room moved to 4B" })));
+      await call(admin, ACTION, actionArgs(again.updateId, 2, "UNPUBLISH"));
+      await f.sql("update public.posted_updates set posted_at=posted_at-interval '1 day' where id=$1", [again.updateId]);
+      const before = await rowOf(f, again.updateId);
+      assert.ok(before.edited && before.unpublished, "edited and unpublished");
+      assert.equal((await readsOf(f, again.updateId)).length, 1, "a confirmation before");
+      const earlier = await post({ title: "Posted before the other is published again" });
+
+      const args = actionArgs(again.updateId, 3, "POST");
+      assert.deepEqual(await call(second.client, ACTION, args), {
+        actionId: args.p_action_id,
+        updateId: again.updateId,
+        revision: 4,
+        status: "posted",
+      });
+      const row = await rowOf(f, again.updateId);
+      assert.equal(row.status, "posted");
+      assert.equal(Number(row.revision), 4);
+      assert.equal(row.posted_by_person_id, second.personId);
+      assert.ok(row.posted_at > before.posted_at, "a new posted_at");
+      assert.equal(row.unpublished_at, null);
+      assert.equal(row.edited_at, null);
+      for (const column of ["title", "message", "audience", "audience_roles", "keep_top_until", "created_by_person_id"])
+        assert.deepEqual(row[column], before[column], `${column} unchanged`);
+      assert.deepEqual(await readsOf(f, again.updateId), [], "reads and confirmations cleared");
+      const { items } = await feed(f.preparer);
+      const at = (id) => items.findIndex((item) => item.id === id);
+      const item = items[at(again.updateId)];
+      assert.ok(item, "back in the feed");
+      assert.equal(item.readAt, null);
+      assert.equal(item.confirmedAt, null);
+      assert.equal(item.edited, false);
+      assert.equal(item.pinned, false, "yesterday's date doesn't pin it");
+      assert.equal(item.postedByName, "Rowan Ellery");
+      assert.ok(at(earlier.updateId) >= 0, "the earlier update is in the feed");
+      assert.ok(at(again.updateId) < at(earlier.updateId), "before an update posted earlier");
+    });
+
+    await t.test("publish again: a date still to come pins it", async () => {
+      const again = await post({ title: "Pinned again", keepTopUntil: await nyDay(f, 1) });
+      await call(admin, ACTION, actionArgs(again.updateId, 1, "UNPUBLISH"));
+      await call(admin, ACTION, actionArgs(again.updateId, 2, "POST"));
+      assert.equal((await itemOf(f.preparer, again.updateId)).pinned, true);
+    });
+
+    await t.test("two admins: the second delete or publish is refused", async () => {
+      const again = await post({ title: "Two admins publish it again" });
+      await call(admin, ACTION, actionArgs(again.updateId, 1, "UNPUBLISH"));
+      await call(admin, ACTION, actionArgs(again.updateId, 2, "POST"));
+      const row = await rowOf(f, again.updateId);
+      await refusedWith(f, second.client, ACTION, actionArgs(again.updateId, 2, "POST"), CONFLICT);
+      assert.deepEqual(await rowOf(f, again.updateId), row, "published once");
+
+      const gone = await post({ title: "Two admins delete it" });
+      await call(admin, ACTION, actionArgs(gone.updateId, 1, "UNPUBLISH"));
+      await call(admin, ACTION, actionArgs(gone.updateId, 2, "DELETE"));
+      const record = await deletionOf(f, gone.updateId);
+      await refusedWith(f, second.client, ACTION, actionArgs(gone.updateId, 2, "POST"), NOT_FOUND);
+      await refusedWith(f, second.client, ACTION, actionArgs(gone.updateId, 2, "DELETE"), NOT_FOUND);
+      await refusedWith(f, second.client, SAVE, editArgs(gone.updateId, 2, update()), NOT_FOUND);
+      assert.equal(await rowOf(f, gone.updateId), undefined, "still gone");
+      assert.deepEqual(await deletionOf(f, gone.updateId), record, "the first admin's record");
+    });
+
+    await t.test("receipts: a replayed delete and a replayed publish again return the first result", async () => {
+      const gone = await post({ title: "Delete sent twice" });
+      const deleteArgs = actionArgs(gone.updateId, 1, "DELETE");
+      const deleted = await call(admin, ACTION, deleteArgs);
+      const record = await deletionOf(f, gone.updateId);
+      assert.deepEqual(await call(admin, ACTION, deleteArgs), deleted);
+      assert.deepEqual(await deletionOf(f, gone.updateId), record, "the one record, unchanged");
+
+      const again = await post({ title: "Publish again sent twice" });
+      await call(admin, ACTION, actionArgs(again.updateId, 1, "UNPUBLISH"));
+      const postArgs = actionArgs(again.updateId, 2, "POST");
+      const posted = await call(admin, ACTION, postArgs);
+      await mark(f.preparer, [again.updateId]);
+      const reads = await readsOf(f, again.updateId);
+      assert.equal(reads.length, 1);
+      assert.deepEqual(await call(admin, ACTION, postArgs), posted);
+      assert.deepEqual(await readsOf(f, again.updateId), reads, "the read is still there");
+    });
+
+    await t.test("write: a preparer and a client can't delete or publish again", async () => {
+      const posted = await post({ title: "Posted, admins only" });
+      const gone = await post({ title: "Unpublished, admins only" });
+      await call(admin, ACTION, actionArgs(gone.updateId, 1, "UNPUBLISH"));
+      const rows = async () => [await rowOf(f, posted.updateId), await rowOf(f, gone.updateId)];
+      const before = await rows();
+      for (const client of [f.preparer, f.applicantA])
+        for (const [id, revision] of [[posted.updateId, 1], [gone.updateId, 2]])
+          for (const type of ["DELETE", "POST"])
+            await refusedWith(f, client, ACTION, actionArgs(id, revision, type), FORBIDDEN);
+      assert.deepEqual(await rows(), before, "unchanged");
+    });
+
+    await t.test("rls: who reads a delete record", async () => {
+      const gone = await post({ title: "Reviewers only, deleted", audience: "roles", roles: ["reviewer"] });
+      const id = gone.updateId;
+      await call(admin, ACTION, actionArgs(id, 1, "DELETE"));
+      assert.deepEqual(await deletionIds(f.reviewer, [id]), [id], "its audience");
+      assert.deepEqual(await deletionIds(admin, [id]), [id], "an admin");
+      assert.deepEqual(await deletionIds(f.preparer, [id]), [], "another role");
+      assert.deepEqual(await deletionIds(f.applicantA, [id]), [], "a client");
+      assert.deepEqual(await deletionIds(f.foreignStaff, [id]), [], "another workspace");
+
+      // No direct write, for an admin either.
+      const record = await deletionOf(f, id);
+      const inserted = await admin.from("update_deletions").insert({
+        update_id: randomUUID(),
+        workspace_id: f.workspaceId,
+        audience: "everyone",
+        audience_roles: [],
+        deleted_by_person_id: f.siteCoordinatorId,
+      });
+      assert.ok(inserted.error, "insert");
+      const updated = await admin.from("update_deletions").update({ audience: "everyone" }).eq("update_id", id);
+      assert.ok(updated.error, "update");
+      const removed = await admin.from("update_deletions").delete().eq("update_id", id);
+      assert.ok(removed.error, "delete");
+      assert.deepEqual(await deletionOf(f, id), record, "unchanged");
+
+      // After the window no browser reads it, and the record stays.
+      await f.sql(
+        `update public.update_deletions
+            set deleted_at=now()-vitally_policy.unpublished_read_window()-interval '1 minute'
+          where update_id=$1`,
+        [id],
+      );
+      for (const client of [f.reviewer, admin, f.preparer, f.applicantA, f.foreignStaff])
+        assert.deepEqual(await deletionIds(client, [id]), [], "after the window");
+      assert.ok(await deletionOf(f, id), "kept");
+    });
+
+    await t.test("posted list: the totals count people who left the roster", async () => {
+      const posted = await post({ title: "Read by someone who left", askConfirm: true });
+      await mark(f.preparer, [posted.updateId], true);
+      const leaver = await f.staff({ key: "lena_left_roster", name: "Lena Fairbank", capabilities: [], cleared: false });
+      await mark(leaver.client, [posted.updateId]);
+      await removeEntry(f, leaver.personId);
+      const { readCount, readTotal, confirmedCount, confirmedTotal } = await listed(admin, posted.updateId);
+      assert.deepEqual(
+        { readCount, readTotal, confirmedCount, confirmedTotal },
+        { readCount: 1, readTotal: 2, confirmedCount: 1, confirmedTotal: 1 },
+      );
+    });
+
+    await t.test("race: a read that meets a delete is ignored", async () => {
+      const posted = await post({ title: "Deleted while it is read", askConfirm: true });
+      const held = await holdAs(f.siteCoordinatorUserId, {
+        text: "select public.vitally_update_action($1,$2,$3,$4) as answer",
+        values: Object.values(actionArgs(posted.updateId, 1, "DELETE")),
+      });
+      try {
+        assert.equal(held.answer.status, "deleted");
+        const pending = f.preparer
+          .rpc("vitally_mark_updates", { p_update_ids: [posted.updateId], p_confirm: true })
+          .then((answer) => answer);
+        assert.equal(await seenWaiting(f, "vitally_mark_updates", held.pid), true, "the read waits on the delete");
+        await held.commit();
+        const { data, error } = await pending;
+        assert.equal(error, null, `${error?.code} ${error?.message}`);
+        assert.deepEqual(data, { marked: 0 });
+      } finally {
+        await held.abort();
+      }
+      assert.deepEqual(await readsOf(f, posted.updateId), []);
     });
 
     await t.test("rls: select on update_reads is refused for an admin", async () => {

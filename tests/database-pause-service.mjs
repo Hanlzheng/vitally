@@ -40,6 +40,44 @@ const claim = (f, caseId, revision) =>
     p_payload: {},
   });
 
+// 074: a new update to everyone, posted by the site coordinator, and the
+// delete, publish-again and unpublish calls. Each returns the raw answer.
+const postUpdate = (f, title) =>
+  f.siteCoordinator.rpc("vitally_save_update", {
+    p_action_id: randomUUID(),
+    p_update_id: null,
+    p_expected_revision: null,
+    p_update: {
+      kind: "office_notice",
+      title,
+      message: "A notice for the pause tests.",
+      irsLink: null,
+      audience: "everyone",
+      roles: [],
+      keepTopUntil: null,
+      askConfirm: false,
+      post: true,
+      askAgain: false,
+    },
+  });
+const updateAction = (f, updateId, revision, type) =>
+  f.siteCoordinator.rpc("vitally_update_action", {
+    p_action_id: randomUUID(),
+    p_update_id: updateId,
+    p_expected_revision: revision,
+    p_type: type,
+  });
+// Everything stored about this workspace's updates.
+const updatesState = async (f) => {
+  const rows = async (table, key) =>
+    (await f.sql(`select * from public.${table} where workspace_id=$1 order by ${key}`, [f.workspaceId])).rows;
+  return {
+    updates: await rows("posted_updates", "id"),
+    reads: await rows("update_reads", "update_id,person_id"),
+    deletions: await rows("update_deletions", "update_id"),
+  };
+};
+
 test("pause service: the gate and the read policies", async (t) => {
   const f = await createDatabaseFixture();
   try {
@@ -48,6 +86,18 @@ test("pause service: the gate and the read policies", async (t) => {
     const foreignCase = await f.draftCase(f.outsider);
     await f.act(f.outsider, foreignCase.caseId, "SUBMIT", { confirmed: true });
     const before = await caseRow(f, caseId);
+    // Three updates: one posted, one unpublished, both read, and one deleted.
+    const posted = (await rpcOk(postUpdate(f, "Posted before the pause"))).updateId;
+    const unpublished = (await rpcOk(postUpdate(f, "Unpublished before the pause"))).updateId;
+    const deleted = (await rpcOk(postUpdate(f, "Deleted before the pause"))).updateId;
+    await rpcOk(f.preparer.rpc("vitally_mark_updates", { p_update_ids: [posted, unpublished], p_confirm: false }));
+    await rpcOk(updateAction(f, unpublished, 1, "UNPUBLISH"));
+    await rpcOk(updateAction(f, deleted, 1, "DELETE"));
+    const updatesBefore = await updatesState(f);
+    assert.equal(updatesBefore.updates.length, 2);
+    assert.equal(updatesBefore.reads.length, 2);
+    assert.deepEqual(updatesBefore.deletions.map((row) => row.update_id), [deleted]);
+    const readDeletion = (client) => client.from("update_deletions").select("update_id").eq("update_id", deleted);
     // The zero-row read below relies on this workspace having no documents.
     assert.equal(
       (await one(f, "select count(*)::int as n from public.documents where workspace_id=$1", [f.workspaceId])).n,
@@ -78,6 +128,28 @@ test("pause service: the gate and the read policies", async (t) => {
           [f.workspaceId, f.applicantBUserId],
         );
         assert.equal(n, 0);
+      });
+
+      await t.test("paused: deleting and publishing an update again are refused", async () => {
+        for (const [id, revision, type] of [
+          [posted, 1, "DELETE"],
+          [unpublished, 2, "DELETE"],
+          [unpublished, 2, "POST"],
+        ]) {
+          const { data, error } = await updateAction(f, id, revision, type);
+          assert.equal(data, null, type);
+          assert.equal(error?.message, "PAUSED", type);
+          assert.equal(error?.code, "VT010", type);
+        }
+        assert.deepEqual(await updatesState(f), updatesBefore, "nothing changed");
+      });
+
+      await t.test("paused: the record of a deleted update can't be read", async () => {
+        for (const client of [f.siteCoordinator, f.preparer]) {
+          const { data, error } = await readDeletion(client);
+          assert.equal(data, null);
+          assert.equal(error?.message, "PAUSED");
+        }
       });
 
       await t.test("paused: a direct read with rows is refused", async () => {
@@ -116,6 +188,11 @@ test("pause service: the gate and the read policies", async (t) => {
     } finally {
       await unpause(f);
     }
+
+    await t.test("unpaused: the record of a deleted update is readable again", async () => {
+      for (const client of [f.siteCoordinator, f.preparer])
+        assert.deepEqual(await rpcOk(readDeletion(client)), [{ update_id: deleted }]);
+    });
 
     await t.test("unpaused: everything as before", async () => {
       const { error } = await claim(f, caseId, Number(before.revision));
