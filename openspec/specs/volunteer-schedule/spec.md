@@ -4,7 +4,8 @@
 The hourly volunteer Schedule for a workspace. It covers:
 - shifts: one volunteer, one date, whole hours inside site hours, and one role the volunteer holds this season;
 - who changes shifts (workspace admins, by drag or by buttons) and who reads them (every rostered staff member with an active account, read-only for non-admins, with no-sign-in volunteers' shifts hidden from them);
-- the one-day view and its coverage row, which counts cleared volunteers by role against the site's targets;
+- the week strip with one chosen day under it, and one bar per shift in its role's colour;
+- what the day read says each shift counts toward, which no screen shows;
 - the usual-days hint in Add shift, which reads the volunteer profile's usual days;
 - "Your shifts this week" on My profile, through `vitally_my_shifts()`;
 - how open screens follow changes live and on focus.
@@ -107,11 +108,11 @@ The schedule day read SHALL be refused with `FORBIDDEN` for anyone who is not a 
 ### Requirement: Non-admins see names, roles and hours only
 For a schedule viewer who is not a workspace admin, the schedule day read and the realtime feed of shifts SHALL give each shift only its volunteer's name, its role, its date, its hours and its revision. They SHALL NOT give another volunteer's usual days, Works, email, phone, clearance, flags or check-ins (capability `volunteer-check-in`).
 
-Shifts of a volunteer with no sign-in SHALL NOT be returned or delivered to them at all, by any read or realtime message. The read-only Schedule SHALL have no coverage row, no Add shift, no Add check-in, no check-ins and no drag, and its shifts SHALL open no drawer.
+Shifts of a volunteer with no sign-in SHALL NOT be returned or delivered to them at all, by any read or realtime message. The read-only Schedule SHALL have no Add shift, no Add check-in, no check-ins, no tags and no drag, and its shifts SHALL open no drawer. The week strip SHALL count only the shifts that this person can see.
 
 #### Scenario: The read-only Schedule
 - **WHEN** a cleared preparer opens the Schedule on a Saturday with four shifts by volunteers with sign-ins
-- **THEN** each row shows the volunteer's name and each shift its role and hours, with no tags, no check-ins, no coverage row and no Add shift
+- **THEN** each row shows the volunteer's name and a bar per shift in its role's colour, with the role and hours in the bar's tooltip and screen-reader label, and there are no tags, no check-ins and no Add shift
 
 #### Scenario: A volunteer with no sign-in
 - **WHEN** an admin has given a Greeter shift to a volunteer with no sign-in, and a preparer opens that day or is subscribed to shift changes
@@ -121,27 +122,65 @@ Shifts of a volunteer with no sign-in SHALL NOT be returned or delivered to them
 - **WHEN** a non-admin schedule viewer reads the shifts table directly
 - **THEN** only shifts of volunteers with a sign-in are returned
 
-### Requirement: The Schedule shows one day at a time
-The Schedule SHALL be titled "Schedule". It SHALL open on today's date in America/New_York, whatever the viewer's time zone. It SHALL have ‹ Prev, the date written as weekday, month and day (for example "Saturday, February 7"), Next › and Today.
+### Requirement: The Schedule shows a week and one of its days
+The Schedule SHALL be titled "Schedule". It SHALL show the week, Monday to Sunday, as a strip of seven days, and one chosen day under it. Every date and time SHALL be in America/New_York, whatever the viewer's time zone.
 
-For an open weekday it SHALL show:
+**The week.** It SHALL be headed with its dates, for example "December 21 – 27" or "December 28 – January 3", and have ‹ (Previous week), › (Next week) and Today. ‹ and › SHALL keep the chosen weekday. Each day of the strip SHALL be a button with its weekday, its date and:
+- on an open day, how many shifts it has: "0 shifts", "1 shift", "5 shifts";
+- on a closed day, "Closed", and the number of shifts too when it has any;
+- "Not loaded" when it couldn't be read.
+
+Its screen-reader label SHALL say the same with the full date, and for a workspace admin how many check-ins a closed day has. The chosen day and today SHALL each be marked, for screen readers too.
+
+**Opening.** The Schedule SHALL open on today. When today is closed and a weekday is open, it SHALL open on the next open day instead, in the next week when this week has none left. When a nearer day couldn't be read, it SHALL stay on today. Pressing Today or a closed day SHALL show that day.
+
+**An open day** SHALL have a header with its date, for example "Saturday, February 7", and its hours, for example "Open 10 am – 4 pm", and then:
 - one column per open hour, labelled as hours ("10 am", "12 pm", "5 pm");
 - one row per volunteer with a shift that day, and, for a workspace admin, also per volunteer with a check-in that day, ordered by name;
-- each shift spanning its hours and showing its role.
+- each shift as a bar over its hours in its role's colour, with no role or hours written in it;
+- one colour key naming the five roles, when the day has a shift.
 
-A closed weekday SHALL say "The site is closed on <weekday>s." with no grid. When no weekday is open, an admin SHALL read "Set site hours in Season settings first.", and a site coordinator SHALL also get a link to Season settings. Every time SHALL be in America/New_York. The grid SHALL scroll sideways inside its own box, and the page SHALL NOT scroll sideways. Past and future days SHALL both be shown and, for admins, editable.
+A shift's role and hours SHALL be in its tooltip and its screen-reader label, for example "Rowan Diaz, Preparer, 10 am to 1 pm". A shift with none of its hours inside the open hours SHALL be shown by its volunteer's name, with its role and hours in words. A day with no shifts SHALL say "No shifts on this day."
+
+**A closed day** SHALL say "The site is closed on <weekday>s." with no grid and, when a weekday is open and every nearer day has loaded, a button to the next open day. Shifts saved on it SHALL be listed under that with their name, role and hours. When no weekday is open, an admin SHALL read "Set site hours in Season settings first.", and a site coordinator SHALL also get a link to Season settings.
+
+When its hours don't fit, the grid SHALL scroll sideways inside its own box, and the page SHALL NOT scroll sideways. Six open hours without check-ins SHALL fit at 390 px. Past and future days SHALL both be shown and, for admins, editable.
 
 #### Scenario: Opening the Schedule
-- **WHEN** an admin in another time zone opens the Schedule late on Friday evening, New York time
-- **THEN** it shows Friday in New York, not Saturday
+- **WHEN** an admin in another time zone opens the Schedule late on Friday evening, New York time, and Fridays are open
+- **THEN** it shows Friday in New York, not Saturday, with that Monday-to-Sunday week above it
+
+#### Scenario: Today is closed
+- **WHEN** Tuesdays, Thursdays and Saturdays are open, and a viewer opens the Schedule on a Friday
+- **THEN** Saturday is chosen, and Friday is marked as today
+
+#### Scenario: A nearer day can't be read
+- **WHEN** Tuesdays, Thursdays and Saturdays are open, and a viewer opens the Schedule on a Friday while the read of Saturday fails
+- **THEN** Friday stays chosen, Saturday reads "Not loaded", and Try again reads Saturday
+
+#### Scenario: The week has no open day left
+- **WHEN** Tuesdays, Thursdays and Saturdays are open, and a viewer opens the Schedule on a Sunday
+- **THEN** the next week is shown with Tuesday chosen
+
+#### Scenario: Another week
+- **WHEN** a viewer with Saturday, December 26 chosen presses ›
+- **THEN** the strip shows "December 28 – January 3" with Saturday, January 2 chosen
 
 #### Scenario: A closed day
-- **WHEN** a viewer presses Next › onto a Monday, and Mondays are closed
-- **THEN** the screen says "The site is closed on Mondays." with no grid
+- **WHEN** a viewer presses a Monday on the strip, and Mondays are closed and Tuesdays open
+- **THEN** the screen says "The site is closed on Mondays." with no grid, and a button to Tuesday
+
+#### Scenario: A closed day with shifts
+- **WHEN** a Monday has two shifts saved before Mondays were closed
+- **THEN** the strip reads "Closed" and "2 shifts" for it, and the day lists both
 
 #### Scenario: No site hours yet
 - **WHEN** a site coordinator opens the Schedule in a workspace whose site hours were never set
 - **THEN** it says "Set site hours in Season settings first." with a link to Season settings
+
+#### Scenario: A phone
+- **WHEN** a viewer opens a Saturday open 10 am to 4 pm at 390 px
+- **THEN** all seven days and all six hours are visible, and nothing scrolls sideways
 
 ### Requirement: Admins edit by drag or by buttons
 For a workspace admin, every drag on the Schedule SHALL have a button alternative.
@@ -152,8 +191,8 @@ Dragging:
 - A refused save SHALL show the refusal and redraw the day from the database.
 
 Buttons:
-- **"+ Add shift"** SHALL open the shift drawer. It holds a volunteer picker, a role choice limited to the chosen volunteer's current-season roles, and a start and an end limited to the day's open hours.
-- **Pressing a shift** SHALL open the same drawer with its role, start and end, Save and "Remove shift".
+- **"+ Add shift"**, in the header of an open day, SHALL open the shift drawer. It holds a volunteer picker, a role choice limited to the chosen volunteer's current-season roles, and a start and an end limited to the day's open hours.
+- **Pressing a shift**, on the grid, by the name or in a closed day's list, SHALL open the same drawer with its role, start and end, Save and "Remove shift".
 - **Remove shift** SHALL ask first, in the shared confirmation dialog, "Remove <name>'s shift?".
 
 Every shift SHALL be a button that the keyboard reaches. No change SHALL need a pointer.
@@ -189,52 +228,28 @@ The Add shift picker SHALL offer every volunteer with a current-season roster en
 - **WHEN** a volunteer has no roles this season, or their account is deactivated
 - **THEN** they are not in the picker
 
-### Requirement: Admins see why a shift doesn't count
-On the admin's Schedule, a shift SHALL carry a tag for each of these that holds:
+### Requirement: Admins see what is wrong with a shift
+On the admin's Schedule, each of these that holds for a shift SHALL show as a tag:
 - "Not cleared": the volunteer is not cleared (capability `volunteer-clearance`);
 - "No sign-in": the volunteer has no sign-in;
 - "Role removed": its role is no longer one of the volunteer's current-season roles;
 - "Outside site hours": its hours no longer fit inside its weekday's site hours, or its weekday is now closed.
 
+A tag SHALL be under the volunteer's name, once per row, and in the tooltip and the screen-reader label of the shift it is about, whose bar SHALL have a dashed outline. In a closed day's list it SHALL be on the shift itself.
+
 A shift that becomes "Role removed" or "Outside site hours" SHALL be kept, not changed or removed. A tag SHALL clear when its cause does.
 
 #### Scenario: A role taken away
 - **WHEN** a volunteer has a Reviewer shift on Saturday, and an admin removes their Reviewer role
-- **THEN** the shift stays, tagged "Role removed", and no longer counts toward coverage
+- **THEN** the shift stays, tagged "Role removed"
 
 #### Scenario: Hours shrink
 - **WHEN** a shift runs 2 to 5 on a Saturday, and a site coordinator changes Saturday's hours to close at 4 pm
-- **THEN** the shift stays from 2 to 5, tagged "Outside site hours", and counts toward nothing
+- **THEN** the shift stays from 2 to 5, tagged "Outside site hours", with its bar ending at 4 pm
 
-### Requirement: Coverage counts cleared volunteers by role for each open hour
-For each open hour of the day, an admin's Schedule SHALL count the shifts whose hours cover that hour:
-- **preparers**: shifts with the Preparer role;
-- **reviewers**: shifts with the Reviewer role;
-- **on site**: shifts with the Greeter or Intaker role whose volunteer's Works is On site or On site and remote.
-
-A shift SHALL count only when its volunteer is cleared and it is tagged neither "Role removed" nor "Outside site hours". An Admin shift SHALL count toward nothing. The database SHALL decide what each shift counts toward, and SHALL return it to workspace admins only.
-
-An hour SHALL have a gap when any count is below its target (capability `season-settings`). A target of 0 SHALL never make a gap. The coverage row SHALL show "OK" for an hour with no gap. Otherwise it SHALL show what is missing, in the order preparers, reviewers, on site: for example "1 more preparer", "2 more preparers, 1 more reviewer" or "1 more on site". The day SHALL be headed "<N> of <M> hours have gaps", or "No gaps" when N is 0.
-
-#### Scenario: The default targets
-- **WHEN** at 11 am one cleared preparer, one cleared reviewer and one cleared on-site Greeter cover the hour, with targets 2 / 1 / 1
-- **THEN** the 11 am cell reads "1 more preparer"
-
-#### Scenario: Uncleared and remote people don't count
-- **WHEN** an hour is covered by two preparers, one of them not cleared, a cleared reviewer, and a cleared Intaker whose Works is Remote
-- **THEN** that hour reads "1 more preparer, 1 more on site"
-
-#### Scenario: Admin shifts
-- **WHEN** a cleared admin has an Admin shift over an hour that has no other shift
-- **THEN** that hour reads "2 more preparers, 1 more reviewer, 1 more on site"
-
-#### Scenario: A target of zero
-- **WHEN** a site coordinator sets the on-site target to 0, and an hour has two cleared preparers and a cleared reviewer
-- **THEN** that hour reads "OK"
-
-#### Scenario: The day header
-- **WHEN** Saturday is open 10 am to 4 pm, and two of its six hours have a gap
-- **THEN** the day is headed "2 of 6 hours have gaps"
+#### Scenario: Two shifts, one flagged
+- **WHEN** a volunteer has a Preparer shift and a Reviewer shift on Saturday, and an admin removes their Reviewer role
+- **THEN** "Role removed" is under their name once, and only the Reviewer bar has the dashed outline
 
 ### Requirement: My profile lists the volunteer's shifts this week
 The My profile screen (capability `my-profile`) SHALL have a section "Your shifts this week". It SHALL list every live shift of the signed-in volunteer dated from Monday to Sunday of the week that holds today in America/New_York, in date and start order. Each shift SHALL be written like "Tue, Feb 3 · 5 pm – 8 pm · Preparer". With none, the section SHALL say "No shifts this week."
@@ -262,13 +277,13 @@ The section SHALL be read through `vitally_my_shifts()`. That read SHALL take no
 - **THEN** it is refused with `FORBIDDEN`
 
 ### Requirement: Schedule screens follow changes live and on focus
-Shifts and the schedule settings SHALL be delivered by realtime to schedule viewers, and check-ins to workspace admins and to their own person, under the reading rules above. A change to shifts, the schedule settings or, for a workspace admin, check-ins SHALL make an open Schedule re-read the day on screen. A change to shifts SHALL make an open My profile re-read its shifts this week. A change to shifts, the schedule settings or check-ins SHALL make an open Workload re-read its hours (capability `volunteer-workload`).
+Shifts and the schedule settings SHALL be delivered by realtime to schedule viewers, and check-ins to workspace admins and to their own person, under the reading rules above. A change to shifts, the schedule settings or, for a workspace admin, check-ins SHALL make an open Schedule re-read the days of its week that changed: for a shift or a check-in its own date, and for the schedule settings the whole week. A change on a date outside the week SHALL read nothing. After a save or a removal the Schedule SHALL re-read that day only. A change to shifts SHALL make an open My profile re-read its shifts this week. A change to shifts, the schedule settings or check-ins SHALL make an open Workload re-read its hours (capability `volunteer-workload`).
 
-An uncleared window SHALL hold a realtime connection only while it is on the Schedule. It SHALL read nothing from it but the schedule day, and SHALL route no check-in change. The screens SHALL also re-read when the window regains focus. A change refused with `CONFLICT` SHALL re-read the day. For a shift it SHALL say "Someone changed this shift. The schedule has been refreshed.", and for a check-in "Someone changed this check-in. The schedule has been refreshed." Usual days SHALL NOT be published to realtime.
+An uncleared window SHALL hold a realtime connection only while it is on the Schedule. It SHALL read nothing from it but the schedule's days, and SHALL route no check-in change. The screens SHALL also re-read when the window regains focus, the Schedule its whole week. A change refused with `CONFLICT` SHALL re-read the day. For a shift it SHALL say "Someone changed this shift. The schedule has been refreshed.", and for a check-in "Someone changed this check-in. The schedule has been refreshed." Usual days SHALL NOT be published to realtime.
 
 #### Scenario: Another admin adds a shift
 - **WHEN** two admins have the same Saturday open, and one adds a shift
-- **THEN** the other's Schedule shows it, with its coverage updated, without a reload
+- **THEN** the other's Schedule shows it, and one more shift for that day on the strip, without a reload, and only that Saturday is read again
 
 #### Scenario: A volunteer's own week
 - **WHEN** a preparer has My profile open, and an admin gives them a shift on Thursday this week
@@ -285,6 +300,10 @@ An uncleared window SHALL hold a realtime connection only while it is on the Sch
 #### Scenario: Two admins correct the same check-in
 - **WHEN** two admins open the same check-in, the first saves a change, and the second then presses Save
 - **THEN** the second is refused, the day is re-read, and it says "Someone changed this check-in. The schedule has been refreshed."
+
+#### Scenario: A change on another day of the week
+- **WHEN** an admin has Saturday chosen, and another admin adds a shift on Thursday of that week
+- **THEN** the strip's count for Thursday goes up, and Saturday stays on screen
 
 ### Requirement: Admins see the day's check-ins on the Schedule
 For a workspace admin, the schedule day read SHALL also return the day's live check-ins (capability `volunteer-check-in`). Each SHALL have:
@@ -307,7 +326,7 @@ A check-in SHALL carry a tag for each of these that holds:
 - "Corrected": an admin saved it;
 - "Outside site hours": part of it lies outside its weekday's site hours, or its weekday is closed.
 
-On a closed weekday, or when no weekday is open, the admin SHALL see the day's check-ins listed below the message, with the same labels and tags. Every check-in SHALL be a button that the keyboard reaches. Coverage SHALL NOT count check-ins.
+On a closed weekday, or when no weekday is open, the admin SHALL see the day's check-ins listed below the message, with the same labels and tags. Every check-in SHALL be a button that the keyboard reaches.
 
 #### Scenario: A check-in next to its shift
 - **WHEN** a volunteer has a Preparer shift 10 to 1 on Saturday, and checked in at 9:52 am and out at 1:10 pm
@@ -330,7 +349,7 @@ On a closed weekday, or when no weekday is open, the admin SHALL see the day's c
 - **THEN** no check-in, bar or row for an unscheduled volunteer is shown, and the day read returns none
 
 ### Requirement: Admins correct check-ins from the Schedule
-For a workspace admin, the Schedule SHALL have "+ Add check-in" beside "+ Add shift" on today and past days, and not on future days. It SHALL open the check-in drawer with:
+For a workspace admin, the day's header SHALL have "+ Add check-in", beside "+ Add shift" when the day is open, on today and past days, closed ones too, and not on future days. It SHALL open the check-in drawer with:
 - the Add shift volunteer picker, with usual days first;
 - "Checked in" and "Checked out" times in 5-minute steps;
 - Save.
@@ -356,3 +375,45 @@ For a workspace admin, the Schedule SHALL have "+ Add check-in" beside "+ Add sh
 #### Scenario: Removing
 - **WHEN** an admin presses a check-in, then Remove check-in, then confirms
 - **THEN** the check-in is removed, and its row disappears if the volunteer has no other shift or check-in that day
+
+### Requirement: The week's days are read together
+The Schedule SHALL start the reads of the week's seven days together, and SHALL show each day when its answer arrives. A day that can't be read SHALL NOT keep the others from showing. It SHALL say so on the strip and in the day's place, and Try again, or pressing the day, SHALL read it again. An answer for a week that is no longer on screen, or one older than what the day already shows, SHALL change nothing. Choosing a day that is loaded SHALL read nothing.
+
+#### Scenario: One day fails
+- **WHEN** a viewer opens the Schedule, and the read of Wednesday fails while the other six succeed
+- **THEN** six days show their counts, Wednesday reads "Not loaded", the chosen day shows its shifts, and Try again reads Wednesday only
+
+#### Scenario: A late answer for another week
+- **WHEN** a viewer presses › and then ‹ before the next week's answers arrive
+- **THEN** the late answers change nothing on the week on screen
+
+#### Scenario: Moving between loaded days
+- **WHEN** the week is loaded and a viewer presses Thursday
+- **THEN** Thursday shows at once, with no new read
+
+### Requirement: Role colours can be told apart
+Each of the five roles SHALL have one colour on the Schedule, the same in the bars, the lists and the colour key. Any two of them SHALL be easy to tell apart in normal vision and with protan, deutan and tritan colour blindness, and each SHALL have at least 3:1 contrast with the white behind it. The colour SHALL NOT be the only way to learn a role: it is also in the tooltip and the screen-reader label.
+
+#### Scenario: Red-green colour blindness
+- **WHEN** a viewer with deutan colour blindness looks at a day with a Reviewer shift and an Intaker shift
+- **THEN** the two bars look clearly different
+
+#### Scenario: A screen reader
+- **WHEN** a volunteer using a screen reader reaches a shift
+- **THEN** they hear its volunteer, role and hours
+
+### Requirement: The day read says what each shift counts toward
+For a workspace admin, the schedule day read SHALL return the stored coverage targets (capability `season-settings`) and what each shift counts toward:
+- **preparers**: shifts with the Preparer role;
+- **reviewers**: shifts with the Reviewer role;
+- **on site**: shifts with the Greeter or Intaker role whose volunteer's Works is On site or On site and remote.
+
+A shift SHALL count only when its volunteer is cleared and it is tagged neither "Role removed" nor "Outside site hours". An Admin shift SHALL count toward nothing. The database SHALL decide this, and SHALL return it to workspace admins only. No screen SHALL show the targets, the counts or a gap.
+
+#### Scenario: What counts
+- **WHEN** a Saturday has a cleared preparer, a preparer who is not cleared, a cleared Intaker whose Works is Remote and a cleared admin's Admin shift, and an admin reads the day
+- **THEN** only the cleared preparer's shift counts toward anything
+
+#### Scenario: The Schedule names no gap
+- **WHEN** an admin opens a Saturday with one preparer all day
+- **THEN** there is no Coverage row and no sentence about gaps

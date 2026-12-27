@@ -204,14 +204,14 @@ A re-run SHALL first delete the people with no sign-in whose email is on the pre
 The `seed:local` command, acting as the Site Coordinator account and only through the public RPCs, SHALL:
 - **Site hours:** save Tuesday and Thursday 5 pm – 8 pm and Saturday 10 am – 4 pm, with the default targets, when the workspace's site hours were never saved. It SHALL leave saved site hours as they are.
 - **Usual days:** give at least four of the fictional volunteers usual days. At least two of them SHALL usually come on Saturdays.
-- **Shifts:** add about six shifts in the current week in America/New_York, on open days, across the role accounts and at least one fictional volunteer with no sign-in. At least one open Saturday hour SHALL be left with a gap.
+- **Shifts:** add about six shifts in the current week in America/New_York, on open days, across the role accounts and at least one fictional volunteer with no sign-in. At least one open Saturday hour SHALL be left with fewer people than the default targets.
 - **Check-ins:** add about four check-ins through the admin check-in save (capability `volunteer-check-in`), on the most recent open days before today. Most SHALL match a seeded shift. At least one SHALL have no check-out, and at least one SHALL be for a role account with no shift that day.
 
 The ids of the shifts and check-ins it adds SHALL be written to the run file. A re-run SHALL first remove exactly those, through the shift removal RPC and the check-in removal RPC, and SHALL leave every other shift and check-in alone. The browser story's use of the seed module SHALL add no site hours, usual days, shifts or check-ins. Every value SHALL be fictional.
 
 #### Scenario: The seed runs
 - **WHEN** an operator runs `npm run seed:local` on a workspace with no saved site hours
-- **THEN** Season settings shows the seeded site hours, and the Schedule for this week's Saturday shows shifts with at least one gap in its coverage row
+- **THEN** Season settings shows the seeded site hours, and the Schedule for this week's Saturday shows shifts that leave some of its open hours free
 
 #### Scenario: Saved hours are kept
 - **WHEN** a site coordinator has saved Saturday as 9 am – 1 pm, and the seed runs
