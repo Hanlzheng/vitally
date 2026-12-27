@@ -4,6 +4,7 @@
 // Staff screens stay English. Every value from the database or the form is
 // escaped here (Review Focus 5); `button` and `confirmBody` take HTML.
 import { esc, icon, button, confirmBody, loadingLine, unloadedLine, emptyLine } from "./ui.mjs";
+import { linkify } from "./links.mjs";
 import { nowInput } from "./contact-log.mjs";
 import {
   KINDS,
@@ -67,8 +68,8 @@ const footerLine = () => `<p class="feed-footer">${icon("lock")}<span>${esc(FOOT
 const needsAttention = (item) => item.readAt == null || (item.askConfirm === true && !item.confirmedAt);
 
 /**
- * One update as volunteers see it. In the preview nothing is live: the
- * confirm button is a picture of one, and there is no read state. `fresh`:
+ * One update as volunteers see it. In the preview the confirm button is a
+ * picture of one, and there is no read state; the links work. `fresh`:
  * unread when the panel opened (or arrived while it is open), so it stays
  * highlighted until the panel closes, though it was marked read at once.
  */
@@ -90,7 +91,7 @@ export function renderFeedItem(item = {}, { preview = false, fresh = false } = {
     : `<h3 class="feed-title">${esc(title)}</h3>`;
   const body = preview && !message.trim()
     ? `<p class="feed-message muted">The message appears here.</p>`
-    : `<p class="feed-message">${esc(message)}</p>`;
+    : `<p class="feed-message">${linkify(message, { id: `feed-message-${id}` })}</p>`;
   // Only an https link is ever drawn: the database allows nothing else, and
   // the preview draws what is typed before any check.
   const link = /^https:\/\//i.test(String(item.irsLink ?? ""))
@@ -174,15 +175,18 @@ const KIND_HINTS = Object.freeze({
   office_notice: "Hours, closures, supplies, shift changes",
 });
 
+// One radio button or checkbox with its words, and a hint under them.
+const choice = ({ id, type, name, value = "", on, text, hint = "" }) =>
+  `<label class="update-option" for="${id}"><input type="${type}" id="${id}" name="${name}"${value ? ` value="${value}"` : ""}${
+    on ? " checked" : ""
+  }><span>${esc(text)}${when(hint, `<small>${esc(hint)}</small>`)}</span></label>`;
+
 function kindChoices(form, errors) {
-  const choices = KINDS.map((kind) => {
-    const id = `update-kind-${kind}`;
-    return `<label class="update-choice" for="${id}"><input type="radio" id="${id}" name="kind" value="${kind}"${
-      form.kind === kind ? " checked" : ""
-    }><span><strong>${esc(KIND_LABELS[kind])}</strong><small>${esc(KIND_HINTS[kind])}</small></span></label>`;
-  }).join("");
+  const choices = KINDS.map((kind) =>
+    choice({ id: `update-kind-${kind}`, type: "radio", name: "kind", value: kind, on: form.kind === kind, text: KIND_LABELS[kind], hint: KIND_HINTS[kind] }),
+  ).join("");
   const described = errors?.kind ? ' aria-describedby="update-kind-error"' : "";
-  return `<fieldset class="update-kinds"${described}><legend>Type</legend><div class="update-choices">${choices}</div>${fieldError(
+  return `<fieldset class="update-group"${described}><legend>Type</legend><div class="update-options">${choices}</div>${fieldError(
     errors,
     "kind",
   )}</fieldset>`;
@@ -193,29 +197,21 @@ function audienceChoices(form, errors) {
     ["everyone", "All volunteers"],
     ["roles", "Chosen roles"],
   ]
-    .map(([value, text]) => {
-      const id = `update-audience-${value}`;
-      return `<label class="checkbox-row small" for="${id}"><input type="radio" id="${id}" name="audience" value="${value}"${
-        form.audience === value ? " checked" : ""
-      }><span>${esc(text)}</span></label>`;
-    })
+    .map(([value, text]) =>
+      choice({ id: `update-audience-${value}`, type: "radio", name: "audience", value, on: form.audience === value, text }),
+    )
     .join("");
   const chosen = Array.isArray(form.roles) ? form.roles : [];
-  const roles = ROLES.map((role) => {
-    const id = `update-role-${role}`;
-    return `<label class="checkbox-row small" for="${id}"><input type="checkbox" id="${id}" name="roles" value="${role}"${
-      chosen.includes(role) ? " checked" : ""
-    }><span>${esc(ROLE_LABELS[role])}</span></label>`;
-  }).join("");
-  return `<fieldset class="update-audience"><legend>Who sees it</legend><div class="update-audience-choices">${radios}</div><div class="update-roles" id="update-roles"${
+  const roles = ROLES.map((role) =>
+    choice({ id: `update-role-${role}`, type: "checkbox", name: "roles", value: role, on: chosen.includes(role), text: ROLE_LABELS[role] }),
+  ).join("");
+  return `<fieldset class="update-group"><legend>Who sees it</legend><div class="update-options">${radios}</div><div class="update-options" id="update-roles"${
     form.audience === "roles" ? "" : " hidden"
   }>${roles}</div>${fieldError(errors, "roles")}</fieldset>`;
 }
 
-const checkRow = (id, name, on, title, hint) =>
-  `<label class="update-check" for="${id}"><input type="checkbox" id="${id}" name="${name}"${on ? " checked" : ""}><span><strong>${esc(
-    title,
-  )}</strong><small>${esc(hint)}</small></span></label>`;
+const checkRow = (id, name, on, text, hint) =>
+  `<div class="update-options">${choice({ id, type: "checkbox", name, on, text, hint })}</div>`;
 
 export const UNPUBLISHED_EDIT_NOTE =
   "This update is unpublished. Saving changes keeps it unpublished: volunteers don't see it, and it doesn't come back to their feed.";
@@ -252,18 +248,18 @@ function updateForm(state) {
         conflict.title,
       )}</p><p class="update-conflict-message"><span>Their message:</span> ${esc(conflict.message)}</p></div></div>`
     : "";
-  const fields = `${kindChoices(form, errors)}<label class="field" for="update-title"><span>Title</span><input type="text" id="update-title" name="title" maxlength="120" autocomplete="off" value="${esc(
+  const fields = `${kindChoices(form, errors)}<div><label class="field" for="update-title"><span>Title</span><input type="text" id="update-title" name="title" maxlength="120" autocomplete="off" value="${esc(
     form.title,
-  )}"${invalid(errors, "title")}></label>${fieldError(errors, "title")}<label class="field" for="update-message"><span>Message</span><textarea id="update-message" name="message" rows="5" maxlength="2000"${invalid(
+  )}"${invalid(errors, "title")}></label>${fieldError(errors, "title")}</div><div><label class="field" for="update-message"><span>Message</span><textarea id="update-message" name="message" rows="4" maxlength="2000"${invalid(
     errors,
     "message",
     "update-message-note",
-  )}>${esc(form.message)}</textarea></label><p class="field-note" id="update-message-note">Plain language works best. Volunteers read this in the Notifications panel and cannot reply.</p>${fieldError(
+  )}>${esc(form.message)}</textarea></label><p class="field-note" id="update-message-note">Plain language works best. Volunteers read this in the Notifications panel and cannot reply. Web addresses that start with https:// become links.</p>${fieldError(
     errors,
     "message",
-  )}<div class="update-link-field" id="update-link-field"${form.kind === "irs_policy" ? "" : " hidden"}><label class="field" for="update-irs-link"><span>Link to the IRS source (optional)</span><input type="url" id="update-irs-link" name="irsLink" maxlength="500" autocomplete="off" placeholder="https://www.irs.gov/…" value="${esc(
+  )}</div><div id="update-link-field"${form.kind === "irs_policy" ? "" : " hidden"}><label class="field" for="update-irs-link"><span>Link to the IRS source (optional)</span><input type="url" id="update-irs-link" name="irsLink" maxlength="500" autocomplete="off" placeholder="https://www.irs.gov/…" value="${esc(
     form.irsLink,
-  )}"${invalid(errors, "irsLink")}></label>${fieldError(errors, "irsLink")}</div><div class="update-row-fields">${audienceChoices(
+  )}"${invalid(errors, "irsLink")}></label>${fieldError(errors, "irsLink")}</div><div class="update-pair">${audienceChoices(
     form,
     errors,
   )}<div><label class="field" for="update-keep"><span>Keep at the top until</span><input type="date" id="update-keep" name="keepTopUntil" value="${esc(
@@ -284,12 +280,16 @@ function updateForm(state) {
       "Clears every read and confirmation, so everyone sees it as new.",
     ),
   )}`;
+  // Enter in a field presses the form's first submit button. That is a Save
+  // draft out of sight, so Enter never posts to every volunteer. It is clipped,
+  // not `hidden`: some versions of Safari pass over a submit button that isn't
+  // rendered and press the next one, which posts.
   const submits = editingPosted || editingUnpublished
-    ? `<button type="submit" class="btn primary" name="intent" value="post"${busy}>Save changes</button>`
-    : `<button type="submit" class="btn text" name="intent" value="draft"${busy}>Save draft</button><button type="submit" class="btn primary" name="intent" value="post"${busy}>${icon(
+    ? `<button type="submit" class="btn primary" name="intent" value="post" id="update-post"${busy}>Save changes</button>`
+    : `<button type="submit" class="sr-only" name="intent" value="draft" tabindex="-1" aria-hidden="true"${busy}></button><button type="submit" class="btn primary" name="intent" value="post" id="update-post"${busy}>${icon(
         "megaphone",
-      )} Post update</button>`;
-  const actions = `<div class="update-actions">${when(editing, button("Cancel", "cancel-update-edit", "text"))}${submits}</div>`;
+      )} Post update</button><button type="submit" class="btn text" name="intent" value="draft" id="update-draft"${busy}>Save draft</button>`;
+  const actions = `<div class="update-actions">${submits}${when(editing, button("Cancel", "cancel-update-edit", "text"))}</div>`;
   return `<section class="panel update-form-panel" aria-labelledby="update-form-title"><h2 id="update-form-title">${
     editing ? "Edit update" : "New update"
   }</h2><form id="update-form" class="update-form" novalidate>${formError}${conflictNote}${unpublishedNote}${fields}${actions}</form></section>`;
@@ -381,9 +381,9 @@ function updateRow(update) {
       : countCell(update, update.confirmedCount, "confirmed");
   return `<tr class="update-row" data-update-id="${esc(update.id)}"><th scope="row"><span class="update-row-title">${esc(
     update.title,
-  )}</span></th><td><span class="update-tag kind-${kind}">${esc(KIND_TAGS[kind])}</span></td><td>${postedCell(update)}</td><td class="update-audience-cell">${esc(
+  )}</span></th><td class="update-type" data-label="Type"><span class="update-tag kind-${kind}">${esc(KIND_TAGS[kind])}</span></td><td class="update-posted" data-label="Posted">${postedCell(update)}</td><td class="update-audience-cell" data-label="Audience">${esc(
     audienceLabel(update),
-  )}</td><td>${read}</td><td>${confirmed}</td><td><div class="update-row-actions">${rowActions(update)}</div></td></tr>`;
+  )}</td><td data-label="Read">${read}</td><td data-label="Confirmed">${confirmed}</td><td class="update-actions-cell"><div class="update-row-actions">${rowActions(update)}</div></td></tr>`;
 }
 
 function postedTable(state) {
@@ -403,7 +403,7 @@ function postedTable(state) {
 
 /** The Post an update screen's body: the form beside its preview, then the table. */
 export function renderPostUpdatePage(state = {}) {
-  return `<div class="update-layout">${updateForm(state)}${previewPanel(state)}</div>${postedTable(state)}`;
+  return `<div class="update-page"><div class="update-layout">${updateForm(state)}${previewPanel(state)}</div>${postedTable(state)}</div>`;
 }
 
 // ---------------------------------------------------------------------------

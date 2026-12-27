@@ -92,10 +92,10 @@ For a cleared `staff` window, the account row in the sidebar's bottom block SHAL
 ### Requirement: My profile shows the office's records read-only
 My profile SHALL show:
 - this season's roles and confirmed certificates, read-only, under "Managed by the office";
-- the email, read-only, saying it is the sign-in and only a site coordinator changes it;
+- the email, as plain text, with "Your email is how you sign in.";
 - the account status, read-only.
 
-The screen SHALL offer no way to change these. The text SHALL be English only.
+The person's own details SHALL be on the left with each label beside its control, and this season's records, the shifts and Form 13615 on the right; where there is no room for two columns, they SHALL be one under the other. The screen SHALL offer no way to change these. The text SHALL be English only.
 
 #### Scenario: Roles and certificates
 - **WHEN** a cleared Reviewer opens My profile
@@ -103,7 +103,7 @@ The screen SHALL offer no way to change these. The text SHALL be English only.
 
 #### Scenario: Email locked
 - **WHEN** a cleared Preparer opens My profile
-- **THEN** the email is shown and cannot be edited
+- **THEN** the email is shown as text with "Your email is how you sign in.", and there is no box to edit it
 
 ### Requirement: My profile edits the volunteer's own details
 My profile SHALL offer name, phone, works, languages (with the other language's name) and usual days (Monday to Sunday checkboxes), filled in from the profile read, and a Save button that sends them with the revision the form was drawn from: the read when the screen opened, the answer of the last landed save, or the re-read after a `CONFLICT`. A refresh on focus, or the re-read after I've uploaded it, SHALL NOT change the revision Save sends. After a save lands, the screen SHALL read the profile again, and the window SHALL show the new name wherever it shows the signed-in person. A refused save SHALL keep the typed values and say why. A `CONFLICT` SHALL say someone else changed these details and re-read them. A save whose answer never came SHALL be sent again with the same action id when Save is pressed again with the same values.
@@ -121,7 +121,7 @@ My profile SHALL offer name, phone, works, languages (with the other language's 
 - **THEN** the save is sent with revision 6 and refused with `CONFLICT`, the admin's edit stands, and My profile says someone else changed these details
 
 ### Requirement: My profile sends a new Form 13615
-My profile SHALL have a section "Passed a higher certification? Send your new Form 13615" that offers:
+My profile SHALL have a section headed "Passed a higher certification?" with the sentence "Send your new Form 13615." that offers:
 - **Upload**, which opens `uploadUrl` in a new tab, and nothing in its place when there is no link;
 - **I've uploaded it**, which marks the Form 13615 sent through `vitally_mark_upload_sent` (capability `volunteer-clearance`) and then reads the profile again.
 

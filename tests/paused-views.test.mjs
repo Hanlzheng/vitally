@@ -105,7 +105,7 @@ test("back online is not announced over the paused screen", () => {
 });
 
 // app.mjs has no DOM harness; the browser story proves what these lines do.
-test("app.mjs wires the paused screens and the Service card", () => {
+test("app.mjs wires the paused screens and Pause service", () => {
   const app = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   assert.match(app, /state\.paused\.access === "staff" \? staffPausedScreen\(state\) : clientPausedScreen\(state, viewLang\(state\)\)/);
   assert.match(app, /if \(views\.announcesBackOnline\(drawnConnection, state\)\)/);

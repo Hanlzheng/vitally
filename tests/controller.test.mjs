@@ -13,7 +13,9 @@ import { newMemberId, renderQuestion, reviewAlerts, valuesFromControls, withhold
 import { fictionalAnswers, fillBlankAnswers, makeSampleAnswers } from "../src/sample-data.mjs";
 import { cardsFor } from "../src/document-cards.mjs";
 import { emptyUpdateForm } from "../src/posted-updates.mjs";
+import { scheduleSettingsFromForm } from "../src/season-settings-views.mjs";
 import { CONSENT_14446 } from "./support/consent-14446.mjs";
+import { drawnFormData } from "./support/drawn-form.mjs";
 
 // Doubles, not mocks: every test asserts the envelopes that reach the store and
 // the state the controller ends in, never "this function was called".
@@ -453,6 +455,7 @@ function build(options = {}) {
     localStorage: options.localStorage,
     languages: options.languages,
     demoTools: options.demoTools,
+    training: options.training,
     reload: options.reload,
     narrow: options.narrow,
   });
@@ -462,6 +465,12 @@ function build(options = {}) {
 test("the controller carries the demo-tools switch it was given", () => {
   assert.equal(build({ demoTools: true }).controller.getState().demoTools, true);
   assert.equal(build().controller.getState().demoTools, false);
+});
+
+test("the controller carries the training switch, off unless it was given as true", () => {
+  assert.equal(build({ training: true }).controller.getState().training, true);
+  assert.equal(build().controller.getState().training, false);
+  assert.equal(build({ training: "true" }).controller.getState().training, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -1481,6 +1490,56 @@ test("the board search draft survives a re-render but not a filter change", asyn
   controller.setBoardSearchDraft("not persisted");
   const stored = sessionStorage.keys().map((key) => sessionStorage.raw(key)).join("\n");
   assert.doesNotMatch(stored, /not persisted/);
+  controller.stop();
+});
+
+test("a searched name is this window's memory only; a client number or an Application ID is kept", async () => {
+  const shared = fakeSession();
+  const store = staffStore();
+  const { controller } = build({ store, sessionStorage: shared });
+  await controller.start();
+  const stored = () => shared.keys().map((key) => shared.raw(key)).join("\n");
+  controller.setBoardFilter("status", "review");
+  for (const name of ["garcia", "García-López", "李华", "garcia 1044", "1044 garcia", "vt-garcia"]) {
+    controller.setBoardSearchDraft(name);
+    controller.setBoardFilter("search", name);
+    assert.equal(controller.getState().boardFilters.search, name);
+    assert.ok(!stored().includes(name), name);
+    assert.doesNotMatch(stored(), /"search"/, name);
+  }
+  for (const kept of ["1044", "#1044", "VT-7K3L-9QWE", "7k3l", "VT-ABCD-EFGH", "vt-abcd-efgh"]) {
+    controller.setBoardFilter("search", kept);
+    assert.ok(stored().includes(`"search":"${kept}"`), kept);
+  }
+  // A name takes the last search's place in what is kept: neither comes back.
+  controller.setBoardFilter("language", "Cantonese");
+  controller.setBoardFilter("search", "garcia");
+  controller.stop();
+  const again = build({ store, sessionStorage: shared });
+  await again.controller.start();
+  assert.deepEqual(again.controller.getState().boardFilters, { status: "review", language: "Cantonese" });
+  again.controller.stop();
+});
+
+test("another account in this window starts without the last one's search", async () => {
+  const shared = fakeSession();
+  const store = staffStore();
+  const { controller } = build({ store, sessionStorage: shared });
+  await controller.start();
+  controller.setBoardFilter("search", "garcia");
+  controller.setBoardSearchDraft("garcia j");
+  controller.stop();
+  const first = await store.getPrincipal();
+  store.getPrincipal = async () => ({ ...first, userId: "p2" });
+  await controller.start();
+  assert.equal(controller.getState().principal.userId, "p2");
+  assert.deepEqual(controller.getState().boardFilters, {});
+  assert.equal(controller.getState().boardSearchDraft, undefined);
+  controller.setBoardFilter("search", "garcia");
+  controller.setBoardSearchDraft("garcia j");
+  await controller.signOut();
+  assert.deepEqual(controller.getState().boardFilters, {});
+  assert.equal(controller.getState().boardSearchDraft, undefined);
   controller.stop();
 });
 
@@ -7288,6 +7347,40 @@ test("setVolunteerFilter keeps the search and the role", async () => {
   controller.stop();
 });
 
+test("choosing a Roster filter closes its menu, and Clear leaves the search", async () => {
+  const { controller } = build({ store: rosterStore() });
+  await controller.start();
+  controller.setVolunteerFilter("search", "mira");
+  controller.setOpenMenu("filter-role");
+  controller.setVolunteerFilter("role", "reviewer");
+  assert.equal(controller.getState().openMenu, null);
+  controller.setVolunteerFilter("show", "uploads");
+  controller.setOpenMenu("filter-show");
+  controller.clearVolunteerFilters(["role", "show"]);
+  assert.equal(controller.getState().openMenu, null);
+  assert.deepEqual(controller.getState().volunteerFilters, { search: "mira", role: "all", show: "all" });
+  controller.stop();
+});
+
+test("an open Roster menu stays open while the list is read again, also when the read fails", async () => {
+  const store = rosterStore();
+  const { controller } = build({ store });
+  await controller.start();
+  controller.navigate("office-volunteers");
+  await controller.loadVolunteers();
+  controller.setOpenMenu("filter-role");
+  await controller.loadVolunteers();
+  assert.equal(controller.getState().openMenu, "filter-role");
+  assert.equal(controller.getState().lists.volunteers, "ready");
+  // And when that read fails: the list it had is still there.
+  store.failRead = Object.assign(new Error("offline"), { code: "OFFLINE" });
+  await controller.loadVolunteers();
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().openMenu, "filter-role");
+  assert.equal(controller.getState().lists.volunteers, "ready");
+  controller.stop();
+});
+
 test("a volunteer with a problem is not sent, and the drawer says why", async () => {
   const store = rosterStore();
   const { controller } = build({ store });
@@ -12704,10 +12797,22 @@ async function onHours(overrides = {}) {
   return { store, ...built };
 }
 
+// The revision the form on screen was drawn from, as app.mjs reads it.
+const drawnRevision = (controller) =>
+  Number(staffScreen(controller.getState()).match(/<form id="site-hours-form"[^>]* data-revision="(\d+)"/)?.[1]);
+// As the database: a save at any revision but the stored one is a CONFLICT.
+const refuseStaleHours = (store) => {
+  const save = store.saveScheduleSettings;
+  store.saveScheduleSettings = (request) => {
+    if (request.revision !== store.settings.schedule.revision) store.failNextHours = settingsRefusal("CONFLICT");
+    return save(request);
+  };
+};
+
 test("site hours: Save sends the whole settings at the revision read, and reads the page again", async () => {
   const { store, controller } = await onHours();
   const reads = settingsReads(store);
-  const text = await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
+  const text = await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller));
   assert.equal(text, "Site hours saved");
   const write = store.writes.find((entry) => entry.type === "saveScheduleSettings");
   assert.deepEqual(write.settings, WHOLE_SETTINGS);
@@ -12718,16 +12823,19 @@ test("site hours: Save sends the whole settings at the revision read, and reads 
   controller.stop();
 });
 
-test("site hours: a VT007 on a day names that weekday's hours; on a target, that target", async () => {
+test("site hours: a VT007 on a day names that weekday's hours; on a target, says the save was refused", async () => {
   const { store, controller } = await onHours();
   store.failNextHours = settingsRefusal("VALIDATION", "VALIDATION", "siteHours.6");
-  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS)), null);
+  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller)), null);
   assert.deepEqual(controller.getState().seasonSettingsUi.fieldErrors, { "siteHours.6": "Saturday must close after it opens." });
   assert.equal(controller.getState().error, null);
   assert.match(staffScreen(controller.getState()), /Saturday must close after it opens\./);
   store.failNextHours = settingsRefusal("VALIDATION", "VALIDATION", "reviewersNeeded");
-  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
-  assert.deepEqual(controller.getState().seasonSettingsUi.fieldErrors, { reviewersNeeded: "Enter a whole number from 0 to 9." });
+  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller));
+  // Nobody types the number on the page, so its refusal is about the save.
+  const sentence = "The site hours weren't saved: a coverage number saved with them was refused. Reload the page and try again.";
+  assert.deepEqual(controller.getState().seasonSettingsUi.fieldErrors, { reviewersNeeded: sentence });
+  assert.ok(staffScreen(controller.getState()).replace(/&#39;/g, "'").includes(sentence));
   controller.stop();
 });
 
@@ -12736,13 +12844,13 @@ test("site hours: a CONFLICT re-reads and says so in the card; the next save is 
   store.settings = { ...store.settings, schedule: { ...siteSchedule(), revision: 8 } };
   store.failNextHours = settingsRefusal("CONFLICT");
   const reads = settingsReads(store);
-  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS)), null);
+  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller)), null);
   assert.equal(settingsReads(store), reads + 1);
   assert.deepEqual(controller.getState().seasonSettingsUi.notice, {
     place: "site-hours",
     text: "Someone else changed these settings. Check them and save again.",
   });
-  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
+  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller));
   assert.equal(store.writes.at(-1).revision, 8);
   controller.stop();
 });
@@ -12762,40 +12870,81 @@ test("site hours: a schedule_settings change re-reads an open Season settings", 
 
 test("site hours: an edit begun at revision N saves at N after a live re-read moved the page to N+1, and the CONFLICT re-reads", async () => {
   const { store, controller } = await onHours();
-  controller.beginSiteHoursEdit();
+  controller.beginSiteHoursEdit(drawnRevision(controller));
   // Another coordinator saved: the live change moves this page to 6.
   store.settings = { ...store.settings, schedule: { ...siteSchedule(), revision: 6 } };
   await store.handlers.onChange({ table: "schedule_settings", eventType: "UPDATE", id: "w1" });
   assert.equal(controller.getState().seasonSettings.schedule.revision, 6);
   store.failNextHours = settingsRefusal("CONFLICT");
   const reads = settingsReads(store);
-  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS)), null);
+  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller)), null);
   assert.equal(store.writes.at(-1).revision, 5);
   assert.equal(settingsReads(store), reads + 1);
   assert.equal(controller.getState().seasonSettingsUi.notice?.place, "site-hours");
   // The CONFLICT cleared the base: the next edit starts at the revision on screen.
-  controller.beginSiteHoursEdit();
-  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
+  controller.beginSiteHoursEdit(drawnRevision(controller));
+  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller));
   assert.equal(store.writes.at(-1).revision, 6);
   controller.stop();
 });
 
+test("site hours: a colleague's new coverage numbers during an edit end in a CONFLICT, and the next save sends theirs", async () => {
+  const { store, controller } = await onHours();
+  refuseStaleHours(store);
+  const drawn = () => scheduleSettingsFromForm(drawnFormData(staffScreen(controller.getState()), "site-hours-form"));
+  controller.beginSiteHoursEdit(drawnRevision(controller));
+  const theirs = { preparersNeeded: 4, reviewersNeeded: 2, onSiteNeeded: 3 };
+  store.settings = { ...store.settings, schedule: { ...siteSchedule(), targets: theirs, revision: 6 } };
+  await store.handlers.onChange({ table: "schedule_settings", eventType: "UPDATE", id: "w1" });
+  assert.equal(await controller.saveScheduleSettings(drawn(), drawnRevision(controller)), null);
+  assert.equal(store.writes.at(-1).revision, 5);
+  assert.equal(controller.getState().seasonSettingsUi.notice?.place, "site-hours");
+  assert.deepEqual(store.settings.schedule.targets, theirs);
+  // Saved again from the page as it is now: their numbers go back unchanged.
+  controller.beginSiteHoursEdit(drawnRevision(controller));
+  assert.equal(await controller.saveScheduleSettings(drawn(), drawnRevision(controller)), "Site hours saved");
+  assert.equal(store.writes.at(-1).revision, 6);
+  assert.deepEqual(store.settings.schedule.targets, theirs);
+  controller.stop();
+});
+
+// A held redraw (a pointer is down, or a refresh is still reading) leaves the
+// old form on screen while the state has already moved on.
+for (const edited of [false, true])
+  test(`site hours: a form drawn at revision 5 saves at 5 after the state moved to 6 without a redraw, ${edited ? "with an edit begun after the re-read" : "with no edit"}`, async () => {
+    const { store, controller } = await onHours();
+    refuseStaleHours(store);
+    const settings = scheduleSettingsFromForm(drawnFormData(staffScreen(controller.getState()), "site-hours-form"));
+    const revision = drawnRevision(controller);
+    assert.equal(revision, 5);
+    const theirs = { preparersNeeded: 4, reviewersNeeded: 2, onSiteNeeded: 3 };
+    store.settings = { ...store.settings, schedule: { ...siteSchedule(), targets: theirs, revision: 6 } };
+    await store.handlers.onChange({ table: "schedule_settings", eventType: "UPDATE", id: "w1" });
+    assert.equal(controller.getState().seasonSettings.schedule.revision, 6);
+    if (edited) controller.beginSiteHoursEdit(revision);
+    assert.equal(await controller.saveScheduleSettings(settings, revision), null);
+    assert.equal(store.writes.at(-1).revision, 5);
+    assert.equal(controller.getState().seasonSettingsUi.notice?.place, "site-hours");
+    assert.deepEqual(store.settings.schedule.targets, theirs);
+    controller.stop();
+  });
+
 test("site hours: with no concurrent change a save sends the current revision; the base clears after a save and on leaving", async () => {
   const { store, controller } = await onHours();
-  controller.beginSiteHoursEdit();
-  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS)), "Site hours saved");
+  controller.beginSiteHoursEdit(drawnRevision(controller));
+  assert.equal(await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller)), "Site hours saved");
   assert.equal(store.writes.at(-1).revision, 5);
   // Saved: the next edit starts at the revision now read.
-  controller.beginSiteHoursEdit();
-  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
+  controller.beginSiteHoursEdit(drawnRevision(controller));
+  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller));
   assert.equal(store.writes.at(-1).revision, 6);
   // An edit left behind on another screen is forgotten.
-  controller.beginSiteHoursEdit();
+  controller.beginSiteHoursEdit(drawnRevision(controller));
   store.settings = { ...store.settings, schedule: { ...store.settings.schedule, revision: 9 } };
   controller.navigate("staff");
   controller.navigate("office-settings");
   await controller.loadSeasonSettings();
-  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS));
+  await controller.saveScheduleSettings(structuredClone(WHOLE_SETTINGS), drawnRevision(controller));
   assert.equal(store.writes.at(-1).revision, 9);
   controller.stop();
 });

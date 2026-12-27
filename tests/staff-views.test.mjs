@@ -40,6 +40,7 @@ import {
   outcomeGroup,
   shadedPanel,
 } from "../src/staff-views.mjs";
+import { renderAdminCase } from "../src/admin-views.mjs";
 import { contactSummary, contactEntryFromForm, nowInput } from "../src/contact-log.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
 import { CONTACT_FIELDS, MATERIALS_ITEMS, withTaxYear } from "../src/intake-catalogue.mjs";
@@ -436,7 +437,7 @@ test("the board draws tabs with counts, a search box and one table", () => {
   assert.doesNotMatch(board({ person: ALEX }), /menu-filter-assignment/);
   assert.doesNotMatch(board({ person: ALEX, filters: { status: "review", search: "VT-" } }), /menu-filter-assignment/);
   // The current persona reads as "You", and their rows are marked and first.
-  assert.match(html, /<tr class="board-row own">[\s\S]*?VT-CCCC-3333/);
+  assert.match(html, /<tr class="board-row case-row own">[\s\S]*?VT-CCCC-3333/);
   assert.match(html, /<strong class="you">You<\/strong>/);
   assert.match(html, /Unassigned/);
   // Dates read as days (built in local time, so any time zone agrees).
@@ -499,7 +500,7 @@ test("search results replace the tab, and empty states say what to do", () => {
   assert.match(board({ person: ALEX, filters: { search: "ZZZZ", language: "Polish" } }), />Show all languages</);
   assert.doesNotMatch(quiet, />Clear|Show all|Show every/);
   // The finished-case hint is always there.
-  assert.match(quiet, /find one by its client number or Application ID/);
+  assert.match(quiet, /find one by name, client number or Application ID/);
 });
 
 const boardChoice = (html, key, value) =>
@@ -1789,6 +1790,34 @@ test("the board search finds a client number in the current season, or an Applic
   assert.equal(matchesBoardSearch({ reference: "VT-AAAA-AAAA", clientNumber: null }, "93", 2025), false);
 });
 
+test("the board search finds a name, and an Application ID only by what can't be a short name", () => {
+  const jose = { tp_first_name: "José", tp_last_name: "García" };
+  const digits = { reference: "VT-7K3L-9QWE", clientNumber: 12, season: 2026, answers: jose };
+  const letters = { reference: "VT-ABCD-EFGH", clientNumber: 1044, season: 2026, answers: {} };
+  const found = (record, query) => matchesBoardSearch(record, query, 2026);
+  for (const q of ["garcia jose", "jo", "vt-7k3l", "7K3L", "7k", "9qwe"]) assert.equal(found(digits, q), true, q);
+  for (const q of ["1044", "#1044", "abcd", "vt-ab"]) assert.equal(found(letters, q), true, q);
+  // Up to three letters are looked for in names only.
+  for (const q of ["ab", "vt", "abc", "-", ""]) assert.equal(found(letters, q), false, q);
+  assert.equal(found({ ...letters, answers: { tp_first_name: "Abby" } }, "ab"), true);
+  // Digits are a client number and nothing else, in this season only.
+  assert.equal(found({ reference: "VT-1044-AAAA", clientNumber: 7, season: 2026, answers: { tp_first_name: "1044" } }, "1044"), false);
+  assert.equal(found({ ...letters, season: 2025 }, "1044"), false);
+});
+
+test("a name search reaches a case on no tab, and only the page's text and the box hold the name", () => {
+  const cases = [
+    boardCase({ id: "f-1", reference: "VT-FFFF-0001", stage: "efiled", answers: { tp_first_name: "José", tp_last_name: "García" } }),
+    boardCase({ id: "f-2", reference: "VT-FFFF-0002", stage: "preparation_ready", answers: { tp_first_name: "Wei", tp_last_name: "Chen" } }),
+  ];
+  const html = renderStaffBoard(cases, PEOPLE, { person: ALEX, filters: { search: "garc" } });
+  assert.match(html, /Search results/);
+  assert.match(html, /Showing 1 of 2 cases/);
+  assert.match(html, /data-reference="VT-FFFF-0001"/);
+  const none = renderStaffBoard([], PEOPLE, { person: ALEX, filters: { search: "zeferino" }, searchDraft: "zeferino" });
+  assert.deepEqual(none.match(/[\w-]+="[^"]*zeferino[^"]*"/g), ['value="zeferino"']);
+});
+
 test("searching a client number through the board finds a case on no tab", () => {
   const numbered = [
     boardCase({ id: "n-1", reference: "VT-NNNN-0093", stage: "received", clientNumber: 93, season: 2025 }),
@@ -1862,7 +1891,7 @@ test("the board's Phone column comes right after Stage, and Unclaimed has none",
 test("a search shows an unclaimed case with no phone, not even masked, whoever looks", () => {
   for (const person of [ALEX, MORGAN, OLIVE]) {
     const row = boardRowOf(phoneBoard(person), "VT-PHON-0001");
-    assert.match(row, /<td class="board-phone-cell" data-label="Phone">—<\/td>/);
+    assert.match(row, /<td class="board-phone-cell case-field" data-label="Phone">—<\/td>/);
     assert.doesNotMatch(row, /0123|phone-mask/, person.name);
   }
 });
@@ -1898,7 +1927,7 @@ test("a listed case with no phone shows a dash, and a spouse phone is never list
   for (const reference of ["VT-PHON-0003", "VT-PHON-0004", "VT-PHON-0005"]) {
     const row = boardRowOf(html, reference);
     assert.doesNotMatch(row, /phone-mask/);
-    assert.match(row, /<td class="board-phone-cell" data-label="Phone">—<\/td>/);
+    assert.match(row, /<td class="board-phone-cell case-field" data-label="Phone">—<\/td>/);
   }
   assert.doesNotMatch(html, /0188/, "a spouse phone reached the board");
 });
@@ -1912,7 +1941,7 @@ test("in a board row the case link comes before the phone", () => {
 test("the board's note says why names show, how to find the rest, and that phones stay masked", () => {
   assert.ok(
     phoneBoard(ALEX).includes(
-      ">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by its client number or Application ID. Phone numbers stay masked: on cases you work on, hover over or tab to a number to see it.</p>",
+      ">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by name, client number or Application ID. Phone numbers stay masked: on cases you work on, select a number to see it.</p>",
     ),
   );
 });
@@ -1925,10 +1954,10 @@ test("the page's own title is the board's only heading, until a search", () => {
   assert.match(renderStaffBoard([], PEOPLE, { person: ALEX, list: "loading" }), /^<section class="panel staff-board" aria-label="Cases"><p/);
 });
 
-test("the board search box asks for a client number or an Application ID", () => {
+test("the board search box asks for a name, a client number or an Application ID", () => {
   const html = board({ person: ALEX });
-  assert.match(html, /<label class="sr-only" for="field-board-search">Find a client # or Application ID<\/label>/);
-  assert.match(html, /id="field-board-search"[^>]*placeholder="Client # or Application ID"/);
+  assert.match(html, /<label class="sr-only" for="field-board-search">Find a case by name, client # or Application ID<\/label>/);
+  assert.match(html, /id="field-board-search"[^>]*placeholder="Name, client # or Application ID"/);
   // The magnifier inside the box is the button; it has no visible word.
   const find = html.match(/<button id="board-search-submit"[^>]*>([^]*?)<\/button>/);
   assert.match(find[0], /type="submit" aria-label="Find"/);
@@ -2688,29 +2717,60 @@ test("the Documents tab starts with the checklist, above the requests", () => {
   assert.ok(tab.indexOf("doc-checklist") < tab.indexOf('id="documents-title"'));
 });
 
-test("the draft 13614-C buttons show to staff who work on a version-2 case", () => {
+test("the draft menus show to staff who work on a version-2 case", () => {
   const intake = (html) =>
     html.match(/id="case-panel-intake"[^>]*>([\s\S]*?)<div role="tabpanel" id="case-panel-documents"/)[1];
-  const tools = (record, person) => intake(renderStaffCase(record, person));
+  const tools = (record, person, ui) => intake(renderStaffCase(record, person, ui));
   const has = (html) =>
     html.includes('<div class="summary-tools">') &&
-    html.includes('data-form="en"') &&
-    html.includes('data-form="zh-s"') &&
-    html.includes('data-form="zh-t"') &&
+    html.includes('id="menu-draft-13614c"') &&
+    html.includes('id="menu-draft-14446"') &&
     html.includes('<p id="draft-ready" class="draft-ready" aria-live="polite"></p>');
   const office = tools(checklistCase(), SAM);
   assert.ok(has(office));
-  assert.match(office, /data-action="view-draft" data-form="en">View Draft 13614-C</);
-  assert.match(office, />简体中文版</);
-  assert.match(office, />繁體中文版</);
-  assert.match(office, /data-action="view-draft" data-draft="14446" data-form="en"[^>]*>View Draft Form 14446</);
-  assert.match(office, /data-action="view-draft" data-draft="14446" data-form="zh-t" lang="zh-Hant"[^>]*>繁體中文版</);
+  // Closed, the two menus are all there is; the link of a blocked tab is under them.
+  assert.deepEqual(
+    [...office.matchAll(/<button type="button" id="menu-draft-[^>]*aria-expanded="false"[^>]*><span>([^<]*)</g)].map((m) => m[1]),
+    ["Draft 13614-C", "Draft 14446"],
+  );
+  assert.doesNotMatch(office, /view-draft/);
+  assert.ok(office.indexOf('id="menu-draft-14446"') < office.indexOf('id="draft-ready"'));
   // After the answers panel, before the contact card.
   assert.ok(office.indexOf("answers-v2") < office.indexOf("summary-tools"));
   assert.ok(office.indexOf("summary-tools") < office.indexOf("contact-card"));
   assert.ok(has(tools(checklistCase({ preparerId: "alex" }), ALEX)));
   assert.equal(has(tools(checklistCase({ preparerId: "someone-else" }), ALEX)), false);
-  assert.doesNotMatch(tools(checklistCase({ preparerId: "someone-else" }), ALEX), /view-draft|draft-ready/);
+  for (const openMenu of [null, "draft-13614c", "draft-14446"])
+    assert.doesNotMatch(tools(checklistCase({ preparerId: "someone-else" }), ALEX, { openMenu }), /menu-draft|view-draft|draft-ready/);
+});
+
+test("each draft menu offers its form's languages, as actions named by form and language", () => {
+  const choices = (openMenu, render, person) =>
+    [...render(checklistCase({ preparerId: "alex" }), openMenu, person).matchAll(/<button[^>]*data-action="view-draft"[^>]*>.*?<\/button>/g)].map(([html]) => {
+      const attr = (name) => html.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? null;
+      assert.equal(attr("role"), "menuitem");
+      assert.equal(attr("aria-checked"), null, "an action is never shown as chosen");
+      // Read whole, with only the language's own words in that language.
+      assert.equal(attr("aria-label"), null);
+      const [, lead, lang, language] = html.match(/tabindex="-1"><span class="sr-only">([^<]*)<\/span><span class="menu-label" lang="([^"]*)">([^<]*)<\/span><\/button>$/);
+      assert.equal(html.match(/ lang=/g).length, 1);
+      return [attr("data-draft"), attr("data-form"), lang, lead + language, language];
+    });
+  const staffPage = (record, openMenu, person) => renderStaffCase(record, person, { openMenu });
+  const officePage = (record, openMenu, person) => renderAdminCase(record, { person, openMenu });
+  for (const [render, person] of [[staffPage, ALEX], [officePage, SAM]]) {
+    assert.deepEqual(choices("draft-13614c", render, person), [
+      [null, "en", "en", "Draft 13614-C, English", "English"],
+      [null, "zh-s", "zh-Hans", "Draft 13614-C, 简体中文", "简体中文"],
+      [null, "zh-t", "zh-Hant", "Draft 13614-C, 繁體中文", "繁體中文"],
+    ]);
+    // PCDC has no 简体 Form 14446.
+    assert.deepEqual(choices("draft-14446", render, person), [
+      ["14446", "en", "en", "Draft 14446, English", "English"],
+      ["14446", "zh-t", "zh-Hant", "Draft 14446, 繁體中文", "繁體中文"],
+    ]);
+    assert.deepEqual(choices(null, render, person), []);
+  }
 });
 
 test("staff see an unmarried client's who answers as Yes/No, with the wording the client saw", () => withTaxYear(2025, () => {
@@ -3873,32 +3933,43 @@ test("the staff history says who added or removed a label", () => {
 
 test("#147: the board's service cell is marked so the stylesheet keeps it on one line", () => {
   const html = board({ person: ALEX, filters: { status: "preparation" } });
-  assert.match(html, /<td class="board-service" data-label="Service">[^<]+<\/td>/);
+  assert.match(html, /<td class="board-service case-meta" data-label="Service">[^<]+<\/td>/);
   assert.doesNotMatch(html, /<td>(Drop-off|Online|Same-day)<\/td>/);
 });
 
-test("issue 147: a board row names its cells and labels the small ones, so a phone can show it as a card", () => {
+test("a list row marks a label or a name with a very long word, so the table can break it", () => {
+  const long = (over) => renderStaffBoard([{ ...boardCase({ stage: "preparing" }), preparerId: "p-x", preparerName: "Noor Hale", ...over }], PEOPLE, { person: ALEX, filters: { status: "preparation" } });
+  const label = (name) => ({ id: "l", name, color: "sky" });
+  assert.doesNotMatch(long({ labels: [label("Needs an interpreter"), label("Multi-state")] }), /has-long-word/);
+  assert.match(long({ labels: [label("Averyverylonglabel")] }), /<div class="board-labels has-long-word">/);
+  assert.match(long({ preparerName: "Noor Wolfeschlegelstein" }), /<td class="board-preparer case-field has-long-word" data-label="Preparer">/);
+  assert.match(long({ reviewerId: "p-y", reviewerName: "Featherstonehaugh" }), /<td class="board-reviewer case-field has-long-word" data-label="Reviewer">/);
+});
+
+test("a board row has the lists' shared classes and labels the small cells, so a narrow list can show it as a few lines", () => {
   const html = board({ person: ALEX, filters: { status: "preparation" } });
   const row = html.split('<tr class="board-row')[1] ?? "";
-  assert.match(row, /<th scope="row" class="board-client">/);
-  assert.match(row, /<td class="board-stage">/);
+  assert.match(row, /<th scope="row" class="board-client case-client">/);
+  assert.match(row, /<td class="board-stage case-field">/);
   for (const [cls, label] of [
-    ["board-phone-cell", "Phone"],
-    ["board-language", "Language"],
-    ["board-service", "Service"],
-    ["board-preparer", "Preparer"],
-    ["board-reviewer", "Reviewer"],
-    ["board-updated", "Updated"],
+    ["board-phone-cell case-field", "Phone"],
+    ["board-language case-meta", "Language"],
+    ["board-service case-meta", "Service"],
+    ["board-preparer case-field", "Preparer"],
+    ["board-reviewer case-field", "Reviewer"],
+    ["board-updated case-meta", "Updated"],
   ])
     assert.match(row, new RegExp(`<td class="${cls}" data-label="${label}">`));
-  assert.match(row, /<td class="board-actions">/);
+  assert.match(row, /<td class="board-actions case-actions">/);
+  assert.match(row, /^ case-row/);
+  assert.match(html, /<div class="case-list"><div class="board-table-wrap">/);
 });
 
 test("a board row keeps its number and name together, and says when it was updated both ways", () => {
   const now = new Date(2026, 8, 14, 12, 0).getTime();
   const cell = (updatedAt) => {
     const html = renderStaffBoard([boardCase({ updatedAt })], PEOPLE, { person: ALEX, now });
-    assert.match(html, /<th scope="row" class="board-client"><span class="board-name"><span class="client-number[^>]*>[^<]*<\/span><button class="board-reference"[^>]*>[^<]*<\/button><\/span>/);
+    assert.match(html, /<th scope="row" class="board-client case-client"><span class="board-name"><span class="client-number[^>]*>[^<]*<\/span><button class="board-reference"[^>]*>[^<]*<\/button><\/span>/);
     return /data-label="Updated">(.*?)<\/td>/.exec(html)[1];
   };
   const both = (day, said) => `<span class="updated-day">${day}</span><span class="updated-said">Updated ${said}</span>`;

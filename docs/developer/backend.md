@@ -69,7 +69,16 @@ The browser fetches `public-config.json` from the site root (`siteUrl()`) at sta
 loopback address (`127.0.0.1`, `localhost` or `[::1]`). If the flag is set but the URL is not on
 this machine, the key is left out and the server prints a start-up warning that never includes
 the URL. The browser shows the fill tools only when it receives the key and its own
-`supabaseUrl` is also a loopback address. A committed `public-config.json` must never carry
+`supabaseUrl` is also a loopback address.
+
+Any of the three shapes in a hosted site's own file can also hold `"training": true`. It puts the
+training strip ("Training site. Use made-up information only.") at the top of every page, the
+landing page and the setup-needed screen included. Only `true` turns it on. The committed
+[`public-config.json`](../../public-config.json) holds it, so <https://govitally.org> shows the
+strip; to turn it off, remove the key from that file. `server.mjs` never sends it, so a local copy
+has no strip.
+
+A committed `public-config.json` must never carry
 `demoTools`; `tests/demo-tools-config.test.mjs` fails if any tracked `public-config*.json` does.
 The publishable key is designed to be public; row-level security protects the data. **The
 service-role (secret) key must never appear in this file, in `src/`, or in the repository.**

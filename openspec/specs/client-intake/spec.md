@@ -453,7 +453,7 @@ A draft Form 13614-C SHALL be made only for staff. When anyone who is not staff 
 - **THEN** no tab opens, no draft link appears, and no error is shown
 
 #### Scenario: Staff are unaffected
-- **WHEN** the case's preparer presses View Draft 13614-C on the case page after the claim
+- **WHEN** the case's preparer chooses English from the Draft 13614-C menu on the case page after the claim
 - **THEN** the draft 13614-C opens in its own tab, as before
 
 ### Requirement: Fictional details leave the client's 14446 answers alone

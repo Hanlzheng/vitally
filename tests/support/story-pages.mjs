@@ -1070,6 +1070,17 @@ async function chooseMenuItem(page, key, selector) {
 export const chooseFilter = (page, key, value) =>
   chooseMenuItem(page, `filter-${key}`, `[data-action="set-board-filter"][data-filter="${key}"][data-value="${value}"]`);
 
+/** Choose one value in the Roster's Role or Show menu ("role", "show"). */
+export const chooseRosterFilter = (page, key, value) =>
+  chooseMenuItem(page, `filter-${key}`, `[data-action="set-volunteer-filter"][data-filter="${key}"][data-value="${value}"]`);
+
+/**
+ * Choose one language of a draft form ("13614c" or "14446") on the case page.
+ * The PDF opens in a tab of its own: wait for the popup from before this call.
+ */
+export const chooseDraft = (page, draft, form) =>
+  chooseMenuItem(page, `draft-${draft}`, `[data-action="view-draft"][data-form="${form}"]`);
+
 /** Choose a phase, or one of its stages, in All cases' stage menu. */
 export const choosePoolStage = (page, { phase, stage = "all" }) =>
   chooseMenuItem(page, "filter-poolStage", `[data-action="set-pool-stage"][data-phase="${phase}"][data-stage="${stage}"]`);

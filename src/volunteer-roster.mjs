@@ -195,7 +195,7 @@ export function combineVolunteers({ profiles = [], entries = [], certificates = 
   return list.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
 
-// The Roster's Show select (change add-clearance-uploads, design D7).
+// The Roster's Show menu (change add-clearance-uploads, design D7).
 export const SHOW_VIEWS = Object.freeze([
   { value: "all", label: "Everyone", keep: () => true },
   { value: "uploads", label: "Uploads to review", keep: (v) => v.form13615SentAt != null || v.photoIdSentAt != null },
@@ -210,6 +210,16 @@ export function filterVolunteers(list, { search = "", role = "all", show = "all"
     if (!needle) return true;
     return [v.name, v.email, v.phone].some((field) => String(field ?? "").toLowerCase().includes(needle));
   });
+}
+
+export const ROLE_CHOICES = Object.freeze([{ value: "all", label: "All roles" }, ...ROLES]);
+
+// How many rows each choice of the two filter menus would leave, with the
+// search and the other filter as they are.
+export function rosterCounts(volunteers, filters) {
+  const counts = (key, choices) =>
+    Object.fromEntries(choices.map(({ value }) => [value, filterVolunteers(volunteers, { ...filters, [key]: value }).length]));
+  return { role: counts("role", ROLE_CHOICES), show: counts("show", SHOW_VIEWS) };
 }
 
 // Reads the drawer's FormData into the exact RPC payload.

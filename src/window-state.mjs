@@ -15,7 +15,8 @@
 //     session storage, a quota failure or an unreadable value all behave the
 //     same way: the window simply forgets, and nothing throws.
 //
-// It holds no code, token or answer — only navigation choices and the moment
+// It holds no code, token or answer (a client's name searched for on the work
+// board is one, so it is never kept) — only navigation choices and the moment
 // the last sign-in code was requested for each address.
 
 import { normalizeEmail } from "./auth.mjs";
@@ -31,13 +32,18 @@ const asNames = (value) =>
   Array.isArray(value)
     ? value.filter((entry) => typeof entry === "string")
     : undefined;
+// The searches worth keeping can't be a client's name: a client number, a whole
+// Application ID, or a part of one with a digit in it. A part with no digit may
+// be a name, so a reload forgets it.
+const KEPT_SEARCH = /^(?:#?\d+|vt-[a-z\d]{4}-[a-z\d]{4}|(?=.*\d)[a-z\d]{1,4}(?:-[a-z\d]{1,4}){0,2})$/i;
 // The board's filters are a small map of plain strings; anything else in there
 // is ignored rather than trusted.
 const asFilters = (value) =>
   value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(
         Object.entries(value).filter(
-          ([, entry]) => typeof entry === "string",
+          ([key, entry]) =>
+            typeof entry === "string" && (key !== "search" || KEPT_SEARCH.test(entry)),
         ),
       )
     : undefined;

@@ -100,7 +100,7 @@ A pause SHALL take effect only after every gated call already running in the wor
 - **THEN** it returns paused, with no pause time and no pauser's name, and that they cannot resume
 
 ### Requirement: Staff see one paused screen in place of every page
-While their workspace is paused, a staff window SHALL show only the paused screen, in English: "ViTally is paused", who paused it and when, that staff should use the paper forms until a site coordinator turns ViTally back on, and that input not saved before the pause wasn't kept. There SHALL be no reason field. The window SHALL keep the sign-out control and draw no sidebar, list or page. A site coordinator's paused screen SHALL also show "Resume service".
+While their workspace is paused, a staff window SHALL show only the paused screen (and the training strip on a training site, capability `training-banner`), in English: "ViTally is paused", who paused it and when, that staff should use the paper forms until a site coordinator turns ViTally back on, and that input not saved before the pause wasn't kept. There SHALL be no reason field. The window SHALL keep the sign-out control and draw no sidebar, list or page. A site coordinator's paused screen SHALL also show "Resume service".
 
 #### Scenario: A preparer's window when the pause lands
 - **WHEN** a preparer has a case open and a site coordinator pauses the workspace
@@ -115,7 +115,7 @@ While their workspace is paused, a staff window SHALL show only the paused scree
 - **THEN** there is no "Resume service"
 
 ### Requirement: Clients see that ViTally is temporarily unavailable
-While their workspace is paused, a client window SHALL show only this, in the client's language: "ViTally is temporarily unavailable. Anything you've already saved is safe. We'll restore service as soon as we can." In 简体: "ViTally 暂时无法使用。您已保存的资料不会丢失。我们会尽快恢复服务。" The 繁體 text SHALL be generated from the 简体. It SHALL NOT show a phone number, who paused it, or any mention of paper or Airtable. The language switcher and sign-out SHALL stay.
+While their workspace is paused, a client window SHALL show only this (and the training strip on a training site, capability `training-banner`), in the client's language: "ViTally is temporarily unavailable. Anything you've already saved is safe. We'll restore service as soon as we can." In 简体: "ViTally 暂时无法使用。您已保存的资料不会丢失。我们会尽快恢复服务。" The 繁體 text SHALL be generated from the 简体. It SHALL NOT show a phone number, who paused it, or any mention of paper or Airtable. The language switcher and sign-out SHALL stay.
 
 #### Scenario: A client in 简体
 - **WHEN** a client whose language is 简体 has their application open and the workspace is paused

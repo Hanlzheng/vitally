@@ -6,6 +6,7 @@ import { createController } from "./controller.mjs";
 import { CASE_ACTIONS, ASSISTANCE_ACTIONS, SHADED_EDITOR, SHADED_UPLOAD, isStaffWindow } from "./contracts.mjs";
 import { payloadFor } from "./case-actions.mjs";
 import { demoToolsFromConfig, demoToolsOn, fillForm } from "./demo-fill.mjs";
+import { trainingFromConfig } from "./training.mjs";
 import { checkDrafts, clearableFields, forgetDrafts, formValuesWithLists, holdsUnsavedInput, isCheckable, groupsToOpen, restoreDraft, textDraft } from "./form-values.mjs";
 import { sampleAnswersFor, fictionalAnswers } from "./sample-data.mjs";
 import { checkValue, findQuestion, findSubstep, isAnswered, spouseShown, visibleAnswers } from "./intake-catalogue.mjs";
@@ -103,12 +104,13 @@ const V2_FORMS = "#intake-v2-form, #add-case-v2-form";
 
 // The path is resolved against the site root (src/site-root.mjs), so it works
 // from /app/ and from a project subfolder on GitHub Pages (Ruling R33/R34).
+// Null when it can't be read. A file that isn't configured comes back as it is:
+// its training switch still counts.
 async function readConfig() {
   try {
     const response = await fetch(siteUrl("public-config.json"), { cache: "no-store" });
     if (!response.ok) return null;
-    const config = await response.json();
-    return config?.configured ? config : null;
+    return await response.json();
   } catch {
     return null;
   }
@@ -138,9 +140,9 @@ const HANT_START_TIMEOUT_MS = 5000;
 // because import() doesn't run in the sandbox of tests/shell.test.mjs.
 const loadPdfLib = () => import("./vendor/pdf-lib.mjs");
 
-if (!config) {
+if (!config?.configured) {
   // Nothing to sign in to. Say what to set, and stop before any SDK loads.
-  root.innerHTML = views.setupNeeded();
+  root.innerHTML = views.setupNeeded({ training: trainingFromConfig(config) });
 } else {
   // The only place the Supabase SDK is imported, from the committed bundle.
   const { createClient } = await import("./vendor/supabase.mjs");
@@ -166,6 +168,7 @@ if (!config) {
     localStorage: readLocalStorage(),
     languages: [...(navigator.languages ?? [navigator.language])],
     demoTools: demoToolsFromConfig(config),
+    training: trainingFromConfig(config),
     reload: () => location.reload(),
     narrow: () => narrow.matches,
   });
@@ -670,12 +673,14 @@ if (!config) {
     if (box && field) field.hidden = !box.checked;
   }
 
-  // A site hours tile shows its hours only while Open is ticked: at once on
-  // a tick, and after a redraw that put an unsent tick back.
+  // A site hours row shows its hours while its day is ticked, else "Closed": at
+  // once on a tick, and after a redraw that put an unsent tick back.
   function syncSiteDays() {
     for (const box of root.querySelectorAll("input[data-site-day]")) {
       const hours = root.querySelector(`#site-day-${box.dataset.siteDay}-hours`);
       if (hours) hours.hidden = !box.checked;
+      const closed = root.querySelector(`#site-day-${box.dataset.siteDay}-closed`);
+      if (closed) closed.hidden = box.checked;
     }
   }
 
@@ -1810,7 +1815,7 @@ if (!config) {
   // A landed save draws what was stored; a conflict draws the settings as
   // they are now; a refused field keeps what was typed and takes the keyboard.
   async function submitSiteHours(form, by) {
-    const text = await controller.saveScheduleSettings(scheduleSettingsFromForm(new FormData(form)));
+    const text = await controller.saveScheduleSettings(scheduleSettingsFromForm(new FormData(form)), Number(form.dataset.revision));
     if (text) {
       clearFormDrafts(form);
       notify("success", text, by);
@@ -1854,7 +1859,7 @@ if (!config) {
 
   // A landed start leaves the dialog closed and the page redrawn (the setup
   // screen, for a starter with no roles yet). A CONFLICT closes it too, with
-  // its sentence in the Next season card; any other refusal keeps it, with
+  // its sentence by the season actions; any other refusal keeps it, with
   // the lines to finish first.
   async function submitStartSeason(form, by) {
     const text = await controller.startNextSeason(String(new FormData(form).get("year") ?? ""));
@@ -2885,8 +2890,13 @@ if (!config) {
       // who may see it and open its drawer; these only pass the press on and
       // keep the keyboard on the control that was pressed.
       case "volunteer-tab":
-        await controller.setVolunteerTab(target.dataset.tab);
-        root.querySelector(`[data-action="volunteer-tab"][data-tab="${CSS.escape(target.dataset.tab ?? "")}"]`)?.focus();
+        {
+          // The tab is drawn at once and takes the keyboard before its list is
+          // read, so a late answer never takes it from a menu or the search.
+          const read = controller.setVolunteerTab(target.dataset.tab);
+          root.querySelector(`[data-action="volunteer-tab"][data-tab="${CSS.escape(target.dataset.tab ?? "")}"]`)?.focus();
+          await read;
+        }
         break;
       case "sort-workload":
         controller.setWorkloadView({ sortBy: target.dataset.key });
@@ -3132,6 +3142,17 @@ if (!config) {
       case "clear-filters": {
         const keys = target.dataset.keys.split(",");
         controller.clearBoardFilters(keys);
+        focusFilterButton(keys);
+        break;
+      }
+      // The Roster's own filters, which are not the work lists'.
+      case "set-volunteer-filter":
+        controller.setVolunteerFilter(target.dataset.filter, target.dataset.value);
+        focusFilterButton([target.dataset.filter]);
+        break;
+      case "clear-volunteer-filters": {
+        const keys = target.dataset.keys.split(",");
+        controller.clearVolunteerFilters(keys);
         focusFilterButton(keys);
         break;
       }
@@ -3542,10 +3563,20 @@ if (!config) {
     true,
   );
 
+  // A masked phone shows its number while it has focus. A touch browser may not
+  // focus a span on a tap, or take the focus off it on a tap elsewhere. A locked
+  // mask has no tabindex: nothing happens.
+  document.addEventListener("pointerup", (event) => {
+    const open = document.activeElement;
+    if (event.pointerType === "touch" && open?.matches(".phone-mask") && !open.contains(event.target)) open.blur();
+  });
+
   root.addEventListener("click", async (event) => {
     // Who pressed, before anything is awaited (see `notify`).
     const by = signedInUserId();
     const shown = controller.getState().errorCount;
+    const phone = event.target.closest(".phone-mask[tabindex]");
+    if (phone && document.activeElement !== phone) phone.focus({ preventScroll: true });
     const caseTarget = event.target.closest("[data-case-action]");
     const assistTarget = event.target.closest("[data-assistance-action]");
     // A submit button inside a form is handled by the submit event, where the
@@ -3648,7 +3679,7 @@ if (!config) {
       if (field.closest("#volunteer-form")) syncCreateAccount();
       if (field.closest("#start-season-form")) syncStartSeason();
       // The site hours card's draft keeps the revision it began at (ruling R13).
-      if (field.closest("#site-hours-form")) controller.beginSiteHoursEdit();
+      if (field.closest("#site-hours-form")) controller.beginSiteHoursEdit(Number(field.form.dataset.revision));
       // So does the links card's (#263).
       if (field.closest("#season-settings-form")) controller.beginSettingsLinksEdit();
     } else if (field.name === "volunteerSearch") {
@@ -3695,11 +3726,6 @@ if (!config) {
     }
     if (field.matches?.("input[data-site-day]")) {
       syncSiteDays();
-      return;
-    }
-    if (field.matches?.("select[data-volunteer-filter]")) {
-      controller.setVolunteerFilter(field.dataset.volunteerFilter, field.value);
-      root.querySelector(`#${field.id}`)?.focus();
       return;
     }
     if (field.closest?.("#volunteer-form") && field.name === "certificate") {

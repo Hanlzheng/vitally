@@ -83,9 +83,52 @@
   --vt-radius-sm: 8px;
   --vt-sidebar-width: 260px;
   --vt-tap: 44px;
+  /* The training strip's height: 0 until the page has one. Whatever is held to
+     the top of the window starts below it. */
+  --training-strip: 0px;
+}
+:root:has(.training-strip) {
+  --training-strip: 32px;
+}
+/* Focus and scroll-into-view stop below the strip. */
+html {
+  scroll-padding-top: var(--training-strip);
 }
 * {
   box-sizing: border-box;
+}
+/* Above the side menu and its button (40), below the dialogs (50). */
+.training-strip {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  height: var(--training-strip);
+  margin: 0;
+  padding: 0 12px;
+  background: var(--vt-label-amber-bg);
+  color: var(--vt-label-amber-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: var(--training-strip);
+  text-align: center;
+  white-space: nowrap;
+  /* One line at 320px in all three languages. Text made larger on its own is
+     cut here, so it can't widen the page or change the height. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 399px) {
+  .training-strip {
+    font-size: 13px;
+  }
+}
+@media print {
+  :root:has(.training-strip) {
+    --training-strip: 0px;
+  }
+  .training-strip {
+    display: none !important;
+  }
 }
 body {
   margin: 0;
@@ -251,7 +294,7 @@ small,
   z-index: 100;
 }
 .skip:focus {
-  top: 8px;
+  top: calc(8px + var(--training-strip));
 }
 .brand-dot {
   color: #b29461;
@@ -455,7 +498,7 @@ small,
   width: min(560px, 100%);
   padding: 48px 20px 55px;
   margin: auto;
-  min-height: calc(100vh - 238px);
+  min-height: calc(100vh - 238px - var(--training-strip));
 }
 /* The 238px above assumed the old, taller header rule that has since been
    removed. The client bar is ~73px and the footer ~73px, so on client
@@ -463,7 +506,7 @@ small,
    via .app-main .narrow) the main column only needs to reserve that much to
    keep the footer at the bottom of a short page. */
 .client-shell .narrow {
-  min-height: calc(100vh - 147px);
+  min-height: calc(100vh - 147px - var(--training-strip));
 }
 .back-link {
   margin: 0 0 22px -12px;
@@ -1329,42 +1372,11 @@ textarea::placeholder {
 .volunteer-main .page-intro p {
   font-size: 14px;
 }
-.case-row {
-  display: flex;
-  gap: 15px;
-  align-items: center;
-  padding: 20px;
-  border: 1px solid #93afa0;
-  background: #f1f5ed;
-  border-radius: 8px;
-  margin-bottom: 23px;
-}
 .avatar.soft {
   background: #dde9d4;
   color: #6f8d58;
   height: 39px;
   width: 39px;
-}
-.case-row strong {
-  font-size: 14px;
-}
-.case-row small {
-  display: block;
-  font-size: 10px;
-  color: #95a284;
-  margin-top: 5px;
-}
-.case-row .badge {
-  margin-left: auto;
-}
-.case-age {
-  font-size: 11px;
-  color: #9aa38c;
-  margin: 0 8px;
-}
-.case-row > .icon {
-  width: 15px;
-  color: #93a27f;
 }
 .case-detail {
   padding: 25px;
@@ -1897,18 +1909,6 @@ textarea::placeholder {
   }
   .volunteer-main {
     padding: 30px 22px;
-  }
-  .case-row {
-    padding: 14px;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .case-row .badge {
-    margin-left: auto;
-  }
-  .case-age,
-  .case-row > .icon {
-    display: none;
   }
   .case-detail {
     padding: 20px;
@@ -2536,7 +2536,7 @@ textarea::placeholder {
 .app-shell {
   display: grid;
   grid-template-columns: var(--vt-sidebar-width) minmax(0, 1fr);
-  min-height: 100vh;
+  min-height: calc(100vh - var(--training-strip));
   background: var(--vt-background);
   color: var(--vt-ink);
 }
@@ -2545,7 +2545,7 @@ textarea::placeholder {
 }
 .sidebar-toggle {
   position: fixed;
-  top: 12px;
+  top: calc(12px + var(--training-strip));
   left: 12px;
   z-index: 40;
   width: var(--vt-tap);
@@ -2564,8 +2564,8 @@ textarea::placeholder {
 }
 .app-sidebar {
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: var(--training-strip);
+  height: calc(100vh - var(--training-strip));
   overflow-y: auto;
   padding: 68px 12px 16px;
   background: var(--vt-surface);
@@ -2608,7 +2608,7 @@ textarea::placeholder {
   }
   .app-sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
+    inset: var(--training-strip) auto 0 0;
     width: min(var(--vt-sidebar-width), 85vw);
     z-index: 30;
     box-shadow: 0 12px 40px rgb(42 39 69 / 0.18);
@@ -2624,7 +2624,7 @@ textarea::placeholder {
    app.mjs adds .sidebar-peek in place. */
 .app-shell.sidebar-closed.sidebar-peek .app-sidebar {
   position: fixed;
-  inset: 0 auto 0 0;
+  inset: var(--training-strip) auto 0 0;
   width: min(var(--vt-sidebar-width), 85vw);
   z-index: 30;
   box-shadow: 0 12px 40px rgb(42 39 69 / 0.18);
@@ -2712,7 +2712,7 @@ textarea::placeholder {
 .board-search {
   display: flex;
   align-items: center;
-  width: 270px;
+  width: 300px;
   max-width: 100%;
   height: 40px;
   margin-left: auto;
@@ -2761,6 +2761,11 @@ textarea::placeholder {
 .board-search input::placeholder {
   color: var(--vt-muted);
   font-size: inherit;
+}
+/* An empty box has nothing to clear: WebKit keeps the button's room, which cuts
+   the placeholder on a phone. */
+.board-search input:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
 }
 /* The box around it shows the focus. */
 .board-search input[type="search"]:focus {
@@ -2976,17 +2981,18 @@ textarea::placeholder {
 :is(.staff-board, .case-pool) .board-table .phone-mask {
   white-space: nowrap;
 }
+/* A very long word in a label or a volunteer's name (longWord) would alone be
+   wider than its column has room for, so it breaks. */
+.board-table .has-long-word {
+  min-width: 80px;
+  overflow-wrap: anywhere;
+}
+.board-table .board-labels.has-long-word {
+  min-width: 140px;
+}
 .staff-board .board-row-actions {
   flex-wrap: wrap;
   align-items: center;
-}
-/* Below 1440 px with the sidebar open, the two lists' text is a size
-   smaller, so the reviewer's Waiting for review tab keeps Claim review
-   inside the box at 1280 px. */
-@media (max-width: 1439px) {
-  .app-shell:not(.sidebar-closed) .case-pool .board-table-wrap {
-    font-size: 13px;
-  }
 }
 /* Row buttons the size of Follow-ups' (still a 44 px target). */
 .staff-board .board-row-actions .btn {
@@ -3126,7 +3132,7 @@ textarea::placeholder {
 .lifecycle-step.neutral .lifecycle-dot {
   border-color: var(--vt-line);
 }
-.case-meta {
+.staff-header .case-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3139,17 +3145,23 @@ textarea::placeholder {
   font-weight: 600;
   color: var(--vt-ink);
 }
-.case-meta .case-label-row {
+.staff-header .case-meta .case-label-row {
+  min-width: 0;
   margin: 0;
 }
-.case-meta .btn.label-add {
+/* A long label wraps inside the card. */
+.staff-header .case-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.staff-header .case-meta .btn.label-add {
   min-height: 36px;
   border: 0;
   border-radius: 8px;
   font-size: 15px;
 }
 /* With no chip before it, its words line up with the rest of the line. */
-.case-meta .label-add:first-child {
+.staff-header .case-meta .label-add:first-child {
   margin-left: -10px;
 }
 .case-id {
@@ -3605,6 +3617,25 @@ textarea::placeholder {
     order: 0;
     justify-self: end;
   }
+  /* The case page: Check in stays beside a name that fits on one line with it.
+     A longer name has the full width, and the control goes under it. */
+  .page-header:has(#case-title) {
+    display: flex;
+    gap: 6px 12px;
+  }
+  .page-heading > .page-back {
+    flex: 0 0 100%;
+  }
+  .app-main .page-heading > #case-title {
+    flex: 1 1 auto;
+    max-width: 100%;
+    font-size: 24px;
+    line-height: 1.2;
+  }
+  .page-header:has(#case-title) .checked-in {
+    flex: 0 0 100%;
+    margin-top: 0;
+  }
 }
 /* end staff page header */
 
@@ -3660,7 +3691,7 @@ textarea::placeholder {
 .office-queue .queue-table tbody th {
   white-space: normal;
 }
-.office-queue .queue-table tbody th .board-reference {
+.office-queue .queue-client .board-reference {
   display: flex;
   width: fit-content;
   margin-bottom: 6px;
@@ -3676,7 +3707,7 @@ textarea::placeholder {
 }
 @media (max-width: 800px) {
   :is(.staff-board, .case-pool) .board-table .board-reference,
-  .office-queue .queue-table tbody th .board-reference {
+  .office-queue .queue-client .board-reference {
     min-height: var(--vt-tap);
     margin: 0;
   }
@@ -3684,6 +3715,7 @@ textarea::placeholder {
 .office-queue .queue-needed {
   min-width: 160px;
   max-width: 340px;
+  overflow-wrap: anywhere;
 }
 .office-queue .queue-needed small {
   display: block;
@@ -3738,9 +3770,7 @@ textarea::placeholder {
   font-weight: 600;
   white-space: nowrap;
 }
-/* In the queue the longer kinds ("Waiting for documents") and stages take
-   two lines. */
-.office-queue .kind-pill,
+/* In the queue the longer stages take two lines. */
 .office-queue .queue-table .badge {
   white-space: normal;
 }
@@ -3926,105 +3956,56 @@ textarea::placeholder {
   }
 }
 
-/* ---- Follow-ups and All cases as cards (issue 147) ----
-   Whenever a table's box is narrower than the table needs (a phone, a
-   tablet, or a laptop window with the sidebar open), each row is a card, so
-   nothing sits off to the right. Follow-ups' table needs about 860 px; All
-   cases', like the work board's, about 900 px at 13 px text and 930 at 14, so
-   its limit is in em of its own text size. At 1280 px with the sidebar open
-   both stay tables (PR 285). The work board has a block of its own below.
-   Follow-ups puts the task and how long it has waited on top, then the
-   client, what's needed, language and contact preference; All cases
-   puts the client and stage on top, then phone, updated, language, service,
-   preparer and reviewer. Each smaller field carries its column name above it
-   (its data-label). Below 600 px the fields sit in two columns and
-   Follow-ups' actions take the card's full width; in a wider box, four columns
-   and the actions at the right. The column headers stay for screen readers. */
-.office-queue .board-table-wrap {
-  container: queue-table / inline-size;
+/* ---- The three case lists when their table doesn't fit ----
+   The work board, Follow-ups and All cases keep a table while their box has
+   room for it. In a narrower one (a phone, a tablet, or a laptop window with
+   the sidebar open) a row is a few short lines between thin rules: its number
+   and name, then one grey line, then its labels, and its button at the right.
+   One set of rules for all three, on the classes their rows share: .case-list
+   (the container), .case-row, .case-client, .case-meta (the grey line),
+   .case-field (stage, phone, preparer, reviewer) and .case-actions. The column
+   headings are clipped, not removed: they name each value for a screen reader.
+   The limit is 70em of .case-list's own text size and 2 px of borders. For the
+   work board and All cases that is 13 px text with the sidebar open below
+   1440 px (912 px, so Claim review stays inside the box at 1280 px), 14 px
+   otherwise (982 px). Follow-ups' table needs less, about 875 px. Its limit
+   is 896, room for a wider fallback font: its .case-list takes the size that
+   makes 70em that width, and its text a size of its own. */
+.staff-board,
+.office-queue,
+.case-pool {
+  --board-pad: clamp(16px, calc(16px + (100vw - 390px) * 0.03), 22px);
+  padding: min(20px, var(--board-pad)) var(--board-pad);
 }
-.case-pool .board-table-wrap {
-  container: board-table / inline-size;
+.case-list {
+  container: case-list / inline-size;
   font-size: 14px;
+}
+@media (max-width: 1439px) {
+  .app-shell:not(.sidebar-closed) .case-list {
+    font-size: 13px;
+  }
+}
+.office-queue .case-list.case-list {
+  font-size: calc(896px / 70);
 }
 :is(.staff-board, .case-pool) .board-table {
   font-size: inherit;
 }
-@container queue-table (max-width: 879px) {
-  .office-queue .queue-table,
-  .office-queue .queue-table tbody {
-    display: block;
-  }
-  .office-queue .queue-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .office-queue .queue-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px 12px;
-    padding: 14px 14px 16px;
-    border-top: 1px solid var(--vt-line);
-  }
-  .office-queue .queue-table tbody tr:first-child {
-    border-top: 0;
-  }
-  .office-queue .queue-table td,
-  .office-queue .queue-table tbody th {
-    display: block;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    text-align: left;
-    white-space: normal;
-  }
-  .office-queue .queue-table td[data-label]::before {
-    content: attr(data-label);
-    display: block;
-    margin-bottom: 2px;
-    color: var(--vt-muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-  .office-queue .queue-needed {
-    min-width: 0;
-    max-width: none;
-  }
-  .office-queue .queue-kind {
-    grid-row: 1;
-    grid-column: 1;
-  }
-  .office-queue .queue-waiting {
-    grid-row: 1;
-    grid-column: 2;
-    justify-self: end;
-    text-align: right;
-  }
-  .office-queue .queue-client,
-  .office-queue .queue-needed,
-  .office-queue .queue-action {
-    grid-column: 1 / -1;
-  }
-  .office-queue .queue-action {
-    text-align: left;
-  }
-  .office-queue .queue-action .btn {
-    width: 100%;
-    justify-content: center;
-  }
+.case-list :is(.updated-said, .waiting-said) {
+  display: none;
 }
-@container board-table (max-width: 70em) {
-  .case-pool .board-table,
-  .case-pool .board-table tbody {
+@container case-list (max-width: calc(70em + 2px)) {
+  .case-list .board-table-wrap {
+    margin: 0 calc(-1 * var(--board-pad));
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  .case-list .board-table,
+  .case-list .board-table tbody {
     display: block;
   }
-  .case-pool .board-table thead {
+  .case-list .board-table thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -4032,135 +4013,294 @@ textarea::placeholder {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .case-pool .board-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px 12px;
-    padding: 14px 14px 16px;
+  .case-list .board-table tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .case-list .case-row {
+    align-items: center;
+    padding: 4px var(--board-pad) 12px;
     border-top: 1px solid var(--vt-line);
   }
-  .case-pool .board-table tbody tr:first-child {
+  .case-list .case-row:first-child {
     border-top: 0;
   }
-  .case-pool .board-table td,
-  .case-pool .board-table tbody th {
+  .case-list .board-table .case-row > * {
     display: block;
     min-width: 0;
     padding: 0;
     border: 0;
     text-align: left;
-    white-space: normal;
   }
-  .case-pool .board-table td[data-label]::before {
-    content: attr(data-label);
-    display: block;
-    margin-bottom: 2px;
-    color: var(--vt-muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+  .case-list .case-row .case-client {
+    display: contents;
   }
-  .case-pool .board-client {
-    grid-row: 1;
-    grid-column: 1;
+  .case-list .board-name {
+    display: flex;
+    flex: 0 0 100%;
+    gap: 6px;
+    min-width: 0;
+    align-items: baseline;
+    font-size: 16px;
   }
-  .case-pool .board-stage {
-    grid-row: 1;
-    grid-column: 2;
-    justify-self: end;
-    text-align: right;
+  .case-list .board-name .client-number {
+    flex: none;
   }
-  .case-pool .board-phone-cell {
+  .case-list .case-row .board-reference {
+    min-height: var(--vt-tap);
+    margin: 0;
+    padding: 8px 0;
+  }
+  .case-list .case-row .case-meta {
     order: 1;
-  }
-  .case-pool .board-updated {
-    order: 2;
-  }
-  .case-pool .board-language {
-    order: 3;
-  }
-  .case-pool .board-service {
-    order: 4;
-  }
-  .case-pool .board-preparer {
-    order: 5;
-  }
-  .case-pool .board-reviewer {
-    order: 6;
-  }
-}
-@container queue-table (min-width: 600px) and (max-width: 879px) {
-  .office-queue .queue-table tr {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .office-queue .queue-kind {
-    grid-column: 1 / -2;
-  }
-  .office-queue .queue-waiting {
-    grid-column: -2 / -1;
-  }
-  .office-queue .queue-table .queue-action {
-    text-align: right;
-  }
-  .office-queue .queue-action .btn {
-    width: auto;
-  }
-  .office-queue .queue-action .btn + .btn {
-    margin-left: 8px;
-  }
-}
-@container board-table (min-width: 600px) and (max-width: 70em) {
-  .case-pool .board-table tr {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .case-pool .board-client {
-    grid-column: 1 / -2;
-  }
-  .case-pool .board-stage {
-    grid-column: -2 / -1;
-  }
-}
-/* ---- The work board when its table doesn't fit ----
-   At the width where the table used to become cards (70em of its own text
-   size inside the old box), a case is a few short lines between thin rules:
-   its number and name, then language · service · "Updated today", then its
-   labels. Unclaimed (.no-phone) leaves out the stage, preparer and reviewer,
-   the same on every row there, and has Claim at the right. The other tabs and
-   a search keep them: side by side where there is room, one per line on a
-   phone. The line above the title and the count are clipped, for screen
-   readers only.
-   A container can't style itself, so the list has a box of its own
-   (.board-list), and the page header and the search row are containers too.
-   Their limits are the same width in px, 48 and 2 px wider than 70em, because
-   their own text size differs: the list's is 13 px with the sidebar open below
-   1440 px (910 px), 14 px otherwise (980 px). The board itself is not a container: older browsers also
-   contain its layout, and there an open menu longer than a short board could
-   not be scrolled to. */
-.staff-board {
-  --board-pad: clamp(16px, calc(16px + (100vw - 390px) * 0.03), 22px);
-  padding: min(20px, var(--board-pad)) var(--board-pad);
-}
-.staff-board .board-list {
-  container: board-list / inline-size;
-  font-size: 14px;
-}
-.staff-board .board-list .board-table-wrap {
-  font-size: inherit;
-}
-@media (max-width: 1439px) {
-  .app-shell:not(.sidebar-closed) .staff-board .board-list {
     font-size: 13px;
   }
+  .case-list .case-row .case-meta:not(.aging, .late) {
+    color: var(--vt-muted);
+  }
+  .case-list .case-meta .language-letters {
+    white-space: normal;
+  }
+  .case-list :is(.updated-day, .waiting-days) {
+    display: none;
+  }
+  .case-list :is(.updated-said, .waiting-said) {
+    display: inline;
+  }
+  .case-list .case-field[data-label]::before {
+    color: var(--vt-muted);
+    font-size: 13px;
+    content: attr(data-label) " ";
+  }
+  .case-list .case-meta ~ .case-meta::before {
+    color: var(--vt-muted);
+    font-weight: 400;
+    content: "\00a0·\00a0";
+  }
+  /* Ends the grey line. */
+  .case-list .case-row::after {
+    content: "";
+    flex: 0 0 100%;
+    order: 2;
+  }
+  .case-list .board-labels {
+    flex: 0 0 100%;
+    order: 3;
+    min-width: 0;
+    margin-top: 8px;
+  }
+  .case-list .board-labels .case-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .case-list .case-row .case-field {
+    order: 4;
+    margin: 8px 14px 0 0;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .case-list .case-row .case-actions {
+    order: 5;
+    margin: 4px 0 0 auto;
+  }
+  .case-list .case-actions .btn {
+    min-height: var(--vt-tap);
+  }
+  .case-list .case-actions .btn .icon {
+    display: none;
+  }
+  .case-list .case-actions .btn.primary {
+    border-color: var(--vt-primary);
+    background: var(--vt-surface);
+    color: var(--vt-primary);
+  }
+  .case-list .case-actions .btn.primary:hover {
+    background: var(--vt-primary-soft);
+  }
+  /* Why an action can't be used, with any other button: a line of its own. */
+  .case-list .case-row .case-actions:has(.staff-reason) {
+    flex: 0 0 100%;
+    margin: 8px 0 0;
+  }
+  .case-list .case-actions .staff-reason {
+    margin: 0;
+    max-width: none;
+  }
+  .staff-board .case-actions:has(.staff-reason) .board-row-actions {
+    flex-flow: row nowrap;
+    justify-content: space-between;
+  }
+  /* The board's Unclaimed tab (.no-phone) leaves out the stage, preparer and
+     reviewer, the same on every row there: language and service as wide as
+     their words, the day in what is left, and Claim beside them. */
+  .staff-board .no-phone .case-row {
+    display: grid;
+    grid-template-columns: auto max-content minmax(min-content, 1fr) auto;
+    align-items: stretch;
+  }
+  .staff-board .no-phone .case-row::after {
+    content: none;
+  }
+  .staff-board .no-phone :is(.board-stage, .board-preparer, .board-reviewer) {
+    display: none;
+  }
+  .staff-board .no-phone :is(.board-name, .board-labels) {
+    grid-column: 1 / 4;
+  }
+  .staff-board .no-phone .case-row .case-actions {
+    grid-row: 1 / 3;
+    grid-column: 4;
+    align-self: center;
+    margin: 0 0 0 12px;
+  }
+  /* Why it can't be claimed is on a line of its own, so the name has the whole
+     first one, and the grey line starts under it. */
+  .staff-board .no-phone .case-row:has(.staff-reason) :is(.board-name, .board-labels) {
+    grid-column: 1 / -1;
+  }
+  .staff-board .no-phone .case-row .case-actions:has(.staff-reason) {
+    grid-row: 4;
+    grid-column: 1 / -1;
+    margin: 8px 0 0;
+  }
+  /* Follow-ups' own part: no labels or fields, but the task's tag, what is
+     needed and long buttons. The case's stage is plain words on the grey line,
+     after the language. Where the tag has the same words it is clipped, for
+     screen readers only. So is an empty contact preference: left out
+     altogether, the wait would be read under its heading. A "·" ends what it
+     follows, so a second line starts with words. */
+  .case-list .case-row .queue-language {
+    order: 0;
+  }
+  .case-list .queue-client .badge {
+    display: block;
+    order: 1;
+    padding: 0;
+    background: none;
+    color: var(--vt-muted);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .case-list .queue-client .badge i {
+    display: none;
+  }
+  .case-list .is-tag-stage .badge,
+  .case-list .case-row .queue-contact.is-empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .case-list .board-name > .muted {
+    padding: 10px 0;
+  }
+  .case-list .case-row .queue-contact {
+    overflow-wrap: anywhere;
+  }
+  .case-list .case-row .queue-contact::before {
+    content: "Contact: ";
+  }
+  .case-list .case-row .queue-waiting::before {
+    content: none;
+  }
+  .case-list :is(.queue-language, .queue-contact, .queue-client .badge)::after {
+    content: "\00a0·\00a0";
+  }
+  .case-list .case-row .queue-waiting:not(.aging, .late) {
+    font-weight: 400;
+  }
+  .case-list .case-row .queue-kind {
+    flex: 0 0 190px;
+    order: 4;
+    margin-top: 8px;
+  }
+  .case-list .case-row .queue-needed {
+    flex: 1 1 130px;
+    order: 4;
+    max-width: none;
+    margin: 8px 14px 0 0;
+    overflow-wrap: anywhere;
+  }
+  .case-list .case-row .queue-action {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 8px 0 0 auto;
+  }
+  .case-list .queue-action .btn {
+    margin: 0;
+  }
+  .case-list .case-row .queue-action:has(.staff-reason) {
+    align-items: center;
+    justify-content: space-between;
+  }
 }
+/* A phone: the stage, phone, preparer and reviewer one per line, with the
+   button beside them. Follow-ups has none of them: its tag takes a line. */
+@container case-list (max-width: 480px) {
+  .case-list .case-row .queue-kind {
+    flex-basis: 100%;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .case-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: stretch;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .case-row::after {
+    content: none;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) :is(.board-name, .board-labels) {
+    grid-column: 1 / -1;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .board-updated {
+    grid-column: 3 / -1;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .case-row .case-field {
+    grid-column: 1 / 4;
+    margin: 0;
+    padding-top: 2px;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .case-row .board-stage {
+    grid-row: 4;
+    justify-self: start;
+    margin: 8px 0 4px;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .board-phone-cell {
+    grid-row: 5;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .board-preparer {
+    grid-row: 6;
+  }
+  .case-list .board-table:not(.no-phone, .queue-table) .board-reviewer {
+    grid-row: 7;
+  }
+  .staff-board .board-table:not(.no-phone) .case-row .case-actions {
+    grid-row: 4 / 8;
+    grid-column: 4;
+    align-self: end;
+    margin: 0 0 0 12px;
+  }
+  .staff-board .board-table:not(.no-phone) .case-row .case-actions:has(.staff-reason) {
+    grid-row: 8;
+    grid-column: 1 / -1;
+    margin: 8px 0 0;
+  }
+}
+/* The board only: while its list is compact, the line above the title and the
+   count are clipped, for screen readers only. The page header and the search
+   row are containers with the list's limit in px, 48 and 2 px wider than 70em
+   (912 and 958 px with the sidebar open, 982 and 1028 px closed). The board
+   itself is not a container: older browsers also contain its layout, and there
+   an open menu longer than a short board could not be scrolled to. */
 .staff-board .board-head {
   container: board-head / inline-size;
 }
 .app-main main:has(> .staff-board) > .page-header {
   container: board-header / inline-size;
-}
-.staff-board .updated-said {
-  display: none;
 }
 @container board-header (max-width: 958px) {
   .app-main main:has(> .staff-board) .page-line {
@@ -4212,220 +4352,19 @@ textarea::placeholder {
     width: 100%;
   }
 }
-@container board-list (max-width: calc(70em + 2px)) {
-  .staff-board .board-table-wrap {
-    margin: 0 calc(-1 * var(--board-pad));
-    border-width: 0 0 1px;
-    border-radius: 0;
-  }
-  .staff-board .board-table,
-  .staff-board .board-table tbody {
-    display: block;
-  }
-  .staff-board .board-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .staff-board .board-table tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    padding: 4px var(--board-pad) 12px;
-    border-top: 1px solid var(--vt-line);
-  }
-  .staff-board .board-table tbody tr:first-child {
-    border-top: 0;
-  }
-  .staff-board .board-table td,
-  .staff-board .board-table tbody th {
-    display: block;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    text-align: left;
-  }
-  .staff-board .board-table .board-client {
-    display: contents;
-  }
-  .staff-board .board-name {
-    display: flex;
-    flex: 0 0 100%;
-    gap: 6px;
-    min-width: 0;
-    align-items: baseline;
-    font-size: 16px;
-  }
-  .staff-board .board-name .client-number {
-    flex: none;
-  }
-  .staff-board .board-table .board-reference {
-    min-height: var(--vt-tap);
-    margin: 0;
-    padding: 8px 0;
-  }
-  .staff-board .board-table :is(.board-language, .board-service, .board-updated) {
-    order: 1;
-    color: var(--vt-muted);
-    font-size: 13px;
-  }
-  .staff-board .board-table .board-language .language-letters {
-    white-space: normal;
-  }
-  .staff-board .updated-day {
-    display: none;
-  }
-  .staff-board .updated-said {
-    display: inline;
-  }
-  .staff-board .board-table td[data-label]::before {
-    color: var(--vt-muted);
-    font-size: 13px;
-    content: attr(data-label) " ";
-  }
-  .staff-board .board-table .board-language[data-label]::before {
-    content: none;
-  }
-  .staff-board .board-table :is(.board-service, .board-updated)[data-label]::before {
-    content: "\00a0·\00a0";
-  }
-  /* Ends the line of language, service and day. */
-  .staff-board .board-table tbody tr::after {
-    content: "";
-    flex: 0 0 100%;
-    order: 2;
-  }
-  .staff-board .board-labels {
-    flex: 0 0 100%;
-    order: 3;
-    min-width: 0;
-    margin-top: 8px;
-  }
-  .staff-board .board-labels .case-label {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .staff-board .board-table :is(.board-stage, .board-phone-cell, .board-preparer, .board-reviewer) {
-    order: 4;
-    margin: 8px 14px 0 0;
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-  .staff-board .board-table .board-actions {
-    order: 5;
-    margin: 4px 0 0 auto;
-  }
-  .staff-board .board-row-actions .btn {
-    min-height: var(--vt-tap);
-  }
-  .staff-board .board-row-actions .btn .icon {
-    display: none;
-  }
-  .staff-board .board-row-actions .btn.primary {
-    border-color: var(--vt-primary);
-    background: var(--vt-surface);
-    color: var(--vt-primary);
-  }
-  .staff-board .board-row-actions .btn.primary:hover {
-    background: var(--vt-primary-soft);
-  }
-  /* Why it can't be claimed, with Open: a line of its own. */
-  .staff-board .board-table .board-actions:has(.staff-reason) {
-    flex: 0 0 100%;
-    margin: 8px 0 0;
-  }
-  .staff-board .board-actions:has(.staff-reason) .board-row-actions {
-    flex-flow: row nowrap;
-    justify-content: space-between;
-  }
-  .staff-board .board-row-actions .staff-reason {
-    max-width: none;
-  }
-  /* Unclaimed: language and service as wide as their words, the day in what
-     is left, and Claim beside them. */
-  .staff-board .board-table.no-phone tr {
-    display: grid;
-    grid-template-columns: auto auto minmax(min-content, 1fr) auto;
-    align-items: stretch;
-  }
-  .staff-board .board-table.no-phone tbody tr::after {
-    content: none;
-  }
-  .staff-board .no-phone :is(.board-stage, .board-preparer, .board-reviewer) {
-    display: none;
-  }
-  .staff-board .board-table.no-phone .board-name,
-  .staff-board .board-table.no-phone .board-labels {
-    grid-column: 1 / 4;
-  }
-  .staff-board .board-table.no-phone .board-actions {
-    grid-row: 1 / 3;
-    grid-column: 4;
-    align-self: center;
-    margin: 0 0 0 12px;
-  }
-  .staff-board .board-table.no-phone .board-actions:has(.staff-reason) {
-    grid-row: 4;
-    grid-column: 1 / -1;
-    margin: 8px 0 0;
-  }
-}
-/* A phone: the stage, phone, preparer and reviewer one per line, with the
-   button beside them. */
-@container board-list (max-width: 480px) {
-  .staff-board .board-table:not(.no-phone) tr {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    align-items: stretch;
-  }
-  .staff-board .board-table:not(.no-phone) tbody tr::after {
-    content: none;
-  }
-  .staff-board .board-table:not(.no-phone) :is(.board-name, .board-labels) {
-    grid-column: 1 / -1;
-  }
-  .staff-board .board-table:not(.no-phone) .board-updated {
-    grid-column: 3 / -1;
-  }
-  .staff-board .board-table:not(.no-phone) :is(.board-stage, .board-phone-cell, .board-preparer, .board-reviewer) {
-    grid-column: 1 / 4;
-    margin: 0;
-    padding-top: 2px;
-  }
-  .staff-board .board-table:not(.no-phone) .board-stage {
-    grid-row: 4;
-    justify-self: start;
-    margin: 8px 0 4px;
-  }
-  .staff-board .board-table:not(.no-phone) .board-phone-cell {
-    grid-row: 5;
-  }
-  .staff-board .board-table:not(.no-phone) .board-preparer {
-    grid-row: 6;
-  }
-  .staff-board .board-table:not(.no-phone) .board-reviewer {
-    grid-row: 7;
-  }
-  .staff-board .board-table:not(.no-phone) .board-actions {
-    grid-row: 4 / 8;
-    grid-column: 4;
-    align-self: end;
-    margin: 0 0 0 12px;
-  }
-  .staff-board .board-table:not(.no-phone) .board-actions:has(.staff-reason) {
-    grid-row: 8;
-    grid-column: 1 / -1;
-    margin: 8px 0 0;
-  }
-}
-/* end the work board when its table doesn't fit */
+/* end the three case lists when their table doesn't fit */
 .kind-pill .icon {
   width: 14px;
   height: 14px;
   flex: none;
+}
+.kind-pill.documents {
+  background: var(--vt-stage-prep-bg);
+  color: var(--vt-stage-prep);
+}
+.kind-pill.withdrawn {
+  background: var(--vt-stage-stopped-bg);
+  color: var(--vt-stage-stopped);
 }
 .kind-pill.intake,
 .kind-pill.screening {
@@ -4433,6 +4372,7 @@ textarea::placeholder {
   color: var(--vt-stage-intake);
 }
 .kind-pill.call,
+.kind-pill.hold,
 .kind-pill.rejected {
   background: var(--vt-stage-amend-bg);
   color: var(--vt-stage-amend);
@@ -4452,16 +4392,17 @@ textarea::placeholder {
 
 /* ---- The office drawer: the modal frame at the right edge ---- */
 .modal-backdrop:has(.office-drawer) {
+  top: var(--training-strip);
   justify-content: flex-end;
   align-items: stretch;
   padding: 0;
 }
 .modal.office-drawer {
   max-width: 480px;
-  height: 100vh;
-  height: 100dvh;
-  max-height: 100vh;
-  max-height: 100dvh;
+  height: calc(100vh - var(--training-strip));
+  height: calc(100dvh - var(--training-strip));
+  max-height: calc(100vh - var(--training-strip));
+  max-height: calc(100dvh - var(--training-strip));
   border-radius: var(--vt-radius) 0 0 var(--vt-radius);
   border-right: 0;
   overflow-y: auto;
@@ -4514,48 +4455,111 @@ textarea::placeholder {
 }
 
 /* Volunteers: the Roster */
-/* The page reuses .board-table and the drawer .office-drawer; these are only
-   what they lack. The chips are neutral on purpose: the records grant nothing,
-   so no colour may read as cleared or missing. */
+/* One row of tools, then a plain table. Colour marks only what needs
+   attention, and the words say it too. */
 .volunteer-roster {
-  padding: 20px 22px;
+  padding: 14px 24px 18px;
   border-color: var(--vt-line);
   border-radius: var(--vt-radius);
-}
-.volunteer-roster h2 {
-  font-size: 17px;
-  letter-spacing: 0;
-  margin-bottom: 14px;
 }
 .volunteer-roster .board-foot {
   margin: 10px 0 0;
   font-size: 13px;
   color: var(--vt-muted);
 }
+/* The menus at the left; the search and the two buttons at the right, or on a
+   line of their own when they don't fit beside the menus. The row is no
+   container: an open menu longer than a short page couldn't be scrolled to. */
+.volunteer-tools,
+.volunteer-tools-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.volunteer-tools {
+  margin: 0 0 8px;
+}
+.volunteer-tools .filter-menus {
+  flex: 1 1 auto;
+  margin: 0 0 0 -12px;
+}
+.volunteer-tools .btn:not(.text) {
+  min-height: 40px;
+  padding: 6px 14px;
+  gap: 6px;
+}
+.volunteer-tools > .btn {
+  margin-left: auto;
+}
+.volunteer-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 15.6em;
+  max-width: 100%;
+  height: 40px;
+  padding-left: 10px;
+  border: 1px solid var(--vt-line);
+  border-radius: 10px;
+  background: var(--vt-surface);
+  color: var(--vt-muted);
+}
+.volunteer-find:focus-within {
+  border-color: var(--vt-primary);
+  box-shadow: 0 0 0 2px var(--vt-primary-soft);
+}
+.volunteer-find .icon {
+  flex: none;
+}
+.volunteer-find input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font-size: 15px;
+}
+.volunteer-find input::placeholder {
+  color: var(--vt-muted);
+  font-size: inherit;
+}
+/* The box around it shows the focus. */
+.volunteer-find input[type="search"]:focus {
+  outline: 0;
+  box-shadow: none;
+}
+@media (max-width: 800px) {
+  .volunteer-tools .btn:not(.text) {
+    min-height: var(--vt-tap);
+  }
+  .volunteer-find {
+    height: calc(var(--vt-tap) + 2px); /* 44 px inside the border */
+  }
+  .volunteer-find input[type="search"] {
+    font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  .volunteer-roster {
+    padding: 14px 16px 16px;
+  }
+  .volunteer-tools-end,
+  .volunteer-find {
+    flex: 1 1 100%;
+  }
+}
+/* The Workload's search. */
 .volunteer-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
   margin: 0 0 14px;
-}
-.volunteer-toolbar .pool-filter {
-  flex: 0 1 220px;
-  min-width: 0;
-  margin: 0;
-}
-.volunteer-toolbar .pool-filter > span {
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 4px;
-  color: var(--vt-muted);
-}
-.volunteer-toolbar #volunteer-search {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-.volunteer-toolbar .volunteer-export {
-  margin-left: auto;
 }
 /* The Add drawer's returning-volunteer picker. */
 .returning-picker,
@@ -4616,41 +4620,120 @@ textarea::placeholder {
   font-size: 12px;
   color: var(--vt-muted);
 }
-.volunteer-roster .volunteer-row th {
-  font-weight: 600;
+.volunteer-roster .board-table-wrap {
+  container: roster-table / inline-size;
+  border: 0;
+  border-radius: 0;
 }
-.volunteer-roster .volunteer-contact {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--vt-muted);
+.volunteer-roster .board-table {
+  font-size: 16px;
 }
-/* "Signed in as …" under the account status, on its own line like the contact line. */
-.volunteer-roster td .volunteer-signed-in {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--vt-muted);
+.volunteer-roster .board-table thead th {
+  padding: 8px 14px 8px 0;
+  border-bottom: 1px solid var(--vt-line);
+  background: none;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .volunteer-roster .board-table td,
 .volunteer-roster .board-table tbody th {
+  padding: 9px 14px 9px 0;
   white-space: normal;
 }
-.volunteer-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+.volunteer-roster .board-table tbody tr:first-child > * {
+  border-top: 0;
 }
-.volunteer-chip {
+.volunteer-roster .volunteer-row th {
+  min-width: 190px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.volunteer-roster .volunteer-row td {
+  overflow-wrap: break-word;
+}
+.volunteer-roster .volunteer-contact {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--vt-muted);
+}
+/* A phone number or a status moves to the next line whole. */
+.volunteer-roster .volunteer-phone,
+.volunteer-attention {
   display: inline-block;
-  padding: 2px 8px;
-  border: 1px solid var(--vt-line);
-  border-radius: 999px;
-  background: var(--vt-background);
-  color: var(--vt-ink);
-  font-size: 12px;
+}
+.volunteer-roster td[data-label="Account"] {
   white-space: nowrap;
+}
+.volunteer-roster .volunteer-row .muted {
+  font-size: 14px;
+}
+.volunteer-attention {
+  color: var(--vt-age-soon-ink);
+  font-weight: 600;
+}
+.volunteer-roster .board-table .volunteer-edit {
+  padding-right: 0;
+  text-align: right;
+}
+.volunteer-edit .btn.text {
+  min-height: 40px;
+  padding: 0 6px;
+  color: var(--vt-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+/* The table's box scrolls sideways, which would clip a ring drawn outside. */
+.volunteer-edit .btn.text:focus-visible {
+  outline-offset: -3px;
+}
+/* Where the six columns don't fit, a volunteer is a few short lines: the name
+   and Edit, then each field after its name. The headers are clipped, for
+   screen readers only. */
+@container roster-table (max-width: 760px) {
+  .volunteer-roster .board-table,
+  .volunteer-roster .board-table tbody {
+    display: block;
+  }
+  .volunteer-roster .board-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .volunteer-roster .volunteer-row {
+    position: relative;
+    display: block;
+    padding: 10px 0;
+    border-top: 1px solid var(--vt-line);
+  }
+  .volunteer-roster .board-table .volunteer-row > * {
+    display: block;
+    padding: 2px 0;
+    border: 0;
+  }
+  .volunteer-roster .board-table .volunteer-row th {
+    min-width: 0;
+    padding-right: 60px;
+  }
+  .volunteer-roster .volunteer-row td[data-label]::before {
+    color: var(--vt-muted);
+    content: attr(data-label) ": ";
+    font-size: 14px;
+  }
+  .volunteer-roster .board-table .volunteer-row .volunteer-edit {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    padding: 0;
+  }
+  .volunteer-edit .btn.text {
+    min-width: var(--vt-tap);
+    min-height: var(--vt-tap);
+  }
 }
 .remote-badge {
   display: inline-block;
@@ -4677,20 +4760,8 @@ textarea::placeholder {
   gap: 8px 12px;
   margin-top: 18px;
 }
-/* Uploads to review (change add-clearance-uploads, design D7): the Roster's
-   note stands out from the muted missing list, in the attention colours the
-   Workload's stalled chip uses; the drawer's sent line keeps its Mark reviewed
-   beside the text. */
-.volunteer-to-review {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 5px;
-  background: var(--vt-attention-bg);
-  color: var(--vt-age-soon-ink);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
+/* The drawer's sent line keeps its Mark reviewed beside the text (change
+   add-clearance-uploads, design D7). */
 .volunteer-sent {
   display: flex;
   flex-wrap: wrap;
@@ -4731,6 +4802,11 @@ textarea::placeholder {
 .volunteer-tab.current {
   border-bottom-color: var(--vt-primary);
   color: var(--vt-primary-hover);
+}
+@media (max-width: 600px) {
+  .volunteer-tab {
+    min-height: var(--vt-tap);
+  }
 }
 .volunteer-tab:focus-visible,
 .workload-sort:focus-visible,
@@ -6060,7 +6136,7 @@ textarea::placeholder {
    with the toolbar on top and the form's pages below. */
 .shaded-editor {
   position: fixed;
-  inset: 0;
+  inset: var(--training-strip) 0 0;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -6806,6 +6882,34 @@ textarea::placeholder {
   .doc-menu .menu-list {
     right: auto;
     left: 0;
+  }
+}
+/* The case page's two draft menus: buttons of their row, side by side on a phone. */
+.draft-menu .menu-button {
+  padding: 10px 16px;
+  border: 1px solid var(--vt-primary-line);
+  border-radius: 8px;
+  background: var(--vt-surface);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.draft-menu .menu-button:hover,
+.draft-menu .menu-button[aria-expanded="true"] {
+  background: var(--vt-background);
+}
+.draft-menu .menu-list {
+  width: 200px;
+}
+/* Opening focuses the first choice: near the bottom of the window, that brings
+   the two under it in as well: 2 x 44px, the list's 6px padding and 1px border,
+   and 1px to spare. */
+.draft-menu .menu-item:first-child {
+  scroll-margin-bottom: 96px;
+}
+@media (max-width: 800px) {
+  .draft-menu .menu-button {
+    gap: 6px;
+    padding-inline: 12px;
   }
 }
 /* The version-2 Add a case: step headings, one accordion per part, the
@@ -7707,6 +7811,10 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   white-space: pre-line;
   color: var(--vt-ink);
 }
+.feed-message a {
+  color: var(--vt-primary);
+  text-underline-offset: 3px;
+}
 .feed-actions {
   display: flex;
   flex-wrap: wrap;
@@ -7772,15 +7880,20 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   flex-shrink: 0;
 }
 
-/* Post an update: the form beside its preview, stacked below 900px. */
+/* Post an update: the form beside its preview, or above it where the page
+   itself is narrow (the side menu may be open). The table is under both. */
+.update-page {
+  container: update-page / inline-size;
+}
 .update-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
+  max-width: 980px;
   margin-bottom: 24px;
 }
-@media (max-width: 900px) {
+@container update-page (max-width: 760px) {
   .update-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -7816,120 +7929,120 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 .update-conflict p span {
   font-weight: 600;
 }
-.update-form fieldset {
-  margin: 0 0 22px;
+.update-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.update-form .notice {
+  margin: 0;
+}
+/* The conflict and unpublished notes are read before saving: dark enough. */
+.update-form .notice.amber,
+.update-form .notice.amber p {
+  color: var(--vt-stage-amend);
+}
+.update-group {
+  margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
-.update-form legend {
-  padding: 0;
-  margin-bottom: 9px;
-  font-size: 14px;
-  font-weight: 550;
-  color: #3b5158;
-}
-.update-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px;
-}
-.update-choice,
-.update-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius);
-  cursor: pointer;
-  min-width: 0;
-}
-.update-choice:has(input:checked) {
-  border-color: var(--vt-primary);
-  background: var(--vt-primary-soft);
-}
-.update-choice input,
-.update-check input {
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  flex-shrink: 0;
-  accent-color: var(--vt-primary);
-}
-.update-choice span,
-.update-check span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.update-choice small,
-.update-check small {
-  color: var(--vt-muted);
-  font-size: 12px;
-}
-.update-check {
-  margin-bottom: 12px;
-}
 .update-form .field {
-  margin-bottom: 8px;
+  margin: 0;
 }
-.update-form .field + .field-note {
-  margin: 0 0 8px;
-  font-size: 12px;
+.update-group legend,
+.update-form .field > span {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--vt-muted);
+}
+.update-form .field input {
+  min-height: 42px;
+  padding: 0 12px;
+}
+.update-form .field input[type="date"] {
+  width: 180px;
+  max-width: 100%;
+}
+.update-form textarea {
+  display: block;
+  height: 112px;
+  padding: 9px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.update-form .field-note {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
 }
 .update-form .field-error {
-  margin: 0 0 14px;
+  margin: 4px 0 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--vt-error);
 }
-.update-form [aria-invalid="true"] {
+.update-form .field [aria-invalid="true"] {
   border-color: var(--vt-error);
 }
-.update-link-field,
-.update-row-fields {
-  margin-bottom: 14px;
-}
-.update-row-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 0 16px;
-}
-.update-audience-choices {
+.update-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 16px;
+  gap: 2px 20px;
 }
-.update-audience .checkbox-row,
-.update-roles .checkbox-row {
-  margin: 0;
-  min-height: var(--vt-tap);
-}
-.update-roles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 14px;
-  margin-top: 4px;
-  padding-left: 4px;
-}
-.update-roles[hidden],
-.update-link-field[hidden] {
+.update-options[hidden] {
   display: none;
+}
+.update-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.update-option input {
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  flex: none;
+  accent-color: var(--vt-primary);
+}
+.update-option small {
+  display: block;
+  font-size: 14px;
+  color: var(--vt-muted);
+}
+/* Who sees it, then the date beside it where both fit. */
+.update-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+.update-pair > fieldset {
+  flex: 1 1 270px;
+  max-width: 340px;
+}
+.update-pair > div {
+  flex: 0 1 180px;
 }
 .update-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--vt-line);
 }
-.feed-sample {
-  border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius);
-  padding: 12px 14px;
+@media (max-width: 800px) {
+  .update-form .field input {
+    min-height: var(--vt-tap);
+  }
+  .update-option {
+    min-height: var(--vt-tap);
+    padding: 10px 0;
+  }
 }
 .feed-sample-head {
   margin: 0 0 10px;
@@ -7953,7 +8066,7 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 }
 .updates-table .update-row-title {
   display: block;
-  min-width: 180px;
+  min-width: 150px;
   white-space: normal;
   font-weight: 500;
 }
@@ -8011,6 +8124,86 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   color: var(--vt-primary);
   padding: 8px 10px;
 }
+/* Where the seven columns don't fit (the widest row needs 1040 px), an update
+   is a few short lines: its title, the facts, then its actions. The column
+   headers are clipped, so each fact carries its own field name (data-label):
+   Read and Confirmed show theirs, the others are only for screen readers. */
+.posted-updates .board-table-wrap {
+  container: updates-table / inline-size;
+}
+@container updates-table (max-width: 1059px) {
+  .updates-table,
+  .updates-table tbody {
+    display: block;
+  }
+  .updates-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .updates-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 16px;
+    padding: 12px 14px 4px;
+    border-top: 1px solid var(--vt-line);
+  }
+  .updates-table tbody tr:first-child {
+    border-top: 0;
+  }
+  .updates-table td,
+  .updates-table tbody th {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+  }
+  .updates-table tbody th,
+  .updates-table .update-actions-cell {
+    flex: 0 0 100%;
+  }
+  .updates-table .update-audience-cell {
+    min-width: 0;
+  }
+  .updates-table .update-row-title {
+    min-width: 0;
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+  .updates-table td[data-label]::before {
+    color: var(--vt-muted);
+    content: attr(data-label) " ";
+  }
+  .updates-table :is(.update-type, .update-posted, .update-audience-cell)::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .updates-table .update-row-actions {
+    justify-content: flex-start;
+    margin-left: -10px;
+  }
+}
+@container updates-table (max-width: 480px) {
+  .updates-table tr {
+    gap: 0 12px;
+  }
+  .updates-table .update-count meter {
+    width: 40px;
+  }
+}
 @media (max-width: 480px) {
   .update-form-panel,
   .update-preview-panel,
@@ -8023,15 +8216,19 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 }
 
 /* Season settings (change add-season-settings): the season card with its two
-   links and the SIDN row, and the Site coordinators card. One column at any
-   width; long links and emails wrap instead of widening the page. */
+   links and the SIDN row, the site hours, the Site coordinators card, and one
+   row of season actions. One column; long links and emails wrap instead of
+   widening the page. Where the page itself is narrow (the side menu may be
+   open) a setting's label goes above it. */
 .season-settings {
+  container: season-page / inline-size;
   display: grid;
-  gap: 20px;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  max-width: 860px;
 }
 .settings-card {
-  padding: 20px 22px;
+  padding: 18px 24px;
   border-radius: var(--vt-radius);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -8039,79 +8236,163 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 .settings-card .card-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 4px 12px;
-  margin-bottom: 16px;
+  margin-bottom: 6px;
 }
 .settings-card .card-head h2 {
-  font-size: 17px;
+  font-size: 19px;
   letter-spacing: 0;
   margin: 0;
 }
-.settings-card .card-head h2 .badge {
-  margin-left: 6px;
-  vertical-align: middle;
+.settings-card .card-head .muted {
+  font-size: 15px;
+}
+.settings-card .badge {
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vt-ink);
+}
+.settings-card .staff-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings-card .btn.primary {
+  margin-top: 8px;
+}
+.settings-card .btn.secondary,
+.season-actions .btn {
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 14px;
+  font-weight: 600;
+}
+.settings-card select,
+.settings-card .settings-row input {
+  min-height: 42px;
+  padding-block: 0;
 }
 .settings-card .field-error {
-  margin: -14px 0 18px;
-  font-size: 13px;
+  margin: 4px 0 0;
+  font-size: 14px;
   font-weight: 600;
   color: var(--vt-error);
 }
 .settings-notice,
 .settings-readonly {
-  margin: 0 0 16px;
+  margin: 0;
   padding: 12px 14px;
   font-size: 14px;
+}
+.settings-card .settings-notice {
+  margin: 8px 0;
 }
 .settings-readonly {
   background: var(--vt-primary-soft);
   color: var(--vt-muted);
 }
-.settings-actions {
-  display: flex;
-  justify-content: flex-end;
+.settings-row {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 2px 18px;
+  align-items: baseline;
+  padding: 10px 0;
 }
-.settings-value {
-  margin-bottom: 18px;
+.settings-row > :is(label, span) {
+  font-size: 15px;
+  color: var(--vt-muted);
 }
-.settings-label {
+.settings-row input {
+  max-width: 400px;
+}
+.settings-row p {
+  margin: 0;
+  color: var(--vt-ink);
+}
+.settings-row small {
   display: block;
   font-size: 14px;
-  font-weight: 550;
-  margin-bottom: 6px;
-  color: #3b5158;
-}
-.settings-link {
-  margin: 0 0 12px;
+  line-height: 1.5;
+  color: var(--vt-muted);
 }
 .settings-sidn {
-  margin-top: 18px;
-  padding-top: 16px;
+  margin-top: 16px;
+  padding-top: 6px;
   border-top: 1px solid var(--vt-line);
 }
-.settings-sidn h3 {
-  font-size: 15px;
-  margin: 0 0 8px;
-}
-.settings-sidn-row {
+.settings-sidn-value {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  margin-bottom: 14px;
+  gap: 4px 14px;
 }
-.settings-sidn-row p {
-  margin: 0;
+/* The site hours: a line per day, its box and name, then its hours or Closed.
+   A refused day's reason takes the line under it. */
+.site-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 48px;
 }
-.settings-sidn .field-note {
+.site-day label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 130px;
+  min-height: var(--vt-tap);
+  cursor: pointer;
+}
+.site-day input {
+  flex: none;
+  width: 18px;
+  height: 18px;
   margin: 0;
+  accent-color: var(--vt-primary);
+}
+.site-day-hours {
+  white-space: nowrap;
+}
+.site-day-hours[hidden] {
+  display: none;
+}
+.site-day select {
+  width: 98px;
+  padding-inline: 8px;
+}
+.site-day-closed {
+  color: var(--vt-muted);
+}
+.site-day .field-error {
+  flex-basis: 100%;
+  margin: 0 0 6px;
+}
+.season-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.season-actions .settings-notice {
+  margin-bottom: 12px;
+}
+.season-export-setup {
+  margin: 0;
+  font-size: 15px;
+}
+.season-export-last {
+  margin: 0;
+  font-size: 14px;
+  color: var(--vt-muted);
+}
+.season-action-row + .season-export-last {
+  margin-top: 8px;
 }
 .sc-list {
   list-style: none;
-  margin: 0 0 16px;
+  margin: 0 0 6px;
   padding: 0;
 }
 .sc-list li {
@@ -8119,8 +8400,10 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--vt-line);
+  padding: 8px 0;
+}
+.sc-list li + li {
+  border-top: 1px solid var(--vt-line);
 }
 .sc-person {
   min-width: 0;
@@ -8138,13 +8421,16 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 .sc-add {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-bottom: 16px;
 }
 .sc-add select {
-  flex: 1 1 220px;
+  flex: 0 1 330px;
   width: auto;
   min-width: 0;
+}
+.sc-log {
+  margin-top: 6px;
 }
 .sc-log summary {
   cursor: pointer;
@@ -8179,14 +8465,46 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
    (issue 147; seen in PR 237's 390 px screenshots). From 481 px it fits
    beside Add. */
 @media (max-width: 480px) {
-  .settings-card {
-    padding: 16px 14px;
-  }
   .sc-add select {
     flex-basis: 100%;
+    padding-inline: 10px;
   }
   .sc-add .btn {
     flex: 1 1 auto;
+  }
+}
+@media (max-width: 800px) {
+  .settings-card select,
+  .settings-card .settings-row input,
+  .settings-card .btn.secondary,
+  .season-actions .btn {
+    min-height: var(--vt-tap);
+  }
+}
+@container season-page (max-width: 600px) {
+  .settings-card {
+    padding: 16px;
+  }
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A phone: a day and both its times on one line at 360 px. */
+@container season-page (max-width: 420px) {
+  .site-day {
+    gap: 0 4px;
+  }
+  .site-day label {
+    gap: 8px;
+    width: 112px;
+  }
+  .site-day select {
+    width: 76px;
+    padding-inline: 4px;
+    font-size: 15px;
+  }
+  .season-action-row > * {
+    flex: 1 1 100%;
   }
 }
 
@@ -8668,108 +8986,160 @@ button.schedule-shift {
   font-weight: 400;
   color: var(--vt-muted);
 }
-/* The sections are cards like Season settings': inner padding, a smaller
-   heading, and no extra rule above the form, since the card already frames it. */
+/* My profile: the person's details beside the office's records, or above them
+   where the page itself is narrow (the side menu may be open). */
+.profile-page {
+  container: profile-page / inline-size;
+}
+.profile-layout,
+.profile-side {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.profile-layout {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+}
+.profile-side {
+  grid-template-columns: minmax(0, 1fr);
+}
 .my-profile-section {
-  margin-bottom: 20px;
-  padding: 20px 22px;
+  padding: 18px 24px;
   border-radius: var(--vt-radius);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .my-profile-section h2 {
-  margin: 0 0 16px;
-  font-size: 17px;
+  margin: 0 0 6px;
+  font-size: 19px;
   letter-spacing: 0;
 }
-.my-profile-section .staff-form {
-  border-top: 0;
-  padding-top: 0;
-  margin-top: 0;
+.my-profile-section p {
+  margin: 0 0 8px;
 }
-/* The email is the sign-in and can't be changed here: show it as read-only. */
-.my-profile-section input[readonly] {
-  background: var(--vt-background);
+.my-profile-section .muted {
   color: var(--vt-muted);
-  cursor: default;
+  font-size: 15px;
 }
-.my-profile-status {
-  margin: 0 0 22px;
-  font-size: 14px;
+.my-profile-section .staff-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
-/* `.field` sets `display: block`, which beats the browser's own [hidden]:
-   without this, "Other language" shows before Other is ticked. */
-.my-profile-section .field[hidden] {
+.profile-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 2px 18px;
+  align-items: baseline;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+}
+.profile-row[hidden] {
   display: none;
 }
-/* Short choices sit side by side and wrap, so Works, Languages and Usual days
-   don't make a long single column. Each keeps its full tap height. */
-.my-profile-section .check-group {
+fieldset.profile-row {
+  align-items: start;
+}
+/* Floated, a legend is laid out as a column of the row like any other label.
+   It is as tall as a line of choices, so its words sit level with the first. */
+.profile-row > legend {
+  float: left;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0;
+}
+.profile-facts,
+.profile-row > dd {
+  margin: 0;
+}
+.profile-row > :is(label, legend, dt) {
+  font-size: 15px;
+  color: var(--vt-muted);
+}
+.profile-row strong {
+  font-weight: 600;
+}
+.profile-row small {
+  display: block;
+  font-size: 14px;
+  color: var(--vt-muted);
+}
+.my-profile-section .profile-row > input {
+  max-width: 240px;
+  min-height: 42px;
+  padding: 0 12px;
+}
+.profile-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 20px;
-  margin-bottom: 18px;
+  gap: 2px 20px;
 }
-/* My profile's "This season" card: the office's records as label / value rows
-   (Roles, Certificates), and "Managed by the office" as the card's subtitle. */
-#my-profile-season > h2 {
-  margin-bottom: 2px;
-}
-#my-profile-season > p {
-  margin: 0;
-  font-size: 14px;
-}
-#my-profile-season > p.muted:first-of-type {
-  margin-bottom: 16px;
-  font-size: 13px;
-}
-#my-profile-season > p:has(> span.muted:first-child) {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 12px;
+.profile-options label {
+  display: flex;
   align-items: center;
-  padding: 10px 0;
-  border-top: 1px solid var(--vt-line);
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
 }
-#my-profile-season > p > span.muted:first-child {
-  font-size: 13px;
+.profile-options input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--vt-primary);
+}
+#my-profile-save {
+  margin-top: 8px;
+}
+#my-profile-send > p {
+  color: var(--vt-ink);
+}
+.profile-side .profile-row {
+  grid-template-columns: 96px minmax(0, 1fr);
+  padding: 6px 0;
+}
+.profile-side :is(.loading-line, .unloaded-line) {
+  margin: 0;
+}
+.profile-upload {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   font-weight: 600;
-  color: var(--vt-muted);
-}
-#my-profile-season .volunteer-chips {
-  gap: 6px;
-}
-#my-profile-season .volunteer-chip {
-  padding: 3px 10px;
-  border-color: var(--vt-primary-line);
-  background: var(--vt-primary-soft);
   color: var(--vt-primary);
-  font-size: 13px;
-  font-weight: 600;
+  text-underline-offset: 3px;
 }
-/* Inside the app the page column is up to 1240px wide; a one-column form
-   that wide is hard to read, so the My profile cards stop at 720px. */
-.my-profile-section {
-  max-width: 720px;
+@container profile-page (max-width: 760px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-#my-profile-send .setup-upload > span {
-  font-size: 14px;
-  color: var(--vt-muted);
+@media (max-width: 800px) {
+  .my-profile-section .profile-row > input,
+  .profile-row > legend,
+  .profile-options label,
+  .profile-upload {
+    min-height: var(--vt-tap);
+  }
 }
-#my-profile-send .setup-reason {
-  margin: 0 0 12px;
-  font-size: 14px;
+@container profile-page (max-width: 520px) {
+  .my-profile-section {
+    padding: 16px;
+  }
+  .my-profile-section .profile-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profile-row > legend {
+    min-height: 0;
+  }
 }
 
 /* ---- My profile's shifts and the site hours (change add-volunteer-schedule) ---- */
 /* "Your shifts this week" is one of main's .my-profile-section cards; its
    lines are a plain list, like the site hours. */
-.site-targets-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--vt-muted);
-  margin: 0 0 8px;
-}
 .my-profile-shifts,
 .site-hours-list {
   list-style: none;
@@ -8780,59 +9150,10 @@ button.schedule-shift {
 }
 .my-profile-shifts {
   margin: 0;
-  font-size: 14px;
 }
 #my-profile-shifts > p {
   margin: 0;
-  font-size: 14px;
 }
-.site-days {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.site-day {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius-sm);
-  min-width: 0;
-}
-.site-day legend {
-  font-weight: 600;
-  padding: 0 4px;
-}
-.site-day-hours {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 8px;
-}
-.site-day-hours[hidden] {
-  display: none;
-}
-.site-day .field-error {
-  margin: 6px 0 0;
-}
-.site-targets {
-  margin: 0 0 16px;
-  padding: 0;
-  border: 0;
-  display: grid;
-  gap: 4px;
-  max-width: 320px;
-}
-.site-targets legend {
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-@media (max-width: 600px) {
-  .site-days {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* ---- The Office / Cases switch (change add-workspace-switch, D4) ----
    It sits under the brand, inside the sidebar's top padding. */
 .workspace-switch {
@@ -8870,7 +9191,7 @@ button.schedule-shift {
     overflow-x: visible;
   }
   .lifecycle-now .btn.text,
-  .case-meta .btn.label-add,
+  .staff-header .case-meta .btn.label-add,
   .label-color-choice,
   .contact-actions .btn,
   .contacts-panel .section-head .btn {

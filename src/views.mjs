@@ -4,6 +4,7 @@ import { siteUrl } from "./site-root.mjs";
 import { isStaffWindow, hasWorkspaceSwitch, workspaceSide } from "./contracts.mjs";
 import { withdrawDialogBody } from "./client-views.mjs";
 import { t, sentence } from "./client-text.mjs";
+import { trainingStrip } from "./training.mjs";
 import { TOAST_ICONS } from "./toast.mjs";
 import {
   renderStaffBoard,
@@ -175,15 +176,18 @@ export function appShell({ sidebar = "", body = "", open = true } = {}) {
 }
 
 export function page(state, body) {
-  // A paused window shows its paused screen and nothing around it (change
-  // add-pause-service): no header, banner, footer or dialog.
-  if (state.paused) return `<a class="skip" href="#main">${t("frame.skip", {}, viewLang(state))}</a>${body}`;
+  const lang = viewLang(state);
+  const start = `<a class="skip" href="#main">${t("frame.skip", {}, lang)}</a>${trainingStrip(state, lang)}`;
+  // A paused window shows its paused screen and nothing around it but the
+  // training strip (change add-pause-service): no header, banner, footer or
+  // dialog.
+  if (state.paused) return `${start}${body}`;
   // Staff accounts work in the staff frame, whose sidebar carries the brand,
   // help and sign-out. Everyone else gets the client frame.
   const staff = isStaffWindow(state?.principal);
   const top = staff ? "" : clientHeader(state);
   const main = staff ? body : `<div class="client-shell">${body}</div>`;
-  return `<a class="skip" href="#main">${t("frame.skip", {}, viewLang(state))}</a>${top}${connectionNotice(state)}${problemBanner(state)}${main}${footer(viewLang(state), screenTaxYear(state))}${dialog(state)}`;
+  return `${start}${top}${connectionNotice(state)}${problemBanner(state)}${main}${footer(lang, screenTaxYear(state))}${dialog(state)}`;
 }
 
 // The toast's parts (design D4). Its host lives outside the page, in app.mjs.
@@ -197,9 +201,10 @@ export function toastParts({ kind, text, lang = "en" }) {
 }
 
 // Shown when `/public-config.json` cannot be read or reports `configured:false`.
-// It explains what to set and nothing about what the values are.
-export function setupNeeded() {
-  return `<main id="main" class="narrow" tabindex="-1"><div class="center-icon">${icon("shield")}</div><div class="page-intro centered"><span class="overline">SETUP NEEDED</span><h1>ViTally is not configured yet</h1><p>This browser could not read a usable <code>/public-config.json</code>, so there is no project to sign in to.</p></div><section class="panel setup-panel"><h2>Add a local environment file</h2><p>Copy <code>.env.example</code> to <code>.env.local</code> in the project root and fill in the two published values of your own Supabase project:</p><pre><code>SUPABASE_URL=https://your-project.supabase.co
+// It explains what to set and nothing about what the values are. The screen is
+// English only, and so is its training strip.
+export function setupNeeded({ training = false } = {}) {
+  return `${trainingStrip({ training }, "en")}<main id="main" class="narrow" tabindex="-1"><div class="center-icon">${icon("shield")}</div><div class="page-intro centered"><span class="overline">SETUP NEEDED</span><h1>ViTally is not configured yet</h1><p>This browser could not read a usable <code>/public-config.json</code>, so there is no project to sign in to.</p></div><section class="panel setup-panel"><h2>Add a local environment file</h2><p>Copy <code>.env.example</code> to <code>.env.local</code> in the project root and fill in the two published values of your own Supabase project:</p><pre><code>SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_PUBLISHABLE_KEY=your-publishable-key</code></pre><p>Then restart the server with <code>npm start</code> and reload this page. Both values are the ones a browser is meant to hold; nothing private belongs in this file, and it is never committed.</p><p class="field-note">See <code>docs/setup.md</code> for the database migrations and workspace setup that come before this step.</p></section></main>`;
 }
 
@@ -429,10 +434,9 @@ const rosterPage = (state, { workload = false } = {}) => {
       : renderRoster(state.volunteers ?? [], {
           list: state.lists?.volunteers ?? "ready",
           filters: state.volunteerFilters ?? {},
-          exportable: true,
+          openMenu: state.openMenu ?? null,
         });
-  const actions = tab === "roster" ? button(`${icon("plus")} Add a volunteer`, "open-add-volunteer", "primary") : "";
-  return frame(state, { title: "Volunteers", actions }, `${when(workload, volunteerTabs(tab, { workload }))}${panel}`);
+  return frame(state, { title: "Volunteers" }, `${when(workload, volunteerTabs(tab, { workload }))}${panel}`);
 };
 
 // Post an update (change add-posted-updates): for a workspace admin, cleared or not.

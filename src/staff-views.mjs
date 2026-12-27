@@ -22,7 +22,7 @@ import { defaultTaxYear } from "./tax-year.mjs";
 import { canLabelCase, canManageLabels, labelNameTaken, LABEL_COLORS } from "./case-labels.mjs";
 import { formatAnswer, sendable } from "./intake-form.mjs";
 import { clearFilters, filterMenu, menu } from "./menu.mjs";
-import { caseLink } from "./case-names.mjs";
+import { caseLink, nameMatches } from "./case-names.mjs";
 import { exitFormSource, exitFormNote } from "./exit-form-source.mjs";
 import { cardsFor, CARD_SUBSTEPS } from "./document-cards.mjs";
 import { serverAnswersV2, variantOf } from "./intake-views.mjs";
@@ -523,8 +523,11 @@ const inLanguageAndService = (record, chosen) =>
 
 // A query of digits (optionally after one "#") is a client number, matched
 // exactly and only in the current season once the workspace has told us which
-// that is (part 7 adds season changes). Anything else is an Application ID.
+// that is (part 7 adds season changes). Anything else is a name. It is looked
+// for in the Application ID too, unless it is only a few letters: those would
+// turn up by chance in other cases' IDs.
 const CLIENT_NUMBER_QUERY = /^#?(\d+)$/;
+const ID_QUERY = /^(?=.*[a-z\d])(?:.*[\d-]|.{4})/i;
 export function matchesBoardSearch(record, search, currentSeason = null) {
   const query = String(search ?? "").trim();
   const number = CLIENT_NUMBER_QUERY.exec(query);
@@ -533,7 +536,10 @@ export function matchesBoardSearch(record, search, currentSeason = null) {
       record?.clientNumber === Number(number[1]) &&
       (currentSeason == null || record?.season === currentSeason)
     );
-  return String(record?.reference ?? "").toUpperCase().includes(query.toUpperCase());
+  return (
+    nameMatches(record?.answers, query) ||
+    (ID_QUERY.test(query) && String(record?.reference ?? "").toUpperCase().includes(query.toUpperCase()))
+  );
 }
 
 const onTab = (record, chosen, personId) =>
@@ -543,7 +549,7 @@ const onTab = (record, chosen, personId) =>
 /**
  * The records one set of choices leaves on screen. A search looks across every
  * stage, tab or no tab, so a volunteer can reopen a submitted, approved or
- * closed case by its Application ID.
+ * closed case by its name, client number or Application ID.
  */
 export function filterCases(cases = [], filters, person = null, currentSeason = null) {
   const chosen = boardFilters(filters);
@@ -617,7 +623,7 @@ function boardTabs(chosen, counts) {
 // Enter or the magnifier searches; the magnifier is the form's submit button.
 function searchForm(chosen, ui = {}) {
   const value = ui.searchDraft !== undefined ? ui.searchDraft : chosen.search;
-  return `<form id="board-search-form" class="board-search" role="search"><label class="sr-only" for="field-board-search">Find a client # or Application ID</label><input id="field-board-search" name="boardSearch" type="search" value="${esc(value)}" placeholder="Client # or Application ID" autocomplete="off"><button id="board-search-submit" type="submit" aria-label="Find">${icon("search")}</button></form>`;
+  return `<form id="board-search-form" class="board-search" role="search"><label class="sr-only" for="field-board-search">Find a case by name, client # or Application ID</label><input id="field-board-search" name="boardSearch" type="search" value="${esc(value)}" placeholder="Name, client # or Application ID" autocomplete="off"><button id="board-search-submit" type="submit" aria-label="Find">${icon("search")}</button></form>`;
 }
 
 const who = (id, name, personId) =>
@@ -627,15 +633,19 @@ const who = (id, name, personId) =>
       ? `<strong class="you">You</strong>`
       : esc(name ?? UNKNOWN_PERSON);
 
+// Marks a word of 12 letters or more, which a list's table may break: such a
+// word alone can be wider than its column has room for.
+export const longWord = (text) => (/[^\s-]{12}/.test(text ?? "") ? " has-long-word" : "");
+
 // Read-only label chips under a list row's client; nothing for an unlabelled case.
 export const rowLabels = (record) =>
-  record?.labels?.length ? `<div class="board-labels">${record.labels.map((label) => labelChip(label)).join("")}</div>` : "";
+  record?.labels?.length ? `<div class="board-labels${record.labels.map((label) => longWord(label.name)).find(Boolean) ?? ""}">${record.labels.map((label) => labelChip(label)).join("")}</div>` : "";
 
 // Nobody has taken it, so nobody needs its phone yet.
 const isUnclaimed = (record) => phaseTab(record) === "available";
 
-// The Updated cell: the day under its column, "Updated today" on a phone.
-function updatedCell(record, now) {
+// The Updated cell: the day under its column, "Updated today" in a compact row.
+export function updatedCell(record, now) {
   if (!record.updatedAt) return "No updates yet";
   const day = relativeDay(record.updatedAt, now);
   const said = /^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day;
@@ -656,9 +666,8 @@ function boardRow(record, person, ui, phones) {
   if (!rights.claimPreparation.allowed && !rights.claimReview.allowed)
     actions.push(button("Open", "open-case", "secondary", `data-case-id="${id}" id="board-open-${id}"`));
   const own = mine(record, person?.id);
-  // The classes and data-labels let a narrow list show the row as a card (issue 147), and a phone as a
-  // few short lines.
-  return `<tr class="board-row${own ? " own" : ""}"><th scope="row" class="board-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
+  // The case-* classes and data-labels let a narrow list show the row as a few short lines.
+  return `<tr class="board-row case-row${own ? " own" : ""}"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell case-field" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field${longWord(record.preparerName)}" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer case-field${longWord(record.reviewerName)}" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions case-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
 }
 
 // Your own rows first, otherwise in the order the store returned them.
@@ -722,7 +731,7 @@ export function renderStaffBoard(cases = [], people = [], ui = {}) {
   // The Unclaimed tab has no Phone column; search results do, for the claimed ones.
   const phones = Boolean(chosen.search) || chosen.status !== "available";
   const body = shown.length
-    ? `<div class="board-list"><div class="board-table-wrap"><table class="board-table${phones ? "" : " no-phone"}"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th>${when(phones, '<th scope="col">Phone</th>')}<th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${shown
+    ? `<div class="case-list"><div class="board-table-wrap"><table class="board-table${phones ? "" : " no-phone"}"><thead><tr><th scope="col">Client</th><th scope="col">Stage</th>${when(phones, '<th scope="col">Phone</th>')}<th scope="col">Language</th><th scope="col">Service</th><th scope="col">Preparer</th><th scope="col">Reviewer</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${shown
         .map((record) => boardRow(record, person, ui, phones))
         .join("")}</tbody></table></div></div>`
     : emptyState({
@@ -746,7 +755,7 @@ export function renderStaffBoard(cases = [], people = [], ui = {}) {
   )}</div>${when(
     !person,
     `<p class="staff-reason" role="note">${icon("user")} ${esc(NO_LINKED_VOLUNTEER)} Until then this board is read-only.</p>`,
-  )}${body}<p class="field-note board-note">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by its client number or Application ID. Phone numbers stay masked: on cases you work on, hover over or tab to a number to see it.</p></section>`;
+  )}${body}<p class="field-note board-note">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by name, client number or Application ID. Phone numbers stay masked: on cases you work on, select a number to see it.</p></section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -763,7 +772,7 @@ export const htmlRow = (label, html) =>
 
 // A client phone on a staff screen (D5, DESIGN.md §8): always masked first.
 // `allowed` is `canSeeContact`, the only rule. An allowed viewer reveals the
-// number on hover or focus (CSS only); it is a text node, never an attribute,
+// number on hover or focus (CSS only; app.mjs focuses it on a tap); it is a text node, never an attribute,
 // so screen readers read it. Anyone else gets the last four digits and a lock,
 // and the full number never reaches the page. `id` (allowed only) lets a
 // redraw put focus back, so a revealed number stays revealed. An empty phone
@@ -1311,20 +1320,41 @@ export function materialsCard(record, rights, ui = {}) {
 }
 
 // The draft 13614-C in three languages and the draft Form 14446 in English
-// and 繁體 (spec 2026-10-04 §7.4; add-form-14446-consent). They reuse 4b2's
-// `view-draft` wiring, which builds from the case's answers and contact fields.
-const draftTools = () =>
-  `<div class="summary-tools">${button("View Draft 13614-C", "view-draft", "secondary", 'data-form="en"')}${button(
-    "简体中文版",
-    "view-draft",
-    "secondary",
-    'data-form="zh-s" lang="zh-Hans"',
-  )}${button("繁體中文版", "view-draft", "secondary", 'data-form="zh-t" lang="zh-Hant"')}${button(
-    "View Draft Form 14446",
-    "view-draft",
-    "secondary",
-    'data-draft="14446" data-form="en"',
-  )}${button("繁體中文版", "view-draft", "secondary", 'data-draft="14446" data-form="zh-t" lang="zh-Hant"')}<p id="draft-ready" class="draft-ready" aria-live="polite"></p></div>`;
+// and 繁體 (spec 2026-10-04 §7.4; add-form-14446-consent), one menu each. The
+// choices reuse 4b2's `view-draft` wiring, which builds from the case's
+// answers and contact fields.
+const DRAFT_LANGUAGES = Object.freeze({
+  en: ["English", "en"],
+  "zh-s": ["简体中文", "zh-Hans"],
+  "zh-t": ["繁體中文", "zh-Hant"],
+});
+const draftMenu = (id, label, forms, openMenu, data = "") =>
+  menu({
+    id,
+    label,
+    open: openMenu === id,
+    className: "draft-menu",
+    items: forms.map((form) => {
+      const [language, lang] = DRAFT_LANGUAGES[form];
+      return {
+        label: language,
+        action: "view-draft",
+        attrs: `${data}data-form="${form}"`,
+        // Read as "Draft 13614-C, 繁體中文", with only the Chinese words marked
+        // as Chinese; seen as the language alone.
+        lead: `${label}, `,
+        lang,
+      };
+    }),
+  });
+const draftTools = (openMenu) =>
+  `<div class="summary-tools">${draftMenu("draft-13614c", "Draft 13614-C", ["en", "zh-s", "zh-t"], openMenu)}${draftMenu(
+    "draft-14446",
+    "Draft 14446",
+    ["en", "zh-t"],
+    openMenu,
+    'data-draft="14446" ',
+  )}<p id="draft-ready" class="draft-ready" aria-live="polite"></p></div>`;
 
 // The 13614-C shaded section (change add-preparer-13614c-fields, D7, D8):
 // "Fill the shaded section" (the editor) with the download / upload tools
@@ -1413,9 +1443,9 @@ export function shadedPanel(record, rights, ui = {}) {
 }
 
 // What the Intake answers tab holds, shared with the office page. The draft
-// prints the client's phones, so its buttons follow the contact rule.
+// prints the client's phones, so its menus follow the contact rule.
 export function intakeAnswersTab(record, rights, ui = {}, person = null) {
-  return `${answersPanel(record, { person, openPanels: ui.openPanels })}${when(canSeeContact(record, person), draftTools())}${shadedPanel(record, rights, ui)}${contactCard(record, rights, ui)}${materialsCard(record, rights, ui)}`;
+  return `${answersPanel(record, { person, openPanels: ui.openPanels })}${when(canSeeContact(record, person), draftTools(ui.openMenu))}${shadedPanel(record, rights, ui)}${contactCard(record, rights, ui)}${materialsCard(record, rights, ui)}`;
 }
 
 // ---------------------------------------------------------------------------

@@ -1689,6 +1689,13 @@ test("the summary offers the draft Form 14446 in English and 繁體, never 简�
   const hant = summary("zh-Hant");
   assert.ok(primary(hant, "zh-t").includes(t("draft.form_zh_t", {}, "zh-Hant")), "繁體 screen: 繁體中文版");
   assert.doesNotMatch(primary(en, "en"), /繁/);
+  // The client's page keeps its own two buttons; the case page's menus are staff only.
+  for (const openMenu of [null, "draft-14446", "draft-13614c"])
+    for (const lang of ["en", "zh-Hans", "zh-Hant"]) {
+      const html = intakeScreen(v2State({ formSubstep: "review.summary", visitedSubsteps: ["review.check"], lang, openMenu }));
+      assert.equal(html.match(/data-action="view-draft"/g).length, 2, lang);
+      assert.doesNotMatch(html, /class="menu|role="menu|toggle-menu/, lang);
+    }
 });
 
 test("review.summary: a section folds from its heading, and Expand or Collapse all sets them all", () => {

@@ -96,10 +96,10 @@ The Season settings read SHALL be allowed for a workspace admin, and refused wit
 - **THEN** the read returns nothing or is refused, and the write is refused
 
 ### Requirement: Season settings holds the site hours and the coverage targets
-Season settings SHALL have a "Site hours and coverage" card after the season card. The card SHALL be stored once per workspace and kept across seasons, with its own revision and its own Save.
+Season settings SHALL have a "Site hours" card after the season card. The hours and the coverage targets SHALL be stored once per workspace and kept across seasons, with its own revision and its own Save.
 
 **Site hours:**
-- Seven weekday tiles, Monday to Sunday, each either closed or open.
+- One row per weekday, Monday to Sunday, each either closed or open. A closed day SHALL say "Closed", and an open day's times SHALL be readable in full.
 - An open day has an open hour and a close hour, whole hours in America/New_York, with 0 ≤ open < close ≤ 24.
 - The same week SHALL apply to every date. There are no one-off closures.
 - A workspace whose site hours were never saved SHALL have every day closed.
@@ -109,7 +109,9 @@ Season settings SHALL have a "Site hours and coverage" card after the season car
 - each a whole number from 0 to 9;
 - defaults 2, 1 and 1.
 
-A site coordinator SHALL see the tiles, the hour pickers, the three number inputs and Save. Any other workspace admin SHALL see the same values as text, such as "Saturday · 10 am – 4 pm" and "Tuesday · Closed", with no inputs. The save SHALL be refused with `VALIDATION`, naming the field, for:
+The page SHALL NOT show or change the targets. Saving the site hours SHALL send the targets the page read, unchanged.
+
+A site coordinator SHALL see the rows, the hour pickers and Save. Any other workspace admin SHALL see the same values as text, such as "Saturday · 10 am – 4 pm" and "Tuesday · Closed", with no inputs. The save SHALL be refused with `VALIDATION`, naming the field, for:
 - an open day whose close hour is not after its open hour;
 - an hour outside 0–24;
 - a weekday key outside Monday to Sunday;
@@ -127,11 +129,15 @@ Changing site hours SHALL NOT change or remove any shift.
 
 #### Scenario: The defaults
 - **WHEN** an admin opens Season settings in a workspace that never saved this card
-- **THEN** every day reads Closed, and the targets read 2 preparers, 1 reviewer and 1 on site
+- **THEN** every day reads Closed, nothing on the page names a target, and the Schedule counts 2 preparers, 1 reviewer and 1 on site as needed
 
 #### Scenario: An admin who is not a site coordinator
 - **WHEN** a staff member with the Admin role who is not a site coordinator opens Season settings
-- **THEN** the site hours and targets are shown as text with no inputs and no Save for the card
+- **THEN** the site hours are shown as text with no inputs and no Save for the card
+
+#### Scenario: Saving hours keeps the targets
+- **WHEN** a workspace's stored targets are 3, 2 and 1, and a site coordinator changes Saturday's hours and presses Save
+- **THEN** the hours change and the stored targets are still 3, 2 and 1
 
 ### Requirement: Only site coordinators write the site hours and coverage targets
 The Season settings read SHALL include the site hours, the targets and their revision for every workspace admin. The schedule settings save SHALL be allowed only for a site coordinator. Anyone else SHALL be refused with `FORBIDDEN` before any other check, and the refusal SHALL write nothing and store no receipt. The save SHALL take an action id, and a repeated request with the same action id SHALL return the stored result and write nothing more. It SHALL be sent at the revision the page read. A stale revision SHALL be refused with `CONFLICT`, and with no row the revision is 0.
@@ -154,25 +160,22 @@ Signed-in users SHALL have no direct write grant on the stored schedule settings
 - **WHEN** a signed-in site coordinator writes the stored schedule settings table directly
 - **THEN** the write is refused
 
-### Requirement: Season settings has a Season export card with the last export
-Season settings SHALL have a "Season export" card between the season card and the "Next season" card. It SHALL show:
-- the current season;
-- "One ZIP of CSVs for PCDC's archive.";
-- one line: "Last export: <name> · <Mon D, h:mm am/pm>" (New York time) for the latest export of the current season (capability `season-export`), or "No export yet this season." when there is none.
+### Requirement: Season settings exports the season and shows the last export
+Season settings SHALL end with one row of buttons, not cards: "Export this season…", "Start next season…" (capability `season-rollover`) and "Pause service", each only for the people who may use it. Under the row SHALL be one line: "Last export: <name> · <Mon D, h:mm am/pm>" (New York time) for the latest export of the current season (capability `season-export`), or "No export yet this season." when there is none.
 
-Every workspace admin SHALL see the card and the line. A cleared site coordinator SHALL also see "Export this season…". A site coordinator who is not cleared SHALL see "Finish your setup for this season to export." instead. Any other workspace admin SHALL see no button.
+Every workspace admin SHALL see the line. A cleared site coordinator SHALL also see "Export this season…". A site coordinator who is not cleared SHALL see "Finish your setup for this season to export." instead. Any other workspace admin SHALL see no button.
 
 #### Scenario: A site coordinator before any export
 - **WHEN** a site coordinator opens Season settings in a season with no export
-- **THEN** the Season export card says "No export yet this season." and offers "Export this season…"
+- **THEN** the page says "No export yet this season." and offers "Export this season…"
 
 #### Scenario: An admin who is not a site coordinator
 - **WHEN** site coordinator Dana Wu exported at 3:05 pm on Nov 27, and an Admin who is not a site coordinator then opens Season settings
-- **THEN** the card reads "Last export: Dana Wu · Nov 27, 3:05 pm" and has no button
+- **THEN** the page reads "Last export: Dana Wu · Nov 27, 3:05 pm" and has no export button
 
 #### Scenario: An uncleared site coordinator
 - **WHEN** a site coordinator who is not cleared opens Season settings
-- **THEN** the Season export card shows the Last export line and "Finish your setup for this season to export.", and has no button
+- **THEN** the page shows the Last export line and "Finish your setup for this season to export.", and no "Export this season…"
 
 #### Scenario: After the next season starts
 - **WHEN** a season was exported, and a site coordinator then starts the next season
@@ -189,8 +192,8 @@ The Season settings read SHALL return `lastExport` to every workspace admin: the
 - **WHEN** the only export recorded is of the season before
 - **THEN** the read's `lastExport` is null
 
-### Requirement: Season settings has a Service card that pauses ViTally
-Season settings SHALL end with a "Service" card for a site coordinator only, holding "Pause service". Any other workspace admin SHALL NOT see the card. Confirming its dialog SHALL pause the workspace, and the site coordinator's window SHALL then show the paused screen with "Resume service".
+### Requirement: Season settings has a button that pauses ViTally
+For a site coordinator only, the row of buttons at the end of Season settings SHALL hold "Pause service". Any other workspace admin SHALL NOT see it. Confirming its dialog SHALL pause the workspace, and the site coordinator's window SHALL then show the paused screen with "Resume service".
 
 #### Scenario: A site coordinator pauses from Season settings
 - **WHEN** a site coordinator presses "Pause service" and then the dialog's "Pause service"
@@ -198,7 +201,7 @@ Season settings SHALL end with a "Service" card for a site coordinator only, hol
 
 #### Scenario: An admin who is not a site coordinator
 - **WHEN** a staff member with the Admin role who is not a site coordinator opens Season settings
-- **THEN** there is no Service card
+- **THEN** there is no "Pause service"
 
 ### Requirement: The pause dialog asks once, with no typed year and no reason
 "Pause service" SHALL open a confirmation dialog in the shared shape: the sentence "Everyone signed in to this workspace will see a paused screen at once, and clients will see that ViTally is temporarily unavailable.", the note "Anything not yet saved is lost. Only a site coordinator can turn ViTally back on.", the confirm control "Pause service" and the text button "Keep it running". It SHALL have no typed confirmation and no reason field.

@@ -117,7 +117,7 @@ The signed-in name SHALL be stored on the admin-only volunteer profile, never on
 
 #### Scenario: The right number
 - **WHEN** an invited volunteer enters their name and the site's SIDN
-- **THEN** their account is `active`, the Roster shows "Active" and "Signed in as <name>", and they see "Finish your setup for this season" until they are cleared
+- **THEN** their account is `active`, the Roster shows "Active", the volunteer's Edit drawer shows "Signed in as <name>", and they see "Finish your setup for this season" until they are cleared
 
 #### Scenario: A wrong number
 - **WHEN** an invited volunteer enters another SIDN
@@ -370,7 +370,7 @@ Expiry SHALL never break the read or action that applies it:
 - **THEN** that invitation is skipped and logged, the others are cancelled, and the Roster, the office panel, the account RPCs and the sign-in keep working
 
 ### Requirement: The Roster shows each volunteer's account
-Each Roster row SHALL show an Account column with "Not created", "Invited", "Active" or "Deactivated", and, once the volunteer has passed the site check, "Signed in as <name>" with the name they entered. The drawer's Account section SHALL show the same line.
+Each Roster row SHALL show an Account column with "Not created", "Invited", "Active" or "Deactivated". Once the volunteer has passed the site check, the Edit drawer's Account section SHALL also show "Signed in as <name>" with the name they entered; the row SHALL NOT.
 
 #### Scenario: The four states
 - **WHEN** the Roster has a volunteer with no account, one invited, one active and one deactivated
@@ -378,7 +378,7 @@ Each Roster row SHALL show an Account column with "Not created", "Invited", "Act
 
 #### Scenario: The signed-in name
 - **WHEN** a volunteer entered "Rowan P." at the site check
-- **THEN** their Roster row and drawer show "Signed in as Rowan P."
+- **THEN** their drawer shows "Signed in as Rowan P.", and their row shows only "Active"
 
 ### Requirement: The invitation email has no code and says where to sign in
 Create account, Invite and Resend SHALL send one invitation email to the account's address, built by the `accounts` Edge Function and not by Auth. It SHALL NOT contain a sign-in code, a link that signs the person in, or any run of six digits. It SHALL say:

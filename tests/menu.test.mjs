@@ -24,6 +24,16 @@ test("a filter menu shows its choice, counts and tick", () => {
   assert.match(html, /Mandarin<\/span><span class="menu-count">0<\/span>/);
 });
 
+test("an item's words before its label are read, not seen, and in the page's language", () => {
+  const draw = (item) => menu({ id: "x", label: "X", open: true, items: [{ label: "繁體中文", action: "go", ...item }] });
+  assert.match(
+    draw({ lead: "Draft <1>, ", lang: "zh-Hant" }),
+    /tabindex="-1"><span class="sr-only">Draft &lt;1&gt;, <\/span><span class="menu-label" lang="zh-Hant">繁體中文<\/span><\/button>/,
+  );
+  // Without them, nothing is added to an item.
+  assert.match(draw({}), /role="menuitem" data-action="go" tabindex="-1"><span class="menu-label">繁體中文<\/span><\/button>/);
+});
+
 test("a closed menu draws no choices", () => {
   const html = languages({ open: false });
   assert.doesNotMatch(html, /role="menu"/);
@@ -102,6 +112,13 @@ test("Clear names the filters it turns off, and shows only when one is on", () =
     clearFilters(["officeKind", "language"], true),
     /id="clear-filters"[^>]*data-action="clear-filters" data-keys="officeKind,language"[^>]*>Clear<|data-action="clear-filters"[^>]*id="clear-filters" data-keys="officeKind,language"[^>]*>Clear</,
   );
+});
+
+test("a list outside the work lists names its own actions", () => {
+  const html = languages({ action: "set-volunteer-filter" });
+  assert.equal([...html.matchAll(/data-action="set-volunteer-filter" data-filter="language"/g)].length, 3);
+  assert.doesNotMatch(html, /set-board-filter/);
+  assert.match(clearFilters(["role", "show"], true, { action: "clear-volunteer-filters" }), /data-action="clear-volunteer-filters"/);
 });
 
 // What app.mjs reads from an item before and after a redraw.

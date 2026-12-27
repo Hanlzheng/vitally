@@ -32,6 +32,8 @@ import { STATES, SENTENCES } from "./empty-states.states.mjs";
 // Both case pages were redrawn on purpose too: a header card with the progress summary,
 // and Case details with only what has happened, holding the milestones and the review.
 // Their Log contact form's button groups became dropdowns.
+// The work board's find box and note name a case's name too, and the note says "select
+// a number", on purpose (change streamline-office-pages-and-lists).
 //
 // The case pages print "Updated" with formatTime, in the machine's own time
 // zone, and the fixture was captured in New York. Node re-reads TZ when it is

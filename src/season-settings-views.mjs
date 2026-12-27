@@ -1,8 +1,9 @@
 // The Season settings screen (change add-season-settings, design D10): the
-// season card with the two upload links and the SIDN row, and the Site
-// coordinators card with its History. A site coordinator gets the inputs and
-// buttons; any other workspace admin the same values as text. Staff text,
-// English only. Pure: `view` is the `vitally_season_settings()` answer.
+// season card with the two upload links and the SIDN row, the Site hours card,
+// the Site coordinators card with its History, and one row of season actions.
+// A site coordinator gets the inputs and buttons; any other workspace admin
+// the same values as text. Staff text, English only. Pure: `view` is the
+// `vitally_season_settings()` answer.
 import { esc, button, confirmBody, loadingLine, unloadedLine } from "./ui.mjs";
 import { WEEKDAYS, hourLabel } from "./volunteer-schedule.mjs";
 import { FREE_TEXT_WARNING } from "./season-export.mjs";
@@ -49,58 +50,64 @@ const notice = (ui, place) =>
     ? `<p class="notice error settings-notice" role="alert">${esc(ui.notice.text)}</p>`
     : "";
 
+// One setting: its label at the left, the value or the control at the right.
+const settingsRow = (label, value) => `<div class="settings-row">${label}<div>${value}</div></div>`;
+
 function linkField(link, value, error, busy) {
   const described = [`${link.id}-note`, error ? `${link.id}-error` : ""].filter(Boolean).join(" ");
-  return `<label class="field" for="${link.id}"><span>${esc(link.label)}</span><input type="text" inputmode="url" id="${link.id}" name="${link.key}" maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://…" value="${esc(
-    value ?? "",
-  )}"${error ? ' aria-invalid="true"' : ""} aria-describedby="${described}"${disabled(busy)}></label><p class="field-note" id="${link.id}-note">${esc(
-    link.help,
-  )}</p>${error ? `<p class="field-error" id="${link.id}-error">${esc(error)}</p>` : ""}`;
+  return settingsRow(
+    `<label for="${link.id}">${esc(link.label)}</label>`,
+    `<input type="text" inputmode="url" id="${link.id}" name="${link.key}" maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://…" value="${esc(
+      value ?? "",
+    )}"${error ? ' aria-invalid="true"' : ""} aria-describedby="${described}"${disabled(busy)}><small id="${link.id}-note">${esc(link.help)}</small>${
+      error ? `<p class="field-error" id="${link.id}-error">${esc(error)}</p>` : ""
+    }`,
+  );
 }
 
-function linkValue(link, value) {
-  return `<div class="settings-value"><span class="settings-label">${esc(link.label)}</span><p class="settings-link">${
-    value ? esc(value) : "Not set"
-  }</p><p class="field-note">${esc(link.help)}</p></div>`;
-}
+const linkValue = (link, value) =>
+  settingsRow(`<span>${esc(link.label)}</span>`, `<p>${value ? esc(value) : "Not set"}</p><small>${esc(link.help)}</small>`);
 
 function sidnRow(view, canEdit, busy) {
   const number = view.siteNumber ?? {};
   const status = number.set ? `Set · updated ${longDay(number.updatedAt)}` : "Not set";
-  return `<div class="settings-sidn"><h3 id="sidn-title">Site ID number (SIDN)</h3><div class="settings-sidn-row"><p id="sidn-status">${esc(
-    status,
-  )}</p>${canEdit ? button("Change…", "open-change-sidn", "secondary", `aria-describedby="sidn-title"${disabled(busy)}`) : ""}</div><p class="field-note">Volunteers type it at their first sign-in.</p></div>`;
+  const change = canEdit ? button("Change…", "open-change-sidn", "secondary", `aria-describedby="sidn-title"${disabled(busy)}`) : "";
+  return `<div class="settings-sidn">${settingsRow(
+    '<span id="sidn-title">Site ID number (SIDN)</span>',
+    `<div class="settings-sidn-value"><span id="sidn-status">${esc(status)}</span>${change}</div><small>Volunteers type it at their first sign-in.</small>`,
+  )}</div>`;
 }
 
 function seasonCard(view, canEdit, ui) {
   const busy = ui?.busy === true;
   const errors = ui?.fieldErrors ?? {};
   const links = canEdit
-    ? `<form id="season-settings-form" class="staff-form settings-form" novalidate>${LINKS.map((link) =>
+    ? `<form id="season-settings-form" class="staff-form" novalidate>${LINKS.map((link) =>
         linkField(link, view[link.key], errors[link.key], busy),
-      ).join("")}<div class="settings-actions"><button type="submit" class="btn primary"${disabled(busy)}>Save</button></div></form>`
+      ).join("")}<button type="submit" class="btn primary"${disabled(busy)}>Save</button></form>`
     : LINKS.map((link) => linkValue(link, view[link.key])).join("");
   return `<section class="panel settings-card" aria-labelledby="season-card-title"><div class="card-head"><h2 id="season-card-title">${esc(
     seasonLabel(view.season),
-  )} <span class="badge neutral">Current</span></h2></div>${notice(ui, "links")}${links}${sidnRow(view, canEdit, busy)}</section>`;
+  )}</h2><span class="badge neutral">Current</span></div>${notice(ui, "links")}${links}${sidnRow(view, canEdit, busy)}</section>`;
 }
 
-// ---- Site hours and coverage (change add-volunteer-schedule) --------------
+// ---- Site hours (change add-volunteer-schedule) ---------------------------
 //
 // One week of site hours, Monday to Sunday, each day closed or open from a
-// whole hour to a later one (America/New_York), and the three coverage
-// targets. A site coordinator gets a tile per day, the hour selects, the
-// number inputs and the card's own Save; any other workspace admin the same
-// values as text. `view.schedule` is `{siteHours: {"1".."7": {open, close}},
-// targets: {preparersNeeded, reviewersNeeded, onSiteNeeded}, revision}`.
+// whole hour to a later one (America/New_York). A site coordinator gets a row
+// per day, the hour selects and the card's own Save; any other workspace admin
+// the same hours as text. `view.schedule` is `{siteHours: {"1".."7": {open,
+// close}}, targets: {preparersNeeded, reviewersNeeded, onSiteNeeded}, revision}`.
+//
+// The targets are the Schedule's coverage numbers. The page never shows them,
+// but a save sends the settings whole, so the form carries them as hidden
+// inputs. Those have no id on purpose: app.mjs puts typed text back by id after
+// a redraw, and these must always be the numbers the form was drawn from. The
+// form also carries the revision they were read at (data-revision), and its
+// save goes at that one, or at the one its edit began at. So a colleague's
+// change to them is a CONFLICT, also while a redraw is still held.
 
-const TARGETS = Object.freeze([
-  { key: "preparersNeeded", id: "site-target-preparers", label: "Preparers needed", one: "preparer", many: "preparers" },
-  { key: "reviewersNeeded", id: "site-target-reviewers", label: "Reviewers needed", one: "reviewer", many: "reviewers" },
-  { key: "onSiteNeeded", id: "site-target-on-site", label: "On site needed (greeters or intakers)", one: "on site", many: "on site" },
-]);
-
-const DEFAULT_TARGETS = Object.freeze({ preparersNeeded: 2, reviewersNeeded: 1, onSiteNeeded: 1 });
+const TARGET_KEYS = Object.freeze(["preparersNeeded", "reviewersNeeded", "onSiteNeeded"]);
 // The hours a closed day offers when it is opened.
 const DEFAULT_DAY = Object.freeze({ open: 10, close: 16 });
 
@@ -114,31 +121,24 @@ const hourChoices = (from, to, value) =>
     .map((hour) => `<option value="${hour}"${hour === value ? " selected" : ""}>${esc(hourLabel(hour))}</option>`)
     .join("");
 
-function dayTile(day, hours, error, busy) {
+function dayRow(day, hours, error, busy) {
   const name = WEEKDAYS[day - 1];
   const shown = hours ?? DEFAULT_DAY;
   const base = `site-day-${day}`;
   const invalid = error ? ` aria-invalid="true" aria-describedby="${base}-error"` : "";
-  return `<fieldset class="site-day"><legend>${esc(name)}</legend><label class="checkbox-row small" for="${base}-open"><input type="checkbox" id="${base}-open" name="open-${day}" data-site-day="${day}"${
+  const picker = (part, says, choices) =>
+    `<select id="${base}-${part}" name="${part}-${day}" aria-label="${esc(name)} ${says}"${invalid}${disabled(busy)}>${choices}</select>`;
+  return `<div class="site-day"><label for="${base}-open"><input type="checkbox" id="${base}-open" name="open-${day}" data-site-day="${day}"${
     hours ? " checked" : ""
-  }${disabled(busy)}><span>Open</span></label><div class="site-day-hours" id="${base}-hours"${hours ? "" : " hidden"}><label class="field" for="${base}-from"><span>Opens</span><select id="${base}-from" name="from-${day}"${invalid}${disabled(
-    busy,
-  )}>${hourChoices(0, 23, shown.open)}</select></label><label class="field" for="${base}-to"><span>Closes</span><select id="${base}-to" name="to-${day}"${invalid}${disabled(
-    busy,
-  )}>${hourChoices(1, 24, shown.close)}</select></label></div>${error ? `<p class="field-error" id="${base}-error">${esc(error)}</p>` : ""}</fieldset>`;
-}
-
-function targetField(target, value, error, busy) {
-  const invalid = error ? ` aria-invalid="true" aria-describedby="${target.id}-error"` : "";
-  return `<label class="field" for="${target.id}"><span>${esc(target.label)}</span><input type="number" id="${target.id}" name="${target.key}" min="0" max="9" step="1" inputmode="numeric" value="${esc(
-    value ?? "",
-  )}"${invalid}${disabled(busy)}></label>${error ? `<p class="field-error" id="${target.id}-error">${esc(error)}</p>` : ""}`;
+  }${disabled(busy)}><span>${esc(name)}<span class="sr-only"> open</span></span></label><span class="site-day-hours" id="${base}-hours"${
+    hours ? "" : " hidden"
+  }>${picker("from", "opens", hourChoices(0, 23, shown.open))} to ${picker("to", "closes", hourChoices(1, 24, shown.close))}</span><span class="site-day-closed" id="${base}-closed"${
+    hours ? " hidden" : ""
+  }>Closed</span>${error ? `<p class="field-error" id="${base}-error">${esc(error)}</p>` : ""}</div>`;
 }
 
 const dayLine = (day, hours) =>
   `<li>${esc(`${WEEKDAYS[day - 1]} · ${hours ? `${hourLabel(hours.open)} – ${hourLabel(hours.close)}` : "Closed"}`)}</li>`;
-
-const targetLine = (target, value) => `<li>${esc(`${value} ${Number(value) === 1 ? target.one : target.many}`)}</li>`;
 
 const DAYS = Object.freeze([1, 2, 3, 4, 5, 6, 7]);
 
@@ -147,19 +147,16 @@ function siteHoursCard(view, canEdit, ui) {
   if (!schedule || typeof schedule !== "object") return "";
   const busy = ui?.busy === true;
   const errors = ui?.fieldErrors ?? {};
-  const targets = { ...DEFAULT_TARGETS, ...(schedule.targets ?? {}) };
+  // Nobody can correct a refused number here, so it is said above Save.
+  const refused = TARGET_KEYS.map((key) => errors[key]).find(Boolean);
   const body = canEdit
-    ? `<form id="site-hours-form" class="staff-form site-hours-form" novalidate><div class="site-days">${DAYS.map((day) =>
-        dayTile(day, dayHours(schedule.siteHours, day), errors[`siteHours.${day}`], busy),
-      ).join("")}</div><fieldset class="site-targets"><legend>Needed each open hour</legend>${TARGETS.map((target) =>
-        targetField(target, targets[target.key], errors[target.key], busy),
-      ).join("")}</fieldset><div class="settings-actions"><button type="submit" class="btn primary"${disabled(busy)}>Save</button></div></form>`
-    : `<ul class="site-hours-list">${DAYS.map((day) => dayLine(day, dayHours(schedule.siteHours, day))).join(
-        "",
-      )}</ul><h3 class="site-targets-title">Needed each open hour</h3><ul class="site-hours-list">${TARGETS.map((target) =>
-        targetLine(target, targets[target.key]),
-      ).join("")}</ul>`;
-  return `<section class="panel settings-card" aria-labelledby="site-hours-title"><div class="card-head"><h2 id="site-hours-title">Site hours and coverage</h2><span class="muted small">Every week · New York time</span></div>${notice(
+    ? `<form id="site-hours-form" class="staff-form" data-revision="${esc(schedule.revision ?? 0)}" novalidate>${DAYS.map((day) =>
+        dayRow(day, dayHours(schedule.siteHours, day), errors[`siteHours.${day}`], busy),
+      ).join("")}${TARGET_KEYS.map((key) => `<input type="hidden" name="${key}" value="${esc(schedule.targets?.[key] ?? "")}">`).join("")}${
+        refused ? `<p class="notice error settings-notice" role="alert">${esc(refused)}</p>` : ""
+      }<button type="submit" class="btn primary"${disabled(busy)}>Save</button></form>`
+    : `<ul class="site-hours-list">${DAYS.map((day) => dayLine(day, dayHours(schedule.siteHours, day))).join("")}</ul>`;
+  return `<section class="panel settings-card" aria-labelledby="site-hours-title"><div class="card-head"><h2 id="site-hours-title">Site hours</h2><span class="muted small">Every week · New York time</span></div>${notice(
     ui,
     "site-hours",
   )}${body}</section>`;
@@ -168,7 +165,8 @@ function siteHoursCard(view, canEdit, ui) {
 /**
  * The site hours form read whole, for `vitally_save_schedule_settings`:
  * every open day's hours (a closed day is left out of `siteHours`) and all
- * three targets. A target left empty goes as null, for the database to name.
+ * three targets, as hidden inputs. An empty one goes as null, for the database
+ * to name.
  */
 export function scheduleSettingsFromForm(formData) {
   const siteHours = {};
@@ -182,7 +180,7 @@ export function scheduleSettingsFromForm(formData) {
   };
   return {
     siteHours,
-    targets: Object.fromEntries(TARGETS.map(({ key }) => [key, target(key)])),
+    targets: Object.fromEntries(TARGET_KEYS.map((key) => [key, target(key)])),
   };
 }
 
@@ -218,7 +216,7 @@ const EXPORT_MOMENT = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-/** The card's line for the latest export of the season: `{name, exportedAt}` or none. */
+/** The page's line for the latest export of the season: `{name, exportedAt}` or none. */
 export function lastExportLine(lastExport) {
   const at = lastExport?.exportedAt ? new Date(lastExport.exportedAt) : null;
   if (!lastExport?.name || !at || Number.isNaN(at.getTime())) return "No export yet this season.";
@@ -227,20 +225,27 @@ export function lastExportLine(lastExport) {
   return `Last export: ${lastExport.name} · ${moment}`;
 }
 
-// The card: one ZIP of CSVs, the Last export line, and for a cleared site
-// coordinator the button. An uncleared one reads why there is none (the export
-// refuses NOT_CLEARED, review of #306); any other workspace admin reads the line.
+// The season's actions: one row of buttons after the cards, only a site
+// coordinator's, with the Last export line under it for every workspace admin.
+// An uncleared site coordinator reads why there is no export (it refuses
+// NOT_CLEARED, review of #306). A notice about them is said above the row.
 export const EXPORT_NOT_CLEARED = "Finish your setup for this season to export.";
-function exportCard(view, canEdit, ui, cleared) {
-  const busy = ui?.busy === true;
-  const open = !canEdit
-    ? ""
-    : cleared
-      ? `<div class="settings-actions">${button("Export this season…", "open-export-season", "secondary", `aria-describedby="season-export-title"${disabled(busy)}`)}</div>`
-      : `<p class="field-note" id="season-export-setup">${esc(EXPORT_NOT_CLEARED)}</p>`;
-  return `<section class="panel settings-card" aria-labelledby="season-export-title"><div class="card-head"><h2 id="season-export-title">Season export</h2><span class="muted small">${esc(
-    seasonLabel(view.season),
-  )}</span></div><p>One ZIP of CSVs for PCDC's archive.</p><p class="field-note" id="season-export-last">${esc(lastExportLine(view.lastExport))}</p>${open}</section>`;
+function seasonActions(view, canEdit, ui, cleared) {
+  const off = disabled(ui?.busy === true);
+  const exportSeason = cleared
+    ? button("Export this season…", "open-export-season", "secondary", `aria-describedby="season-export-last"${off}`)
+    : `<p class="season-export-setup" id="season-export-setup">${esc(EXPORT_NOT_CLEARED)}</p>`;
+  const row = canEdit
+    ? `<div class="season-action-row" role="group" aria-label="Season actions">${exportSeason}${button(
+        "Start next season…",
+        "open-start-season",
+        "secondary",
+        off.trim(),
+      )}${button("Pause service", "pause-service", "secondary", off.trim())}</div>`
+    : "";
+  return `<div class="season-actions">${notice(ui, "next-season")}${row}<p class="season-export-last" id="season-export-last">${esc(
+    lastExportLine(view.lastExport),
+  )}</p></div>`;
 }
 
 /**
@@ -257,13 +262,6 @@ export function exportSeasonDialogBody({ season, busy = false } = {}) {
   }>${busy ? "Preparing…" : "Download ZIP"}</button>${button("Cancel", "close-dialog", "text", disabled(busy).trim())}</div></div>`;
 }
 
-// The Service card (change add-pause-service, design D13): a site
-// coordinator's only, the last on the page.
-export function serviceCard({ canEdit = false, busy = false } = {}) {
-  if (!canEdit) return "";
-  return `<section class="panel settings-card" aria-labelledby="service-title"><div class="card-head"><h2 id="service-title">Service</h2></div><div class="settings-actions">${button("Pause service", "pause-service", "secondary", `aria-describedby="service-title"${disabled(busy)}`)}</div></section>`;
-}
-
 /** The Pause service dialog's body: asked once, with nothing to type. */
 export function pauseServiceDialogBody({ busy = false } = {}) {
   return confirmBody({
@@ -272,19 +270,6 @@ export function pauseServiceDialogBody({ busy = false } = {}) {
     confirm: button("Pause service", "confirm-pause-service", "primary full", busy ? 'disabled aria-busy="true"' : ""),
     keep: "Keep it running",
   });
-}
-
-// The card: what starting the next season does, and for a site coordinator
-// the button. Any other workspace admin reads the same text.
-function nextSeasonCard(view, canEdit, ui) {
-  const busy = ui?.busy === true;
-  const next = Number(view.season) + 1;
-  const start = canEdit
-    ? `<div class="settings-actions">${button("Start next season…", "open-start-season", "secondary", `aria-describedby="next-season-title"${disabled(busy)}`)}</div>`
-    : "";
-  return `<section class="panel settings-card" aria-labelledby="next-season-title"><div class="card-head"><h2 id="next-season-title">Next season</h2><span class="muted small">${esc(
-    seasonLabel(next),
-  )}</span></div>${notice(ui, "next-season")}<p>When this season's work is finished, a site coordinator starts the next one. Site coordinators keep their sign-in; every other staff account loses it, and the new roster starts with only the person who starts it.</p>${start}</section>`;
 }
 
 /**
@@ -376,7 +361,7 @@ export function renderSeasonSettings(view, { canEdit = false, cleared = true, se
     return loadingLine("Loading Season settings…");
   }
   const readOnly = canEdit ? "" : `<p class="notice settings-readonly" role="note">${esc(READ_ONLY_NOTE)}</p>`;
-  return `<div class="season-settings">${readOnly}${seasonCard(view, canEdit, ui)}${siteHoursCard(view, canEdit, ui)}${exportCard(view, canEdit, ui, cleared)}${nextSeasonCard(view, canEdit, ui)}${coordinatorsCard(view, { canEdit, selfId, ui })}${serviceCard({ canEdit, busy: ui?.busy === true })}</div>`;
+  return `<div class="season-settings">${readOnly}${seasonCard(view, canEdit, ui)}${siteHoursCard(view, canEdit, ui)}${coordinatorsCard(view, { canEdit, selfId, ui })}${seasonActions(view, canEdit, ui, cleared)}</div>`;
 }
 
 /** The Change the SIDN dialog's body: one field, Save and Cancel. */

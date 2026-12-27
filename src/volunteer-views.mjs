@@ -3,7 +3,8 @@
 // row says whether the volunteer is cleared (change add-volunteer-clearance).
 import { esc, button, icon, SENT_DAY, loadingLine, unloadedLine, emptyLine, confirmBody } from "./ui.mjs";
 import { drawerError } from "./office-views.mjs";
-import { ROLES, CERTIFICATES, WORKS, LANGUAGES, SHOW_VIEWS, filterVolunteers, languagesText, accountLabel, ACCOUNT_LABELS, returningFill, ADMIN_ROLE_MESSAGE, REMOVE_SELF_MESSAGE, REMOVE_SITE_COORDINATOR_MESSAGE } from "./volunteer-roster.mjs";
+import { clearFilters, filterMenu } from "./menu.mjs";
+import { ROLES, ROLE_CHOICES, CERTIFICATES, WORKS, LANGUAGES, SHOW_VIEWS, filterVolunteers, rosterCounts, languagesText, accountLabel, ACCOUNT_LABELS, returningFill, ADMIN_ROLE_MESSAGE, REMOVE_SELF_MESSAGE, REMOVE_SITE_COORDINATOR_MESSAGE } from "./volunteer-roster.mjs";
 
 export { languagesText, accountLabel };
 
@@ -13,12 +14,8 @@ const labelOf = (list, value) => list.find((entry) => entry.value === value)?.la
 const REMOTE_WORKS = Object.freeze(["remote", "on_site_and_remote"]);
 const VOLUNTEER_CONFLICT_HEADING = "This volunteer changed while you were working";
 
-const chips = (values, list, none) =>
-  values?.length
-    ? `<span class="volunteer-chips">${values
-        .map((value) => `<span class="volunteer-chip">${esc(labelOf(list, value))}</span>`)
-        .join("")}</span>`
-    : `<span class="muted">${esc(none)}</span>`;
+const labels = (values, list, none) =>
+  values?.length ? esc(values.map((value) => labelOf(list, value)).join(", ")) : `<span class="muted">${esc(none)}</span>`;
 
 const MISSING_TEXT = Object.freeze({
   form13615: "Form 13615 missing",
@@ -29,10 +26,6 @@ const MISSING_TEXT = Object.freeze({
   deactivated: "Account deactivated",
 });
 
-// The name the volunteer gave at their site check, under the account status.
-const signedInAs = (volunteer, className) =>
-  volunteer?.signedInName ? `<span class="${className}">Signed in as ${esc(volunteer.signedInName)}</span>` : "";
-
 // What a volunteer said they sent and nobody has marked reviewed yet.
 const toReview = (volunteer) =>
   [
@@ -40,77 +33,107 @@ const toReview = (volunteer) =>
     volunteer.photoIdSentAt != null ? "Photo ID to review" : "",
   ].filter(Boolean);
 
+// Only what needs someone's attention is coloured, and it is always said in words.
+const attention = (text) => `<span class="volunteer-attention">${esc(text)}</span>`;
+
 const clearedCell = (volunteer) => {
   const status =
     volunteer.cleared === true
       ? `<span class="volunteer-cleared">Cleared</span>`
-      : `<span class="volunteer-not-cleared">Not cleared</span> <span class="muted">${esc(
+      : `${attention("Not cleared")} <span class="muted">${esc(
           (volunteer.missing ?? []).map((item) => MISSING_TEXT[item] ?? item).join(", "),
         )}</span>`;
   const review = toReview(volunteer);
-  return review.length ? `${status} <span class="volunteer-to-review">${esc(review.join(", "))}</span>` : status;
+  return review.length ? `${status} ${attention(review.join(", "))}` : status;
 };
 
+// `data-label` is the field's name where the table doesn't fit and its headers are hidden.
+const cell = (label, html) => `<td data-label="${label}">${html}</td>`;
+
 function volunteerRow(volunteer) {
-  const contact = [volunteer.email, volunteer.phone].filter(Boolean).join(" · ");
+  const contact = [
+    volunteer.email && esc(volunteer.email),
+    volunteer.phone && `<span class="volunteer-phone">${esc(volunteer.phone)}</span>`,
+  ].filter(Boolean).join(" · ");
+  const account = accountLabel(volunteer);
   return `<tr class="volunteer-row"><th scope="row"><span class="volunteer-name">${esc(volunteer.name)}</span>${when(
     REMOTE_WORKS.includes(volunteer.works),
     ` <span class="remote-badge">Remote</span>`,
-  )}<span class="volunteer-contact">${esc(contact)}</span></th><td>${chips(
-    volunteer.roles,
-    ROLES,
-    "No roles recorded",
-  )}</td><td>${chips(volunteer.certificates, CERTIFICATES, "None recorded")}</td><td>${esc(
-    languagesText(volunteer),
-  )}</td><td>${esc(accountLabel(volunteer))}${signedInAs(volunteer, "volunteer-signed-in")}</td><td>${clearedCell(volunteer)}</td><td>${button(
+  )}<span class="volunteer-contact">${contact}</span></th>${cell(
+    "Roles",
+    labels(volunteer.roles, ROLES, "No roles recorded"),
+  )}${cell("Certificates", labels(volunteer.certificates, CERTIFICATES, "None recorded"))}${cell(
+    "Languages",
+    esc(languagesText(volunteer)),
+  )}${cell("Account", account === ACCOUNT_LABELS.active ? esc(account) : attention(account))}<td>${clearedCell(
+    volunteer,
+  )}</td><td class="volunteer-edit">${button(
     "Edit",
     "open-edit-volunteer",
-    "secondary",
+    "text",
     `data-volunteer-id="${esc(volunteer.id)}" aria-label="Edit ${esc(volunteer.name)}"`,
   )}</td></tr>`;
 }
 
-function toolbar(filters, { exportable = false, empty = false } = {}) {
-  const role = filters.role || "all";
-  const show = SHOW_VIEWS.find((entry) => entry.value === filters.show)?.value ?? "all";
-  const showOptions = SHOW_VIEWS.map(
-    (entry) => `<option value="${esc(entry.value)}"${entry.value === show ? " selected" : ""}>${esc(entry.label)}</option>`,
-  ).join("");
-  const options = [{ value: "all", label: "All roles" }, ...ROLES]
-    .map(
-      (entry) =>
-        `<option value="${esc(entry.value)}"${entry.value === role ? " selected" : ""}>${esc(entry.label)}</option>`,
-    )
-    .join("");
-  return `<div class="volunteer-toolbar"><label class="field pool-filter" for="volunteer-role-filter"><span>Role</span><select id="volunteer-role-filter" data-volunteer-filter="role">${options}</select></label><label class="field pool-filter" for="volunteer-show-filter"><span>Show</span><select id="volunteer-show-filter" data-volunteer-filter="show">${showOptions}</select></label><input id="volunteer-search" name="volunteerSearch" type="search" value="${esc(
-    filters.search ?? "",
-  )}" placeholder="Search name, email or phone" aria-label="Search volunteers" autocomplete="off">${when(
-    exportable,
-    button("Export CSV", "export-roster-csv", "secondary volunteer-export", empty ? "disabled" : ""),
-  )}</div>`;
+const ADD_BUTTON = button(`${icon("plus")} Add a volunteer`, "open-add-volunteer", "primary");
+
+// The Roster's one row of tools: the filter menus, the search, Export CSV (off
+// while no row shows) and Add a volunteer.
+function toolbar(volunteers, filters, { openMenu, empty }) {
+  const counts = rosterCounts(volunteers, filters);
+  const rosterMenu = (key, name, choices) =>
+    filterMenu({
+      key,
+      name,
+      value: filters[key],
+      open: openMenu === `filter-${key}`,
+      always: true,
+      action: "set-volunteer-filter",
+      options: choices.map(({ value, label }) => [value, label, counts[key][value]]),
+    });
+  return `<div class="volunteer-tools"><div class="filter-menus" role="group" aria-label="Filters">${rosterMenu(
+    "role",
+    "Role",
+    ROLE_CHOICES,
+  )}${rosterMenu("show", "Show", SHOW_VIEWS)}${clearFilters(
+    ["role", "show"],
+    filters.role !== "all" || filters.show !== "all",
+    { action: "clear-volunteer-filters" },
+  )}</div><div class="volunteer-tools-end"><label class="volunteer-find" for="volunteer-search">${icon(
+    "search",
+  )}<input id="volunteer-search" name="volunteerSearch" type="search" value="${esc(
+    filters.search,
+  )}" placeholder="Name, email or phone" aria-label="Name, email or phone" autocomplete="off"></label>${button(
+    "Export CSV",
+    "export-roster-csv",
+    "secondary",
+    empty ? "disabled" : "",
+  )}${ADD_BUTTON}</div></div>`;
 }
 
 /**
- * The Roster's panel: the toolbar, the table and its count.
+ * The Roster's panel: its row of tools, the table and its count. Add a
+ * volunteer is there in every state of the list.
  *
  * @param {object[]} volunteers the combined list (`combineVolunteers`)
- * @param {object} ui `{list, filters, exportable}` — `list` is "loading",
- *   "failed" or "ready"; `exportable` adds Export CSV, off while no row passes
- *   the filters.
+ * @param {object} ui `{list, filters, openMenu}` — `list` is "loading",
+ *   "failed" or "ready"; `openMenu` is the id of the open menu.
  */
-export function renderRoster(volunteers, { list = "ready", filters = {}, exportable = false } = {}) {
-  const open = `<section class="panel volunteer-roster" aria-labelledby="roster-title"><h2 id="roster-title">Roster</h2>`;
-  if (list === "loading") return `${open}${loadingLine("Loading volunteers…")}</section>`;
-  if (list === "failed") return `${open}${unloadedLine("The volunteers couldn't load.")}</section>`;
+export function renderRoster(volunteers, { list = "ready", filters = {}, openMenu = null } = {}) {
+  const open = `<section class="panel volunteer-roster" aria-labelledby="roster-title"><h2 class="sr-only" id="roster-title">Roster</h2>`;
+  if (list === "loading" || list === "failed")
+    return `${open}<div class="volunteer-tools">${ADD_BUTTON}</div>${
+      list === "loading" ? loadingLine("Loading volunteers…") : unloadedLine("The volunteers couldn't load.")
+    }</section>`;
   const all = Array.isArray(volunteers) ? volunteers : [];
   const chosen = { search: filters.search ?? "", role: filters.role || "all", show: filters.show || "all" };
   const shown = filterVolunteers(all, chosen);
   const body = shown.length
-    ? `<div class="board-table-wrap"><table class="board-table people-table"><thead><tr><th scope="col">Volunteer</th><th scope="col">Roles</th><th scope="col">Certificates</th><th scope="col">Languages</th><th scope="col">Account</th><th scope="col">Cleared</th><th scope="col">Edit</th></tr></thead><tbody>${shown
+    ? `<div class="board-table-wrap"><table class="board-table people-table"><thead><tr><th scope="col">Volunteer</th><th scope="col">Roles</th><th scope="col">Certificates</th><th scope="col">Languages</th><th scope="col">Account</th><th scope="col">Cleared</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead><tbody>${shown
         .map(volunteerRow)
         .join("")}</tbody></table></div>`
     : emptyLine(all.length ? "Nobody matches." : "No volunteers yet.");
-  return `${open}${toolbar(chosen, { exportable, empty: shown.length === 0 })}${body}<p class="board-foot" role="status">${shown.length} of ${all.length} volunteers</p></section>`;
+  return `${open}${toolbar(all, chosen, { openMenu, empty: shown.length === 0 })}${body}<p class="board-foot" role="status">${shown.length} of ${all.length} volunteers</p></section>`;
 }
 
 // `locked` maps a value to the id of the note that says why its box is

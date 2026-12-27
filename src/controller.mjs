@@ -205,7 +205,8 @@ const freshSchedule = () => ({ date: null, day: null, drawer: null, checkInDrawe
 // The site hours card on Season settings: what its save says, and the
 // sentence for each field the database can name (VT007 detail).
 const STAFF_SITE_HOURS_SAVED = "Site hours saved";
-const STAFF_TARGET_MESSAGE = "Enter a whole number from 0 to 9.";
+// A coverage number is sent back as it was read, never typed on the page.
+const STAFF_TARGET_MESSAGE = "The site hours weren't saved: a coverage number saved with them was refused. Reload the page and try again.";
 const SITE_TARGET_FIELDS = Object.freeze(["preparersNeeded", "reviewersNeeded", "onSiteNeeded"]);
 const siteHoursMessage = (day) => `${WEEKDAYS[day - 1]} must close after it opens.`;
 // My profile (change add-my-profile, design D9). Staff-only text.
@@ -386,6 +387,8 @@ export function createController({
   languages = [],
   // The demo-tools switch (demoToolsFromConfig); fixed for the session.
   demoTools = false,
+  // The training strip's switch (trainingFromConfig); fixed for the session.
+  training = false,
   // Loads the page afresh: a resumed workspace's windows start over, since
   // nothing changed during a pause is replayed (change add-pause-service).
   reload = () => globalThis.location?.reload?.(),
@@ -395,6 +398,7 @@ export function createController({
 }) {
   const state = {
     demoTools: demoTools === true,
+    training: training === true,
     // The client's language: "en", "zh-Hans" or "zh-Hant". Staff screens
     // ignore it (viewLang). Saved per browser, never in sessionStorage.
     lang: readLanguage({ storage: localStorage, languages }),
@@ -508,8 +512,9 @@ export function createController({
     updateFormError: null,
     // Season settings (a workspace admin's): the `vitally_season_settings`
     // answer as last read (null until then), and the page's own sentences:
-    // `notice` ({place: "links" | "coordinators", text}), `fieldErrors`
-    // ({field: message}) and the SIDN dialog's `sidnError`. None persisted.
+    // `notice` ({place: "links" | "site-hours" | "coordinators" |
+    // "next-season", text}), `fieldErrors` ({field: message}) and the SIDN
+    // dialog's `sidnError`. None persisted.
     seasonSettings: null,
     clientDocumentsUrl: null,
     seasonSettingsUi: freshSettingsUi(),
@@ -1894,6 +1899,16 @@ export function createController({
   function setVolunteerFilter(key, value) {
     if (key !== "search" && key !== "role" && key !== "show") return;
     state.volunteerFilters = { ...state.volunteerFilters, [key]: String(value ?? "") };
+    state.openMenu = null;
+    show();
+  }
+
+  // The named filter menus go back to everybody; the search stays.
+  function clearVolunteerFilters(keys) {
+    const next = { ...state.volunteerFilters };
+    for (const key of keys) next[key] = "all";
+    state.volunteerFilters = next;
+    state.openMenu = null;
     show();
   }
 
@@ -2931,11 +2946,13 @@ export function createController({
 
   // The site hours card's Save (change add-volunteer-schedule): the whole
   // settings as the form holds them, every open day's hours and all three
-  // targets, at the revision the page read. A refused day or target is named
-  // beside it; a CONFLICT is said in the card, which the re-read redraws.
-  // Resolves to the toast's text, or null.
-  async function saveScheduleSettings(settings) {
-    const revision = siteHoursBaseRevision ?? Number(state.seasonSettings?.schedule?.revision ?? 0);
+  // targets, at the revision its edit began at, else `drawnRevision`, the one
+  // the form was drawn from. Never the state's: a held redraw leaves an older
+  // form on screen. A refused day is named beside it, a refused target above
+  // Save (the page shows no targets), and a CONFLICT is said in the card,
+  // which the re-read redraws. Resolves to the toast's text, or null.
+  async function saveScheduleSettings(settings, drawnRevision) {
+    const revision = siteHoursBaseRevision ?? drawnRevision;
     const answer = await settingsWrite(
       JSON.stringify({ type: "site-hours", settings, revision }),
       () => ({ actionId: newActionId(), revision, settings }),
@@ -2967,11 +2984,11 @@ export function createController({
   }
 
   // The person's first change to the site hours card since the last save,
-  // CONFLICT re-read or page open: the draft starts from the revision on
-  // screen (ruling R13).
-  function beginSiteHoursEdit() {
+  // CONFLICT re-read or page open: the draft starts from the revision the form
+  // on screen was drawn from (ruling R13).
+  function beginSiteHoursEdit(drawnRevision) {
     if (siteHoursBaseRevision !== null || state.screen !== "office-settings" || !state.seasonSettings) return;
-    siteHoursBaseRevision = Number(state.seasonSettings.schedule?.revision ?? 0);
+    siteHoursBaseRevision = drawnRevision;
   }
 
   // The person's first change to the links card since the last save,
@@ -3010,12 +3027,12 @@ export function createController({
   // Start next season (change add-start-next-season, design D8): the year
   // typed must be the next one (the dialog's confirm waits for it too), sent
   // with the season the page read. SEASON_NOT_FINISHED keeps the dialog open
-  // with its counts; CONFLICT closes it and says so in the card. On success
-  // the workspace and the clearance are read again: the starter has no roles
-  // in the new season, so the clearance routing gives them the setup screen;
-  // a starter still cleared reads the lists again. Other windows learn
-  // through the realtime `workspaces` change and their own account checks.
-  // Resolves to the toast's text, or null.
+  // with its counts; CONFLICT closes it and says so by the season actions. On
+  // success the workspace and the clearance are read again: the starter has
+  // no roles in the new season, so the clearance routing gives them the setup
+  // screen; a starter still cleared reads the lists again. Other windows
+  // learn through the realtime `workspaces` change and their own account
+  // checks. Resolves to the toast's text, or null.
   async function startNextSeason(typedYear) {
     const season = Number(state.seasonSettings?.season);
     const typed = String(typedYear ?? "").trim();
@@ -3117,7 +3134,7 @@ export function createController({
 
   // Season export (change add-season-export, design D8). One call, no action
   // id, so it does not go through settingsWrite. The file is built only when
-  // the answer arrives; the card's Last export line shows the exporter and
+  // the answer arrives; the page's Last export line shows the exporter and
   // time from that answer. FORBIDDEN closes the dialog and reads Season
   // settings again; any other error keeps the dialog with the window's usual
   // notice. Resolves to `{filename, bytes}`, or null.
@@ -3463,6 +3480,9 @@ export function createController({
     show();
   }
 
+  // Whose board filters and search this window holds.
+  let boardOwner = null;
+
   // Identity first, and only then the subscription: a refused or unreachable
   // principal must never open a channel, and staff reads happen only when the
   // principal says staff.
@@ -3542,6 +3562,13 @@ export function createController({
     state.authError = null;
     windowState.clearAccess();
     state.workspaceSide = readWorkspaceSide(principal.userId, { storage: localStorage }) ?? "office";
+    // Another account signed in without a sign-out here: the last one's search,
+    // maybe a client's name, isn't this one's.
+    if (boardOwner && boardOwner !== principal.userId) {
+      state.boardFilters = {};
+      state.boardSearchDraft = undefined;
+    }
+    boardOwner = principal.userId;
     restoreSession();
     // A staff window lands on the work board and a client on their applications,
     // unless this window was already somewhere this principal may be.
@@ -4222,7 +4249,8 @@ export function createController({
 
   // The work board's filters, one choice at a time. They are this window's
   // view of the same list everybody else sees, so they are stored beside the
-  // selection rather than sent anywhere.
+  // selection rather than sent anywhere. A search for a name isn't stored
+  // (window-state.mjs).
   function setBoardFilter(name, value) {
     if (name) setBoardFilters({ [name]: String(value ?? "") });
   }
@@ -6880,6 +6908,7 @@ export function createController({
     cancelInvitation,
     completeSiteCheck,
     setVolunteerFilter,
+    clearVolunteerFilters,
     pickReturningVolunteer,
     unpickReturningVolunteer,
     setReturningSearch,

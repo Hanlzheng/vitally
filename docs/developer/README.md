@@ -108,6 +108,7 @@ src/
   volunteer-workload.mjs   The Workload's pure logic: per-volunteer counts, stalled cases, Unassigned, drawer candidates.
   update-views.mjs         The Notifications panel, the admin's Post an update screen, and their dialogs.
   posted-updates.mjs       Posted updates' pure logic: the empty form, validation, audience text, pinning.
+  links.mjs                `linkify`: plain text as safe HTML, each https address in it a link.
   form-fonts.mjs           The PDFs' fonts: the pinned list, the loader (decompress, check, keep), loading ahead.
   exit-form-remarks.mjs    The Exit Form's Remarks: the printed lines, for the PDF and the preview.
   exit-form-labels.mjs     The Exit Form's own labels, which its small font is made from.

@@ -68,7 +68,8 @@ landing page).
   `{"configured": false}`, and renders the **setup-needed** screen ("ViTally is not configured
   yet") instead of a sign-in form. (The local server builds this file from `.env.local`; the
   committed `public-config.json` that GitHub Pages serves for the hosted test project is not read
-  here.)
+  here. So the strip that file turns on, "Training site. Use made-up information only.", never
+  shows on a local copy.)
 - **A complete `.env.local`:** copy `.env.example` to `.env.local` (git-ignored) and fill in:
 
   | Variable | Meaning |
@@ -1170,8 +1171,10 @@ designed for static hosting with no build step (the committed vendor bundle, and
 `/public-config.json` resolved against the folder above `src/`, so it also works under a sub-path and so a static host can ship a plain JSON file at that path
 instead of running `server.mjs`). The GitHub Pages copy ships the committed
 [`public-config.json`](../public-config.json) for the hosted test project (#212), so it shows the
-landing page; the sign-in form is at `/app/`. A static copy without a configured file shows the same "ViTally is not configured
-yet" screen a fresh local checkout does.
+landing page. Its `"training": true` puts the training strip at the top of every page; to turn the
+strip off, for example before real use, remove that key and merge. On the hosted copy, the sign-in
+form is at `/app/`. A static copy without a configured file shows the same "ViTally is not
+configured yet" screen a fresh local checkout does.
 
 The site has three pages. `/` is the landing page (`index.html`, with its files under `landing/`).
 `/app/` is the app (`app/index.html`, which loads `src/app.mjs`). `/signin/` (`signin/index.html`)

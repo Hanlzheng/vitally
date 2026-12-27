@@ -100,7 +100,8 @@ Dependency rules that keep the pieces testable:
 1. `app.mjs` fetches `public-config.json` from the site root (`siteUrl()` in
    [`src/site-root.mjs`](../../src/site-root.mjs), which resolves against the folder above `src/`, so it works from `/app/` and under a GitHub Pages subpath). The form PDFs and the PCDC logo load the same way.
 2. If the file is missing or says `{"configured": false}`, it renders the "ViTally is not configured
-   yet" screen and stops before loading the SDK.
+   yet" screen and stops before loading the SDK. That screen still shows the training strip when the
+   file holds `"training": true`.
 3. Otherwise it imports the SDK bundle and creates the Supabase client with the URL and
    publishable key from the config.
 4. It creates `auth` ([`auth.mjs`](../../src/auth.mjs)), `store`
@@ -170,11 +171,20 @@ Three rules the controller keeps:
 | Signed out | Email and code form ([`client-views.mjs`](../../src/client-views.mjs) `accessScreen`); "cannot reach the server" and "no access" screens ([`views.mjs`](../../src/views.mjs)) |
 | Applicant | `applications` (list and lookup by Application ID), `reference` (new ID to keep), `intake` (the sub-step form, built by `src/intake-views.mjs`), `progress` (status, client number, requests, send document) |
 | Staff window, Cases side (a volunteer account, or a person with both sides who chose Cases) | `staff`: the work board; `staff-case`: the case page with its tabs ([`staff-views.mjs`](../../src/staff-views.mjs)) |
-| Staff window, Office side (`admin`, `followup`, `assist` or `receive_documents`, and the side chosen if the person has both) | `staff`: the Follow-ups queue ([`office-views.mjs`](../../src/office-views.mjs)); `office-cases`: All cases ([`pool-views.mjs`](../../src/pool-views.mjs)); `office-add-case`: Add a case for a walk-in client ([`office-views.mjs`](../../src/office-views.mjs)); `staff-case`: the office's case page ([`admin-views.mjs`](../../src/admin-views.mjs)); `office-volunteers`: the Volunteers Roster and its Add / Edit drawer ([`volunteer-views.mjs`](../../src/volunteer-views.mjs), rules in [`volunteer-roster.mjs`](../../src/volunteer-roster.mjs)); the same page's **Workload** tab for cleared admins, with the Unassigned lists, tagged rows for anyone holding a case without the role, and the Assign / Reassign drawer, which sends `ASSIGN_CASE` with the revision and holder it was opened on ([`workload-views.mjs`](../../src/workload-views.mjs), counts and candidates in [`volunteer-workload.mjs`](../../src/volunteer-workload.mjs)). The Workload is built from the staff case list, `volunteers` and `people` already in the window, plus its Hours this week column, which is checked-in time: `state.weekHours`, the `vitally_hours_this_week` answer shown with `formatHours` (change `add-volunteer-check-in`; [below](#the-schedule-and-my-profile)); its tab, sort, search and open rows are window-local and never saved; `office-updates`: Post an update ([`update-views.mjs`](../../src/update-views.mjs)), for a workspace admin only (a site coordinator, or the Admin role this season), cleared or not; `office-settings`: Season settings ([`season-settings-views.mjs`](../../src/season-settings-views.mjs)), for the same admins, with the current season's links and SIDN and the **Next season** card, whose Start next season… dialog (site coordinators only) asks for the next year typed and lists what to finish first when `vitally_start_next_season` refuses ([Start next season](database.md#start-next-season)) |
+| Staff window, Office side (`admin`, `followup`, `assist` or `receive_documents`, and the side chosen if the person has both) | `staff`: the Follow-ups queue ([`office-views.mjs`](../../src/office-views.mjs)); `office-cases`: All cases ([`pool-views.mjs`](../../src/pool-views.mjs)); `office-add-case`: Add a case for a walk-in client ([`office-views.mjs`](../../src/office-views.mjs)); `staff-case`: the office's case page ([`admin-views.mjs`](../../src/admin-views.mjs)); `office-volunteers`: the Volunteers Roster and its Add / Edit drawer ([`volunteer-views.mjs`](../../src/volunteer-views.mjs), rules in [`volunteer-roster.mjs`](../../src/volunteer-roster.mjs)); the same page's **Workload** tab for cleared admins, with the Unassigned lists, tagged rows for anyone holding a case without the role, and the Assign / Reassign drawer, which sends `ASSIGN_CASE` with the revision and holder it was opened on ([`workload-views.mjs`](../../src/workload-views.mjs), counts and candidates in [`volunteer-workload.mjs`](../../src/volunteer-workload.mjs)). The Workload is built from the staff case list, `volunteers` and `people` already in the window, plus its Hours this week column, which is checked-in time: `state.weekHours`, the `vitally_hours_this_week` answer shown with `formatHours` (change `add-volunteer-check-in`; [below](#the-schedule-and-my-profile)); its tab, sort, search and open rows are window-local and never saved; `office-updates`: Post an update ([`update-views.mjs`](../../src/update-views.mjs)), for a workspace admin only (a site coordinator, or the Admin role this season), cleared or not; `office-settings`: Season settings ([`season-settings-views.mjs`](../../src/season-settings-views.mjs)), for the same admins, with the current season's links and SIDN, the site hours, the site coordinators and, last, the row of season actions (`seasonActions`: Export this season…, Start next season…, Pause service), whose Start next season… dialog (site coordinators only) asks for the next year typed and lists what to finish first when `vitally_start_next_season` refuses ([Start next season](database.md#start-next-season)) |
 | Staff window, schedule viewer (a workspace admin, or anyone on the roster with an active account; cleared or not) | `schedule` ([below](#the-schedule-and-my-profile)), in the sidebar as Schedule. My profile (`my-profile`, main's) is a cleared window's, opened from the sidebar account row; its "Your shifts this week" is described below |
 | Staff account | The staff screens: the sidebar names the account (under My profile, or "Signed in as <name>" on the setup screen), and the person is the account's own (`staffScreen` in `views.mjs` picks the Office or Cases side from `workspaceSide` in `contracts.mjs`: a person with only one side's capabilities gets that side, and one with both gets the side they last chose, Office by default). Always English |
 
 **Fill tools.** They follow the demo-tools switch. Three controls exist: the staff "Auto-fill fictional data" button, the client intake's fiction toolbar and the office's Add a case "Fill fictional details" pill. With the switch on, an "Auto-fill fictional data" button appears at the top of each questionnaire, the review-contact form and the filing dialogs (Mark ready to e-file, Mark e-filed, Record filing result, Return to signing). [`src/demo-fill.mjs`](../../src/demo-fill.mjs) fills the form with fictional values that the form's own payload builder accepts. It never overwrites typed text or a defaulted choice, and it sends nothing: the form's own button still submits. `demoFillButton(enabled)` renders nothing when the switch (`state.demoTools`) is off, and the `demo-fill` handler in `app.mjs` checks `demoToolsOn` again. The switch is on only when `/public-config.json` sends `demoTools: true` (`server.mjs` does so only with `VITALLY_DEMO_TOOLS=1` and a loopback `SUPABASE_URL`) and the config's `supabaseUrl` is loopback. When on, these controls show to whoever is on that screen; when off, to no one
+
+**The training strip.** With `"training": true` in `public-config.json`, `state.training` is on and
+`page()` puts one line, "Training site. Use made-up information only.", right after the skip link on
+every screen, the paused ones included ([`training.mjs`](../../src/training.mjs)). It follows the
+screen language, so staff screens say it in English. It sticks to the top of the window. Its height
+is the custom property `--training-strip`: 0px, and 32px when the strip is on the page. Anything new
+that is fixed or sticks to the top of the window must add that property to its offset and take it
+off its height, as the side menu, its button, the drawers and the shaded editor do. The landing page
+has its own copy in `index.html`, hidden until `landing.mjs` has read the same key.
 
 `staffScreen` in [`views.mjs`](../../src/views.mjs) wraps staff screens in the app shell
 (sidebar plus corner toggle). In a window of 800 px or less the sidebar would cover the page, so it
@@ -334,16 +344,22 @@ which the browser tests find a row by, and in the case page's card (`#case-refer
 - **Phones.** The work board shows no phone for a case waiting to be claimed (Pending intake / filing
   with no preparer): its Unclaimed tab has no Phone column, and a search result reads "—". Every
   other row follows `canSeeContact`, masked first, so a volunteer who finds a case still in intake
-  sees the locked mask.
-- **The work board when its table doesn't fit** (one fenced block in `styles.css`). The same table
-  cells become a few short lines a case, from a phone to a laptop window with the sidebar open: number
-  and name, then language · service · "Updated today" (`updatedCell` writes the day both ways), then
-  the labels. Unclaimed (`.no-phone`) leaves out the stage, preparer and reviewer; the other tabs have
+  sees the locked mask. A hover, the keyboard's focus or a press shows the number: a touch browser may
+  not move the focus on a tap, so `app.mjs` focuses the pressed mask itself, and a touch elsewhere
+  (`pointerup`) takes the focus off it again.
+- **The three lists when their table doesn't fit** (one fenced block in `styles.css`, on the classes
+  the lists share: `.case-list`, `.case-row`, `.case-client`, `.case-meta`, `.case-field` and
+  `.case-actions`). On the work board the same table cells become a few short lines a case, from a
+  phone to a laptop window with the sidebar open: number and name, then language · service ·
+  "Updated today" (`updatedCell` writes the day both ways), then the labels. Unclaimed (`.no-phone`) leaves out the stage, preparer and reviewer; the other tabs have
   them side by side, or one per line on a phone. "Volunteer workspace" and the count are clipped, not
   removed, so screen readers still get them, and so is the tabs' "Waiting for" when the full names
-  don't fit on one line. The list (`.board-list`), the search row and the page header are each a
+  don't fit on one line. The list (`.case-list`), the search row and the page header are each a
   container, with limits that are the same width: change one and change all (`shell.test.mjs` checks
-  the sums). Follow-ups and All cases keep their cards.
+  the sums). All cases looks like the board's waiting tabs. Follow-ups' grey line has the language,
+  the case's stage (left out where the task's tag has the same words), the contact preference and how
+  long it has waited; then the tag, what is needed and the action. Its table needs less room, so it
+  has a limit of its own.
 - **Menus** ([`menu.mjs`](../../src/menu.mjs)). `menu` draws a button (`#menu-<id>`) and, only while
   it is open, its list (`#menu-<id>-list`). `filterMenu` is one filter of a list: each choice has
   the number of rows it would leave, and a filter with nothing to choose between isn't drawn.
@@ -419,7 +435,9 @@ volunteer and office pages):
   the note ("Edit best time", UPDATE_CONTACT), never a phone.
 - **Materials received** (D9): the eleven `MATERIALS_ITEMS`, saved with RECORD_MATERIALS by
   anyone who passes `canSeeContact`, read-only for everyone else.
-- **The draft** buttons (`draftTools` in `src/staff-views.mjs`: the 13614-C in three languages and the Form 14446 in two, after the claim), only for people who pass
+- **The draft menus** (`draftTools` in `src/staff-views.mjs`), one for each form: Draft 13614-C in
+  three languages (`#menu-draft-13614c`) and Draft 14446 in two (`#menu-draft-14446`), after the
+  claim. Their choices (`view-draft`) exist only while the menu is open. Only for people who pass
   `canSeeContact`, because the draft prints the phones. `viewDraft` (`app.mjs`) makes a 13614-C only for a staff window (`isStaffWindow`: a staff account); for anyone else it returns before any tab opens, with no tab, link or error. `writeTab(tab, text, kind)` titles the tab by form: `draft.tab_title` ("Draft 13614-C"), `draft14446.tab_title` ("Draft Form 14446"), or "Exit Form" for `kind: "exit-form"` (staff only, so English), which all the Exit Form's tabs pass (#122).
 
 The contact and materials forms read multi-value checkboxes with `formValuesWithLists`
@@ -1221,7 +1239,9 @@ The database side is in [Database: clearance uploads](database.md#clearance-uplo
   [`csv.mjs`](../../src/csv.mjs) encodes it: a UTF-8 BOM, RFC 4180 quoting, CR LF line ends, and an
   apostrophe before any cell starting `=`, `+`, `-`, `@`, tab or CR. The later season export (#256)
   reuses `toCsv`.
-- **The Roster's Show filter.** `SHOW_VIEWS` in [`volunteer-roster.mjs`](../../src/volunteer-roster.mjs)
+- **The Roster's Role and Show filters** are the staff lists' menus (`filterMenu`, `#menu-filter-role`
+  and `#menu-filter-show`, action `set-volunteer-filter`), with counts from `rosterCounts` and a
+  **Clear** button (`clear-volunteer-filters`). `SHOW_VIEWS` in [`volunteer-roster.mjs`](../../src/volunteer-roster.mjs)
   lists the views (`all` "Everyone", `uploads` "Uploads to review"); `filterVolunteers` ANDs the
   chosen view's predicate with Role and search, and `setVolunteerFilter` accepts `show`. A new view
   is one more entry in the list. `combineVolunteers` carries `form13615SentAt` and `photoIdSentAt`,
@@ -1293,6 +1313,9 @@ them. The database side is in [Database: posted updates](database.md#posted-upda
 - **[`update-views.mjs`](../../src/update-views.mjs)** draws the Notifications panel (a drawer),
   the Post an update screen (the form, its live preview and the table), the who-has-read dialog and
   the Unpublish and Delete confirmations. Staff screens, so English only.
+- **[`links.mjs`](../../src/links.mjs)** makes each `https://` address in a message a link, in the
+  panel and the preview. It splits the raw text, escapes every piece and accepts only characters
+  that are legal in an address, so Chinese text ends one. The stored message is plain text.
 - **The bell.** Notifications is in every staff sidebar, Finish your setup included. Its badge
   is `state.updatesUnread`, the RPC's own count; the view never recounts it.
 - **The feed** (`loadFeed`) is read with the work, on every refresh (focus, `online`), on a
@@ -1328,7 +1351,8 @@ which a cleared staff member opens from the sidebar account row. The database si
   picker, the grid and the shift drawer. [`profile-views.mjs`](../../src/profile-views.mjs) draws the My
   profile page, including the shifts section (`shiftsSection`). The site hours card is in
   [`season-settings-views.mjs`](../../src/season-settings-views.mjs), and its form is read whole by
-  `scheduleSettingsFromForm`, because the save sends every day and target.
+  `scheduleSettingsFromForm`, because the save sends every day and target. The page shows no targets:
+  the form carries the ones it read as hidden inputs, with no id so a redraw never restores old ones.
 - **The day.** `state.schedule` is `{date, day, drawer}`: the day on screen (today in New York when
   it opens; Prev, Next and Today move it), the `vitally_schedule_day` answer as last read, and the open
   shift drawer's draft. Whether the screen edits is the read's own `canEdit`, not the sidebar's guess
@@ -1346,8 +1370,10 @@ which a cleared staff member opens from the sidebar account row. The database si
   The page is not redrawn during a drag (the cells are highlighted with a class), a redraw that
   replaces the row cancels the drag and saves nothing, and a drag that moved suppresses the click that
   follows, so it does not open the drawer.
-- **Drafts keep their base revision.** The site hours card starts a draft from the revision on screen
-  at the first change (`beginSiteHoursEdit`) and saves at that revision, not at whatever a later read brought in. A change from another window therefore ends in
+- **Drafts keep their base revision.** The site hours form carries the revision it was drawn from
+  (`data-revision`). A draft starts from it at the first change (`beginSiteHoursEdit`) and saves at that
+  revision, and a save with no change uses the form's own, not whatever a later read brought in. A
+  change from another window therefore ends in
   `CONFLICT` and a re-read that says so, instead of silently overwriting. A save that lost its answer
   is kept and sent again with the same action id.
 - **Live.** A change to `shifts` or `schedule_settings` re-reads the open day, and a `shifts` change
@@ -1415,8 +1441,11 @@ There are no passwords anywhere in the app.
 case, form step, board filters, case tab, the list a case was opened from, whether the sidebar is open, and a version-2
 case's visited steps and revealed errors) in `sessionStorage` under a key that includes the user
 id. Each field has its own shape check (`FIELDS`); a malformed one is dropped, and the visited
-steps are ignored unless they belong to the open case. Two windows can show different things; two accounts in one browser never share a view; signing
-out clears it. It never stores codes, tokens or answers. A `selectedPersonId` left in storage by an older build is ignored.
+steps are ignored unless they belong to the open case. Two windows can show different things; two
+accounts in one browser never share a view; signing out clears it. It never stores codes, tokens or
+answers. The board's search is kept only when it can't be a client's name (a client number, or an
+Application ID or a part of one with a digit), so a reload forgets a name. A `selectedPersonId` left
+in storage by an older build is ignored.
 
 ## Client languages
 
@@ -1495,7 +1524,7 @@ the keyboard stays on the pressed one.
 | Suite | Command | What it tests |
 | --- | --- | --- |
 | Unit | `npm test` | Controller against doubles, renderers as strings, payload builders, eligibility, store mapping, auth, focus logic. No browser, no network |
-| Sign-in gate | `npm run test:auth-browser` | Real sign-in through the real form in Chrome and Firefox against the local stack |
+| Sign-in gate | `npm run test:auth-browser` | Real sign-in through the real form in Chrome and Firefox against the local stack, and the training strip on the landing page and sign-in in the three languages |
 | Tax year 2026 | `npm run test:browser:ty2026` | A workspace in its 2027 season (tax year 2026): a client fills the 2026 intake through the real form, and the Site Coordinator downloads the draft 13614-C (Rev. 10-2026) in English, 简体 and 繁體, read back with pdf-lib. Chrome only. CI runs it in the `sign-in` job, as the step "Tax year 2026 intake and drafts" |
 | Story | `npm run test:browser` | The full demonstration in two browsers at once, both engine orders, plus regressions (conflicts, offline retry, privacy, keyboard). The main story signs in as the role-named staff accounts (Site Coordinator, Preparer, Reviewer), each once in a window of its own, and takes its cases from the seed module (`tools/admin/seed-cases.mjs`); one step checks that a former presenter address sees "This account has no access". The story's workspace is on version 2, and one phase works in Chinese in its own `zh-CN` context (every other context is pinned to `en-US`). `loginTestUserById` in `tests/support/browser-fixture.mjs` signs in without English locators. On a busy machine a Firefox-staff wait can time out ([setup](../setup.md#5-tests)); run it again |
 

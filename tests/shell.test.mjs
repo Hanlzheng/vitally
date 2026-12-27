@@ -524,6 +524,37 @@ test("app.mjs folds the answers, and an action chosen in a menu closes it first"
   assert.match(click, /getAttribute\("role"\) === "menuitem"[\s\S]*closeMenuInPlace\(\)/);
 });
 
+// A browser lets a page open a tab only during the press: nothing between the
+// click and viewDraft's window.open may wait.
+test("a draft chosen in its menu opens its tab inside the press, with the keyboard back on the menu", () => {
+  const app = appSource();
+  const start = app.indexOf('root.addEventListener("click", async (event) => {');
+  const call = "await runNavigation(target.dataset.action, target, by);";
+  const click = app.slice(start, app.indexOf(call, start));
+  assert.ok(start > 0 && click.length > 0);
+  // The two other awaits are the other branches of the same choice.
+  assert.deepEqual(click.match(/await \w+/g), ["await runCaseAction", "await runAssistanceAction"]);
+  assert.match(click, /querySelector\("\.menu-button"\)\.focus\(\);\s*closeMenuInPlace\(\);/);
+  const navigation = app.slice(app.indexOf("async function runNavigation("));
+  assert.doesNotMatch(navigation.slice(0, navigation.indexOf("switch (action)")), /await/);
+  assert.match(navigation, /case "view-draft":\s+await viewDraft\(target\.dataset\.form \?\? "en", by, target\.dataset\.draft \?\? "13614c"\);/);
+  const draft = app.slice(app.indexOf("async function viewDraft("));
+  assert.ok(draft.indexOf('window.open("", "_blank")') < draft.indexOf("await "));
+});
+
+test("the draft menus look like the buttons of their row and keep to 44px", () => {
+  const css = stylesheet();
+  assert.match(css, /\n\.draft-menu \.menu-button\s*\{[^}]*border:\s*1px solid var\(--vt-primary-line\)/);
+  // 44px comes from the shared menu button, and no draft-menu rule, the phone's included, sets another height.
+  assert.match(css, /--vt-tap:\s*44px;/);
+  assert.match(css, /\n\.menu-button\s*\{[^}]*min-height:\s*var\(--vt-tap\);/);
+  const own = [...css.matchAll(/\n\s*\.draft-menu \.menu-button\s*\{([^}]*)\}/g)];
+  assert.equal(own.length, 2);
+  for (const [, rule] of own) assert.doesNotMatch(rule, /height/);
+  // Opened near the bottom of the window, the first choice's focus brings the rest in too.
+  assert.match(css, /\n\.draft-menu \.menu-item:first-child\s*\{\s*scroll-margin-bottom:\s*96px;/);
+});
+
 // No DOM harness here, so the wiring is pinned: what the browser checks proved.
 test("a lost action gives the keyboard to its menu's button, a lost document button to its row's", () => {
   const app = appSource();
@@ -622,10 +653,23 @@ test("the old palette is gone: every color and font reads a --vt-* token", () =>
   }
 });
 
-test("the office drawer fills the dynamic viewport, with 100vh as the fallback", () => {
+test("the office drawer fills the dynamic viewport under the training strip, with 100vh as the fallback", () => {
   const rule = stylesheet().match(/\.modal\.office-drawer\s*\{([^}]*)\}/)[1];
-  assert.match(rule, /height:\s*100vh;\s*height:\s*100dvh;/);
-  assert.match(rule, /max-height:\s*100vh;\s*max-height:\s*100dvh;/);
+  assert.match(rule, /[^-]height:\s*calc\(100vh - var\(--training-strip\)\);\s*height:\s*calc\(100dvh - var\(--training-strip\)\);/);
+  assert.match(rule, /max-height:\s*calc\(100vh - var\(--training-strip\)\);\s*max-height:\s*calc\(100dvh - var\(--training-strip\)\);/);
+});
+
+test("everything held to the top of the window starts under the training strip", () => {
+  const css = stylesheet();
+  assert.match(css, /\n:root:has\(\.training-strip\)\s*\{\s*--training-strip:\s*32px;/);
+  assert.match(css, /--training-strip:\s*0px;/);
+  assert.match(css, /\n\.sidebar-toggle\s*\{[^}]*top:\s*calc\(12px \+ var\(--training-strip\)\)/);
+  assert.match(css, /\n\.app-sidebar\s*\{[^}]*top:\s*var\(--training-strip\);[^}]*height:\s*calc\(100vh - var\(--training-strip\)\)/);
+  assert.match(css, /\n\.shaded-editor\s*\{[^}]*inset:\s*var\(--training-strip\) 0 0;/);
+  // The side menu as it lies over the page, on a phone and at a peek.
+  assert.equal(css.match(/inset:\s*var\(--training-strip\) auto 0 0;/g).length, 2);
+  assert.doesNotMatch(css, /inset:\s*0 auto 0 0;/);
+  assert.match(css, /@media print\s*\{\s*:root:has\(\.training-strip\)\s*\{\s*--training-strip:\s*0px;\s*\}\s*\.training-strip\s*\{\s*display:\s*none !important;/);
 });
 
 test("the client-number block of the stylesheet uses tokens, not hex colors", () => {
@@ -1609,14 +1653,20 @@ test("app.mjs opens the volunteer drawer clean, for Add and for Edit", () => {
   assert.match(open, /openDialog\("volunteer", id \? \{ volunteerId: id \} : null, describeFocus\(target\)\)/);
 });
 
-test("app.mjs wires the Roster's search, role filter and Other language", () => {
+test("app.mjs wires the Roster's search, filter menus and Other language", () => {
   const app = appSource();
   assert.match(app, /field\.name === "volunteerSearch"/);
   assert.match(app, /controller\.setVolunteerFilter\("search", field\.value\)/);
   assert.match(app, /#volunteer-search/);
   assert.match(app, /setSelectionRange\(/);
-  assert.match(app, /select\[data-volunteer-filter\]/);
-  assert.match(app, /controller\.setVolunteerFilter\(field\.dataset\.volunteerFilter, field\.value\)/);
+  assert.doesNotMatch(app, /data-volunteer-filter/);
+  // A choice or Clear gives the keyboard back to a menu's button.
+  assert.match(
+    app,
+    /case "set-volunteer-filter":\s*controller\.setVolunteerFilter\(target\.dataset\.filter, target\.dataset\.value\);\s*focusFilterButton\(\[target\.dataset\.filter\]\);/,
+  );
+  const clear = app.slice(app.indexOf('case "clear-volunteer-filters":'), app.indexOf('case "clear-volunteer-filters":') + 250);
+  assert.match(clear, /const keys = target\.dataset\.keys\.split\(","\);\s*controller\.clearVolunteerFilters\(keys\);\s*focusFilterButton\(keys\);/);
   // The Other box shows or hides its field at once, and after every redraw
   // that put a tick back.
   const sync = app.slice(app.indexOf("function syncVolunteerOther("), app.indexOf("function syncVolunteerOther(") + 500);
@@ -1671,7 +1721,8 @@ test("the Roster's styles: a hidden Other language field is really hidden, on to
   const hexes = (block.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).filter((hex) => hex.toLowerCase() !== "#fff");
   assert.deepEqual(hexes, []);
   assert.doesNotMatch(block, /border-(left|right)\s*:/, "no vertical lines in the table");
-  assert.doesNotMatch(block, /(?<![-\w])width:\s*\d+px/, "no fixed widths");
+  // 1px: the column headers, clipped where the table doesn't fit.
+  assert.doesNotMatch(block, /(?<![-\w])width:\s*(?!1px)\d+px/, "no fixed widths");
 });
 
 // The Workload (change add-volunteer-workload): app.mjs maps each of its
@@ -1681,6 +1732,8 @@ test("app.mjs wires the Workload's tabs, table, search and assign drawer", () =>
   for (const action of ["volunteer-tab", "sort-workload", "toggle-workload-row", "open-assign", "assign-case"])
     assert.match(app, new RegExp(`case "${action}":`), `app.mjs handles ${action}`);
   assert.match(app, /controller\.setVolunteerTab\(target\.dataset\.tab\)/);
+  // The tab takes the keyboard before the read, never after it, when a menu may be open.
+  assert.match(app, /const read = controller\.setVolunteerTab\([^)]*\);\s+root\.querySelector\([^\n]*\)\?\.focus\(\);\s+await read;/);
   assert.match(app, /controller\.setWorkloadView\(\{ sortBy: target\.dataset\.key \}\)/);
   assert.match(app, /controller\.setWorkloadView\(\{ toggleRow: target\.dataset\.rowId \}\)/);
   assert.match(app, /controller\.openAssign\(target\.dataset\.caseId, target\.dataset\.slot\)/);
@@ -2428,14 +2481,24 @@ test("issue 147: phone media blocks don't shrink the client's buttons, badges, a
     }
 });
 
-// Issue 147: in a wide Follow-ups card the actions sit at the right. The
-// rule must outrank the card's `.office-queue .queue-table td` (Zeye, PR 292).
-test("issue 147: a wide Follow-ups card puts its actions at the right", () => {
+// Follow-ups' long buttons: beside the text where there is room, else a line of
+// their own, still at the right.
+test("compact Follow-ups: the action sits at the right, and wraps under the text when its words don't fit", () => {
   const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
-  const start = css.indexOf("@container queue-table (min-width: 600px)");
-  assert.ok(start > 0, "the wide-card block is there");
+  const start = css.indexOf("/* Follow-ups' own part:");
+  assert.ok(start > 0, "Follow-ups' part is there");
   const block = css.slice(start, css.indexOf("\n}\n", start));
-  assert.match(block, /\.office-queue \.queue-table \.queue-action\s*\{[^}]*text-align:\s*right/);
+  assert.match(block, /\.queue-action\s*\{[^}]*margin:[^;]* auto;/);
+  assert.match(block, /\.queue-needed\s*\{[^}]*flex:\s*1 1 130px/);
+  assert.doesNotMatch(block, /\.queue-action[^{]*\{[^}]*position:/);
+});
+
+test("Follow-ups and All cases have no card layout left: the three lists share one compact layout", () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
+  assert.doesNotMatch(css, /@container (?:queue-table|board-table|board-list)\b/);
+  assert.equal((css.match(/@container case-list \(max-width: calc\(70em \+ 2px\)\)/g) ?? []).length, 1);
+  // The old .case-row and .case-meta rules must not reach the lists' rows and cells.
+  assert.doesNotMatch(css, /(?:^|\n)\s*\.case-(?:row|meta)\s*[,{]/);
 });
 
 test("app.mjs asks before leaving a case page with unsaved input", () => {
@@ -2508,12 +2571,12 @@ test("issue 147: on a phone a staff page's header is compact and Back sits on th
 // The work board when its table doesn't fit: the header, the search row and the
 // list switch at one width, what is clipped stays for screen readers, and only
 // Unclaimed leaves cells out.
-test("work board: too narrow for its table, it is compact at one width everywhere, and nothing but Unclaimed's three cells is left out", () => {
+test("the three lists: too narrow for its table, each is compact, the board at one width everywhere, and only repeated or empty words are left out", () => {
   const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
-  const start = css.indexOf("/* ---- The work board when its table doesn't fit ----");
-  const fence = css.slice(start, css.indexOf("/* end the work board when its table doesn't fit */"));
+  const start = css.indexOf("/* ---- The three case lists when their table doesn't fit ----");
+  const fence = css.slice(start, css.indexOf("/* end the three case lists when their table doesn't fit */"));
   assert.ok(start > 0 && fence.length > 0, "the block is there");
-  assert.doesNotMatch(fence, /case-pool|office-queue|max-width: 600px/);
+  assert.doesNotMatch(fence, /max-width: 600px/);
   const block = (query) => {
     const at = fence.indexOf(`@container ${query} {`);
     assert.ok(at > 0, query);
@@ -2521,19 +2584,25 @@ test("work board: too narrow for its table, it is compact at one width everywher
   };
   // 70em of the list's own text (13 px with the sidebar open, 14 px closed),
   // and 2, 2 and 48 px of borders and padding around it.
-  const list = block("board-list (max-width: calc(70em + 2px))");
+  const list = block("case-list (max-width: calc(70em + 2px))");
   for (const [px, scope] of [[13, ".staff-board .board-head"], [14, ".app-shell.sidebar-closed .board-head"]])
     assert.ok(block(`board-head (max-width: ${70 * px + 2}px)`).includes(`${scope} [role="status"]`));
   for (const [px, scope] of [[13, ".app-main main:has(> .staff-board)"], [14, ".app-shell.sidebar-closed"]])
     assert.ok(block(`board-header (max-width: ${70 * px + 48}px)`).includes(`${scope} .page-line`));
-  assert.equal((fence.match(/clip-path:\s*inset\(50%\)/g) ?? []).length, 5, "two lines, two counts and the column headers");
+  assert.equal((fence.match(/clip-path:\s*inset\(50%\)/g) ?? []).length, 6, "two lines, two counts, the column headers, and one for Follow-ups");
+  // Follow-ups leaves out the stage only where the tag says it, and a contact preference only when empty.
+  assert.match(list, /\n  \.case-list \.is-tag-stage \.badge,\n  \.case-list \.case-row \.queue-contact\.is-empty \{[^}]*clip-path:\s*inset\(50%\)/);
+  const stage = /\n  \.case-list \.queue-client \.badge \{([^}]*)\}/.exec(list)?.[1] ?? "";
+  assert.match(stage, /background:\s*none/);
+  assert.doesNotMatch(stage, /clip-path|position/);
   const gone = [...list.matchAll(/([^{}]*)\{\s*display:\s*none;\s*\}/g)].map((rule) => rule[1].replace(/\/\*[^]*?\*\//g, "").trim());
   assert.deepEqual(gone, [
-    ".staff-board .updated-day",
-    ".staff-board .board-row-actions .btn .icon",
+    ".case-list :is(.updated-day, .waiting-days)",
+    ".case-list .case-actions .btn .icon",
     ".staff-board .no-phone :is(.board-stage, .board-preparer, .board-reviewer)",
+    ".case-list .queue-client .badge i",
   ]);
-  assert.match(list, /\.staff-board \.board-row-actions \.btn\s*\{[^}]*min-height:\s*var\(--vt-tap\)/);
+  assert.match(list, /\.case-list \.case-actions \.btn\s*\{[^}]*min-height:\s*var\(--vt-tap\)/);
   // The tabs' short names, only where the full ones don't fit.
   assert.match(css, /@container board-tabs \(max-width: 569px\) \{[^]*?\.board-tabs \.tab-lead \{[^}]*clip-path:\s*inset\(50%\)/);
 });
@@ -2703,4 +2772,34 @@ test("app.mjs closes the side menu when the window becomes narrow, and gives it 
   assert.match(app, /const narrow = window\.matchMedia\("\(max-width: 800px\)"\);/);
   assert.match(app, /narrow: \(\) => narrow\.matches,/);
   assert.match(app, /narrow\.addEventListener\("change",[\s\S]{0,500}controller\.setSidebar\(false, \{ remember: false \}\)[\s\S]{0,300}controller\.restoreSidebar\(\)/);
+});
+
+test("a press on a masked phone focuses it, and a tap elsewhere lets it go", () => {
+  const app = readFileSync(fileURLToPath(new URL("../src/app.mjs", import.meta.url)), "utf8");
+  // A locked mask has no tabindex, so a press on it finds nothing.
+  assert.match(
+    app,
+    /const phone = event\.target\.closest\("\.phone-mask\[tabindex\]"\);\s*if \(phone && document\.activeElement !== phone\) phone\.focus\(\{ preventScroll: true \}\);/,
+  );
+  assert.match(
+    app,
+    /if \(event\.pointerType === "touch" && open\?\.matches\("\.phone-mask"\) && !open\.contains\(event\.target\)\) open\.blur\(\);/,
+  );
+});
+
+test("no staff text tells a phone to hover", () => {
+  for (const name of ["staff-views", "pool-views", "office-views", "admin-views", "volunteer-views", "views", "app"]) {
+    const source = readFileSync(fileURLToPath(new URL(`../src/${name}.mjs`, import.meta.url)), "utf8");
+    assert.doesNotMatch(source, /hover over|tab to a number/i, name);
+  }
+});
+
+// From the last sweep of change streamline-office-pages-and-lists at 360 px.
+test("long words keep to their place on a phone: the Unclaimed tab's service, a case page's label, the update notes", () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
+  // An `auto` column lets the service shrink under the day beside it.
+  assert.match(css, /\.staff-board \.no-phone \.case-row \{[^}]*grid-template-columns: auto max-content minmax\(min-content, 1fr\) auto;/);
+  assert.match(css, /\.staff-header \.case-meta \.case-label-row \{[^}]*min-width: 0;/);
+  assert.match(css, /\.staff-header \.case-label \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /\.update-form \.notice\.amber p \{[^}]*color: var\(--vt-stage-amend\);/);
 });

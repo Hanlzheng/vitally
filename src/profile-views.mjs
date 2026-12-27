@@ -26,69 +26,58 @@ const DAYS = Object.freeze([
 const frame = (state, body) =>
   `<main id="main" class="narrow" tabindex="-1">${pageHeader({ title: "My profile", checkIn: checkInControl(state) })}${body}</main>`;
 
-const field = (id, label, name, value, { type = "text", maxlength = 80, extra = "" } = {}) =>
-  `<label class="field" for="${id}"><span>${label}</span><input id="${id}" name="${name}" type="${type}" value="${esc(
-    value ?? "",
-  )}" maxlength="${maxlength}" autocomplete="off"${extra}></label>`;
+// A label at the left and its value or control at the right. What the page only
+// shows is a description list, which ties each value to its label.
+const fact = (label, content) => `<div class="profile-row"><dt>${label}</dt><dd>${content}</dd></div>`;
+const facts = (...rows) => `<dl class="profile-facts">${rows.join("")}</dl>`;
 
-const choices = (type, name, list, chosen) =>
-  list
+const field = (id, label, name, value, { type = "text", maxlength = 80, attrs = "" } = {}) =>
+  `<div class="profile-row"${attrs}><label for="${id}">${label}</label><input id="${id}" name="${name}" type="${type}" value="${esc(
+    value ?? "",
+  )}" maxlength="${maxlength}" autocomplete="off"></div>`;
+
+const choices = (legend, type, name, list, chosen) =>
+  `<fieldset class="profile-row"><legend>${legend}</legend><div class="profile-options">${list
     .map((entry) => {
       const id = `my-profile-${name}-${entry.value}`;
-      return `<label class="checkbox-row small" for="${id}"><input type="${type}" name="${name}" value="${esc(
-        entry.value,
-      )}"${chosen.includes(entry.value) ? " checked" : ""} id="${id}"><span>${esc(entry.label)}</span></label>`;
+      return `<label for="${id}"><input type="${type}" name="${name}" value="${esc(entry.value)}"${
+        chosen.includes(entry.value) ? " checked" : ""
+      } id="${id}"><span>${esc(entry.label)}</span></label>`;
     })
-    .join("");
+    .join("")}</div></fieldset>`;
 
 function detailsSection(p, busy) {
   const languages = p.languages ?? [];
-  const works = p.works || "on_site";
   const days = DAYS.map(([value, label]) => ({ value, label }));
-  return `<section class="panel my-profile-section" id="my-profile-details" aria-labelledby="my-profile-details-title"><h2 id="my-profile-details-title">Your details</h2><form id="my-profile-form" class="staff-form" novalidate>${field(
-    "my-profile-name",
-    "Name",
-    "name",
-    p.name,
-  )}${field("my-profile-email", "Email", "email", p.email, {
-    type: "email",
-    maxlength: 254,
-    extra: ' readonly aria-describedby="my-profile-email-note"',
-  })}<p class="field-note" id="my-profile-email-note">Your email is how you sign in. Only a site coordinator can change it.</p><p class="my-profile-status"><span class="muted">Account</span> <strong>${esc(
-    accountLabel({ account: { status: p.accountStatus } }),
-  )}</strong></p>${field("my-profile-phone", "Phone (optional)", "phone", p.phone, {
-    type: "tel",
-    maxlength: 30,
-  })}<fieldset class="check-group"><legend>Works</legend>${choices("radio", "works", WORKS, [works])}</fieldset><fieldset class="check-group"><legend>Languages</legend>${choices(
-    "checkbox",
-    "languages",
-    LANGUAGES,
-    languages,
-  )}</fieldset><label class="field" id="my-profile-other-language" for="my-profile-other-language-input"${when(
-    !languages.includes("other"),
-    " hidden",
-  )}><span>Other language</span><input id="my-profile-other-language-input" name="otherLanguage" type="text" value="${esc(
-    p.otherLanguage ?? "",
-  )}" maxlength="40" autocomplete="off"></label><fieldset class="check-group"><legend>Usual days</legend>${choices(
-    "checkbox",
-    "usualDays",
-    days,
-    p.usualDays ?? [],
-  )}</fieldset><div class="drawer-actions"><button type="submit" class="btn primary"${busy ? " disabled" : ""}>Save</button></div></form></section>`;
+  const rows = [
+    field("my-profile-name", "Name", "name", p.name),
+    facts(
+      fact("Email", `<strong>${esc(p.email ?? "")}</strong><small>Your email is how you sign in.</small>`),
+      fact("Account", `<strong>${esc(accountLabel({ account: { status: p.accountStatus } }))}</strong>`),
+    ),
+    field("my-profile-phone", "Phone (optional)", "phone", p.phone, { type: "tel", maxlength: 30 }),
+    choices("Works", "radio", "works", WORKS, [p.works || "on_site"]),
+    choices("Languages", "checkbox", "languages", LANGUAGES, languages),
+    field("my-profile-other-language-input", "Other language", "otherLanguage", p.otherLanguage, {
+      maxlength: 40,
+      attrs: ` id="my-profile-other-language"${when(!languages.includes("other"), " hidden")}`,
+    }),
+    choices("Usual days", "checkbox", "usualDays", days, p.usualDays ?? []),
+  ];
+  return `<section class="panel my-profile-section" id="my-profile-details" aria-labelledby="my-profile-details-title"><h2 id="my-profile-details-title">Your details</h2><form id="my-profile-form" class="staff-form" novalidate>${rows.join(
+    "",
+  )}<button type="submit" id="my-profile-save" class="btn primary"${busy ? " disabled" : ""}>Save</button></form></section>`;
 }
 
 function seasonSection(p) {
   const list = (values, all, none) =>
     values?.length
-      ? `<span class="volunteer-chips">${values
-          .map((value) => `<span class="volunteer-chip">${esc(labelOf(all, value))}</span>`)
-          .join("")}</span>`
+      ? `<strong>${esc(values.map((value) => labelOf(all, value)).join(", "))}</strong>`
       : `<span class="muted">${none}</span>`;
-  return `<section class="panel my-profile-section" id="my-profile-season" aria-labelledby="my-profile-season-title"><h2 id="my-profile-season-title">This season</h2><p class="muted">Managed by the office</p><p><span class="muted">Roles</span> ${list(
-    p.roles,
-    ROLES,
-    "No roles this season",
-  )}</p><p><span class="muted">Certificates</span> ${list(p.certificates, CERTIFICATES, "None confirmed")}</p></section>`;
+  return `<section class="panel my-profile-section" id="my-profile-season" aria-labelledby="my-profile-season-title"><h2 id="my-profile-season-title">This season</h2><p class="muted">Managed by the office</p>${facts(
+    fact("Roles", list(p.roles, ROLES, "No roles this season")),
+    fact("Certificates", list(p.certificates, CERTIFICATES, "None confirmed")),
+  )}</section>`;
 }
 
 // Your shifts this week (change add-volunteer-schedule, design D8): read on
@@ -113,7 +102,7 @@ function sendSection(p, busy) {
   const sentAt = item?.sentAt ?? null;
   const day = sentAt ? new Date(sentAt) : null;
   const upload = p.uploadUrl
-    ? `<a class="btn secondary" href="${esc(p.uploadUrl)}" target="_blank" rel="noopener">Upload</a>`
+    ? `<a id="my-profile-upload" class="profile-upload" href="${esc(p.uploadUrl)}" target="_blank" rel="noopener">Upload</a>`
     : "";
   const sent = sentAt
     ? `<span>Waiting for review${Number.isNaN(day.getTime()) ? "" : ` · sent ${esc(SENT_DAY.format(day))}`}</span>`
@@ -121,10 +110,10 @@ function sendSection(p, busy) {
         "I've uploaded it",
         "mark-upload-sent",
         "primary",
-        `data-document="form13615" aria-describedby="my-profile-send-title"${busy ? " disabled" : ""}`,
+        `data-document="form13615" aria-describedby="my-profile-send-title my-profile-send-note"${busy ? " disabled" : ""}`,
       );
   const why = item ? reviewLine({ document: "form13615", sentAt, reviewReason: item.reviewReason }) : null;
-  return `<section class="panel my-profile-section" id="my-profile-send" aria-labelledby="my-profile-send-title"><h2 id="my-profile-send-title">Passed a higher certification? Send your new Form 13615</h2>${
+  return `<section class="panel my-profile-section" id="my-profile-send" aria-labelledby="my-profile-send-title"><h2 id="my-profile-send-title">Passed a higher certification?</h2><p id="my-profile-send-note">Send your new Form 13615.</p>${
     why ? `<p class="setup-reason">${esc(why)}</p>` : ""
   }<div class="setup-upload">${upload} ${sent}</div></section>`;
 }
@@ -138,5 +127,8 @@ export function myProfilePage(state) {
     return frame(state, loadingLine("Loading My profile…"));
   }
   const busy = state?.busy === true;
-  return frame(state, `${detailsSection(p, busy)}${seasonSection(p)}${shiftsSection(state)}${sendSection(p, busy)}`);
+  return frame(
+    state,
+    `<div class="profile-page"><div class="profile-layout">${detailsSection(p, busy)}<div class="profile-side">${seasonSection(p)}${shiftsSection(state)}${sendSection(p, busy)}</div></div></div>`,
+  );
 }

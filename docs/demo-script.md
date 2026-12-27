@@ -108,11 +108,11 @@ About 12 minutes with all four windows. It follows Lena Okafor's case (client A)
    *Pending intake / filing*, and the client window says "Waiting for a volunteer".
 4. **Preparer window: claim.** The Work board shows the case under *Unclaimed*, by name and with no
    phone. Press **Claim**. The case opens with *Preparer* **You** and the stage *Filing in progress
-   (preparing)*, and the phone can now be seen by hovering over it.
+   (preparing)*, and the phone can now be seen by selecting it.
 5. **Preparer: the shaded section.** On the **Intake answers** tab, press **Fill the shaded
    section**. The 13614-C opens full-screen with only the grey "certified volunteer" fields
    editable. Fill a household cell, press **Save** ("Saved"; the editor stays open), then
-   **Close**. **View Draft 13614-C** now carries that value in the shaded cell. This is the point:
+   **Close**. **English** in the **Draft 13614-C** menu now carries that value in the shaded cell. This is the point:
    the volunteer's half of the form is data, filled into the real PDF.
 6. **Preparer: hand off to review.** On **Overview**, answer *Who confirmed the intake information*
    (Client) and *How* (Phone), tick "I have completed the shaded parts of the 13614-C." and the State
@@ -188,7 +188,7 @@ accounts shows one more row for each of them, with "No roles recorded" and Not c
 What to show:
 
 1. **Search.** Type `0143`: only Wen Tao Liu (search matches name, email and phone).
-2. **Role filter.** Clear the search and choose **Reviewer**: Tomas Abara, Wen Tao Liu and the reviewer account, Ari Novak.
+2. **Role filter.** Clear the search, open the **Role** menu and choose **Reviewer**: Tomas Abara, Wen Tao Liu and the reviewer account, Ari Novak.
 3. **Add a volunteer.** The drawer asks for name, email, phone (optional), how they work,
    languages, roles and certificates. Saving adds a person with no sign-in and no access. Press
    **Cancel** unless you want the new row to stay: a re-seed removes only the eight seeded
@@ -220,7 +220,7 @@ every email the stack would have sent.
    in a second window, type the address on the sign-in screen and ask for a code. A second message
    arrives, "Your ViTally code is" followed by six digits. Type the code. Maya sees **Confirm your site**: enter a name and the
    fictional SIDN `S00000000` that `seed:local` sets when none is set (or the one set on Season settings). A wrong number says "That isn't this site's
-   number."; the fifth cancels the invitation. The account turns **Active**, the Roster shows
+   number."; the fifth cancels the invitation. The account turns **Active**, Maya's drawer on the Roster shows
    "Signed in as" the name, and because Maya has her Preparer role and certificates and is not
    new, she is now **Cleared** and lands on the staff screen.
    (If you ask for more than one code, use the newest.)
