@@ -23,7 +23,7 @@ test("a version-2 sample passes every value check and leaves nothing to answer",
       for (const seed of [0, 7])
         for (const married of [false, true]) {
           const answers = makeSampleAnswers({ seed, married });
-          passesEveryCheck(answers, { notAsked: year === 2026 ? ["evt_energy"] : [] });
+          passesEveryCheck(answers, { notAsked: year === 2026 ? ["evt_energy"] : ["work_states", "same_bank_account"] });
           assert.deepEqual(missingToSubmit(2, answers), [], `${year}: seed ${seed}, married ${married}`);
           const exact = makeSampleAnswers({ seed, married, taxYear: year });
           passesEveryCheck(exact);

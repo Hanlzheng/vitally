@@ -154,7 +154,7 @@ export const STEPS = [
       questions(
         "about.situation",
         ["Your {taxYear} situation", "{taxYear} 年基本情况"],
-        "multi_state claimed_by_other us_citizen on_visa fulltime_student legally_blind disabled ippin digital_assets",
+        "multi_state work_states work_states_other claimed_by_other us_citizen on_visa fulltime_student legally_blind disabled ippin digital_assets",
       ),
       questions("about.irs", ["IRS letters and election fund", "国税局信件与选举基金"], "irs_language_pref irs_language pecf"),
     ],
@@ -222,7 +222,7 @@ export const STEPS = [
     title: { en: "Refund & permission", zh: "退税与授权" },
     sections: [7, 14],
     substeps: [
-      questions("refund.payment", ["Refund or payment", "退税或补税"], "refund_method refund_method_other payment_method payment_method_other"),
+      questions("refund.payment", ["Refund or payment", "退税或补税"], "refund_method refund_method_other payment_method payment_method_other same_bank_account"),
       questions(
         "refund.consent",
         ["Sharing your return next year (Form 15080)", "明年共享报税信息（15080 表）"],

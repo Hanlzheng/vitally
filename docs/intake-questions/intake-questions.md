@@ -222,6 +222,26 @@ To report unethical behavior by a volunteer: ts.voltax@irs.gov / 如需举报志
 > [tax years to 2025] Tip: For example, you live in New York but work in New Jersey. / 例如：住在纽约州，在新泽西州工作。
 > [tax years from 2026] Tip: For example, you moved from one state to another during the year. / 例如：年内从一个州搬到另一个州。
 
+**Q5.1a** In which states did you or your spouse work in {taxYear}? / {taxYear} 年，您或配偶在哪些州工作过？
+`work_states` · Multi-select · Required
+**Tax years** from 2026
+> Not married: In which states did you work in {taxYear}? / {taxYear} 年，您在哪些州工作过？
+- `pa` Pennsylvania (PA) / 宾夕法尼亚州（PA）
+- `nj` New Jersey (NJ) / 新泽西州（NJ）
+- `de` Delaware (DE) / 特拉华州（DE）
+- `ny` New York (NY) / 纽约州（NY）
+- `other` Another state / 其他州
+- `none` Did not work (for example, retired or unemployed) / 没有工作（例如已退休或失业）
+- `not_sure` I'm not sure / 不确定
+> Tip: Choose every state where you worked, even for a short time. Self-employment and gig work count. If you worked from home for an employer in another state, choose both states: the one you worked from and the one where your employer is. / 请选择所有工作过的州，工作时间很短也要选。自雇和零工也算工作。如果您在家为外州的公司工作，两个州都要选：您在家工作的州，和公司所在的州。
+> Tip (show if rule `joint_possible`): Include the states where you and your spouse worked. If neither of you worked, choose "Did not work." / 请把您和配偶工作过的州都选上。如果两人都没有工作，请选择“没有工作”。
+> Note for developers: Q5.1a–Q5.1b are PCDC's own questions (#334), not on the paper form. They never print on the 13614-C.
+
+**Q5.1b** Please specify which states / 请说明是哪些州
+`work_states_other` · Text · Optional
+**Tax years** from 2026
+**Show if** `work_states = other`
+
 **Q5.2** Can anyone else (such as a parent or adult child) claim you or your spouse as a dependent on their tax return? / 是否有其他人（如父母或成年子女）可以在其报税表上将您或配偶列为受抚养人？
 `claimed_by_other` · Yes / No / Not sure · Required
 > Not married: Can anyone else (such as a parent or adult child) claim you as a dependent on their tax return? / 是否有其他人（如父母或成年子女）可以在其报税表上将您列为受抚养人？
@@ -365,6 +385,17 @@ To report unethical behavior by a volunteer: ts.voltax@irs.gov / 如需举报志
 `payment_method_other` · Text · Optional
 **Tax years** from 2026
 **Show if** `payment_method = other`
+
+**Q7.3** May we use the same bank account for your federal, state and city taxes? / 您的联邦税、州税和市税，可以都用同一个银行账户吗？
+`same_bank_account` · Single choice · Required
+- `yes` Yes / 可以
+- `no` No, I want to use a different account or method / 不可以，我想使用其他账户或方式
+- `not_sure` I'm not sure / 不确定
+**Tax years** from 2026
+**Show if** `refund_method = direct_deposit` OR `payment_method = bank_account`
+> Tip: This is only your preference, not permission to take money from your account. Staff will confirm the amount and date with you before any payment. / 这只是您的意愿，并不是授权我们扣款。在任何付款之前，工作人员都会先与您确认金额和日期。
+> Tip (show if `refund_method = split`): Your refund will still be split the way you chose. This question is only about the bank account for paying a balance due. / 您的退税仍会按您的选择分存多个账户。这个问题只问补税时使用的银行账户。
+> Note for developers: PCDC's own question (#334), not on the paper form. It never prints on the 13614-C. Never add a text box or ask for an account number here.
 
 ---
 
@@ -800,9 +831,9 @@ Tax year 2025 prints on Rev. 10-2025, tax year 2026 on Rev. 10-2026. Where the t
 | Section | Paper form location |
 |---|---|
 | 1–4 | Form 13614-C p.1, top (personal info, address, marital status). Rev. 10-2026 labels the phones "Best contact number" (same boxes) |
-| 5 | p.1, "Check if you or your spouse were in 2025" (Rev. 10-2025) or "Were you or your spouse in 2026" (Rev. 10-2026) + two-states + claimed by others. Rev. 10-2025 asks "live or work in two or more states" at the top right; Rev. 10-2026 asks "live in two or more states", one row lower |
+| 5 | p.1, "Check if you or your spouse were in 2025" (Rev. 10-2025) or "Were you or your spouse in 2026" (Rev. 10-2026) + two-states + claimed by others. Rev. 10-2025 asks "live or work in two or more states" at the top right; Rev. 10-2026 asks "live in two or more states", one row lower. PCDC's own questions are not on the paper form: `work_states`, `work_states_other` |
 | 6 | p.1, household member table (taxpayer-answered columns only) |
-| 7–8 | p.1, refund/payment, language, Presidential Election Campaign Fund. Rev. 10-2025: refund Direct deposit / Check by mail / Split / Other; balance due Bank account / IRS.gov Direct Pay / Installment agreement / Mail payment. Rev. 10-2026: refund Direct deposit / Split / Other; balance due Bank account / Other + its "specify" box (`payment_method_other`) |
+| 7–8 | p.1, refund/payment, language, Presidential Election Campaign Fund. Rev. 10-2025: refund Direct deposit / Check by mail / Split / Other; balance due Bank account / IRS.gov Direct Pay / Installment agreement / Mail payment. Rev. 10-2026: refund Direct deposit / Split / Other; balance due Bank account / Other + its "specify" box (`payment_method_other`). PCDC's own question is not on the paper form: `same_bank_account` |
 | 9 | p.2, left side (Income). Rev. 10-2026 adds the GIG income follow-up under self-employment (`inc_gig`) |
 | 10–11 | p.3, left side (Expenses and Tax Related Events). Rev. 10-2025: energy-efficient home items (`evt_energy`) and "Other (example: purchased a new vehicle)" (`evt_other`). Rev. 10-2026: no energy row; "Purchased a new vehicle" (`evt_other`) |
 | 12 | p.4 (Optional Information) |

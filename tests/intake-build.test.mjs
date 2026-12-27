@@ -768,6 +768,7 @@ test("every real question states required, and the optional set is the agreed li
       "inc_wages_job_count",
       "refund_method_other",
       "payment_method_other",
+      "work_states_other",
       "inc_other_desc",
       "evt_other_desc",
       "irs_language",
@@ -1096,18 +1097,21 @@ const REV_2026_IDS = new Set([
   "multi_state", "refund_method", "payment_method", "payment_method_other", "inc_tips",
   "inc_self_employed", "inc_gig", "evt_energy", "evt_other",
 ]);
+// PCDC's own questions for tax year 2026 (#334): not Rev. 10-2026 changes.
+const PCDC_2026_IDS = new Set(["work_states", "work_states_other", "same_bank_account"]);
+const changedIn2026 = (id) => REV_2026_IDS.has(id) || PCDC_2026_IDS.has(id);
 const withoutRev2026 = (catalogue) => ({
   ...catalogue,
   steps: catalogue.steps.map((step) => ({
     ...step,
     substeps: step.substeps.map((substep) =>
-      substep.questions ? { ...substep, questions: substep.questions.filter((id) => !REV_2026_IDS.has(id)) } : substep,
+      substep.questions ? { ...substep, questions: substep.questions.filter((id) => !changedIn2026(id)) } : substep,
     ),
     sections: step.sections.map((section) => {
       const { intro, ...rest } = section;
       return {
         ...(section.n === 14 ? rest : section),
-        questions: section.questions.filter((question) => !REV_2026_IDS.has(question.id)),
+        questions: section.questions.filter((question) => !changedIn2026(question.id)),
       };
     }),
   })),
@@ -1122,6 +1126,10 @@ test("catalogueFor(2026) names 2026 where the fixture names 2025, apart from the
   const ty2026 = flatten(catalogueFor(2026));
   for (const id of REV_2026_IDS)
     assert.notDeepEqual(findQuestion(ty2026, id), findQuestion(moved, id), id);
+  for (const id of PCDC_2026_IDS) {
+    assert.ok(findQuestion(ty2026, id), id);
+    assert.ok(!findQuestion(TY2025_FIXTURE, id), id);
+  }
 });
 
 test("the raw catalogue holds no fixed year in its text, except the inc_tips tips' 2025", () => {

@@ -1583,6 +1583,248 @@ export default {
               ]
             },
             {
+              "id": "work_states",
+              "type": "multi",
+              "required": true,
+              "options": [
+                {
+                  "value": "pa",
+                  "label": {
+                    "general": {
+                      "en": "Pennsylvania (PA)",
+                      "zh": "宾夕法尼亚州（PA）"
+                    },
+                    "senior": {
+                      "en": "Pennsylvania (PA)",
+                      "zh": "宾州（PA）"
+                    }
+                  }
+                },
+                {
+                  "value": "nj",
+                  "label": {
+                    "general": {
+                      "en": "New Jersey (NJ)",
+                      "zh": "新泽西州（NJ）"
+                    },
+                    "senior": {
+                      "en": "New Jersey (NJ)",
+                      "zh": "新泽西州（NJ）"
+                    }
+                  }
+                },
+                {
+                  "value": "de",
+                  "label": {
+                    "general": {
+                      "en": "Delaware (DE)",
+                      "zh": "特拉华州（DE）"
+                    },
+                    "senior": {
+                      "en": "Delaware (DE)",
+                      "zh": "特拉华州（DE）"
+                    }
+                  }
+                },
+                {
+                  "value": "ny",
+                  "label": {
+                    "general": {
+                      "en": "New York (NY)",
+                      "zh": "纽约州（NY）"
+                    },
+                    "senior": {
+                      "en": "New York (NY)",
+                      "zh": "纽约州（NY）"
+                    }
+                  }
+                },
+                {
+                  "value": "other",
+                  "label": {
+                    "general": {
+                      "en": "Another state",
+                      "zh": "其他州"
+                    },
+                    "senior": {
+                      "en": "Another state",
+                      "zh": "其他州"
+                    }
+                  }
+                },
+                {
+                  "value": "none",
+                  "label": {
+                    "general": {
+                      "en": "Did not work (for example, retired or unemployed)",
+                      "zh": "没有工作（例如已退休或失业）"
+                    },
+                    "senior": {
+                      "en": "Did not work (for example, retired or out of work)",
+                      "zh": "没有工作（比如退休或失业了）"
+                    }
+                  }
+                },
+                {
+                  "value": "not_sure",
+                  "label": {
+                    "general": {
+                      "en": "I'm not sure",
+                      "zh": "不确定"
+                    },
+                    "senior": {
+                      "en": "I'm not sure",
+                      "zh": "我不确定"
+                    }
+                  }
+                }
+              ],
+              "showIf": [
+                {
+                  "op": "taxYear",
+                  "from": 2026
+                }
+              ],
+              "tips": {
+                "general": [
+                  {
+                    "en": "Choose every state where you worked, even for a short time. Self-employment and gig work count. If you worked from home for an employer in another state, choose both states: the one you worked from and the one where your employer is.",
+                    "zh": "请选择所有工作过的州，工作时间很短也要选。自雇和零工也算工作。如果您在家为外州的公司工作，两个州都要选：您在家工作的州，和公司所在的州。"
+                  },
+                  {
+                    "showIf": [
+                      {
+                        "op": "any",
+                        "groups": [
+                          [
+                            {
+                              "field": "marital_status",
+                              "op": "eq",
+                              "value": "married"
+                            }
+                          ],
+                          [
+                            {
+                              "field": "marital_status",
+                              "op": "eq",
+                              "value": "widowed"
+                            },
+                            {
+                              "field": "spouse_death_year",
+                              "op": "gte",
+                              "value": {
+                                "taxYear": 0
+                              }
+                            },
+                            {
+                              "field": "spouse_death_year",
+                              "op": "lte",
+                              "value": {
+                                "taxYear": 0
+                              }
+                            }
+                          ]
+                        ]
+                      }
+                    ],
+                    "en": "Include the states where you and your spouse worked. If neither of you worked, choose \"Did not work.\"",
+                    "zh": "请把您和配偶工作过的州都选上。如果两人都没有工作，请选择“没有工作”。"
+                  }
+                ],
+                "senior": [
+                  {
+                    "en": "Choose every state where you worked, even for a few days. Working for yourself and gig work count. If you worked from home and your employer is in another state, choose both states: the one you lived in and the one where your employer is.",
+                    "zh": "在几个州工作过，就选几个，只做了几天也算。自己做生意、打零工也算。如果您在家上班，公司在别的州，请把两个州都选上：您住的州，和公司在的州。"
+                  },
+                  {
+                    "showIf": [
+                      {
+                        "op": "any",
+                        "groups": [
+                          [
+                            {
+                              "field": "marital_status",
+                              "op": "eq",
+                              "value": "married"
+                            }
+                          ],
+                          [
+                            {
+                              "field": "marital_status",
+                              "op": "eq",
+                              "value": "widowed"
+                            },
+                            {
+                              "field": "spouse_death_year",
+                              "op": "gte",
+                              "value": {
+                                "taxYear": 0
+                              }
+                            },
+                            {
+                              "field": "spouse_death_year",
+                              "op": "lte",
+                              "value": {
+                                "taxYear": 0
+                              }
+                            }
+                          ]
+                        ]
+                      }
+                    ],
+                    "en": "Include the states where you and your spouse worked. If neither of you worked, choose \"Did not work.\"",
+                    "zh": "请把您和您爱人工作过的州都选上。如果两个人都没有工作，请选“没有工作”。"
+                  }
+                ]
+              },
+              "wording": {
+                "general": {
+                  "en": "In which states did you or your spouse work in {taxYear}?",
+                  "zh": "{taxYear} 年，您或配偶在哪些州工作过？"
+                },
+                "senior": {
+                  "en": "In {taxYear}, which states did you or your spouse work in?",
+                  "zh": "{taxYear} 年，您或您爱人在哪些州工作过？"
+                }
+              },
+              "wordingUnmarried": {
+                "general": {
+                  "en": "In which states did you work in {taxYear}?",
+                  "zh": "{taxYear} 年，您在哪些州工作过？"
+                },
+                "senior": {
+                  "en": "In {taxYear}, which states did you work in?",
+                  "zh": "{taxYear} 年，您在哪些州工作过？"
+                }
+              }
+            },
+            {
+              "id": "work_states_other",
+              "type": "text",
+              "required": false,
+              "showIf": [
+                {
+                  "field": "work_states",
+                  "op": "eq",
+                  "value": "other"
+                },
+                {
+                  "op": "taxYear",
+                  "from": 2026
+                }
+              ],
+              "wording": {
+                "general": {
+                  "en": "Please specify which states",
+                  "zh": "请说明是哪些州"
+                },
+                "senior": {
+                  "en": "Please tell us which states",
+                  "zh": "请告诉我们是哪些州"
+                }
+              }
+            },
+            {
               "id": "claimed_by_other",
               "type": "yesno",
               "required": true,
@@ -2563,6 +2805,8 @@ export default {
           },
           "questions": [
             "multi_state",
+            "work_states",
+            "work_states_other",
             "claimed_by_other",
             "us_citizen",
             "on_visa",
@@ -5600,6 +5844,123 @@ export default {
                   "zh": "请告诉我们您想用什么方法付款"
                 }
               }
+            },
+            {
+              "id": "same_bank_account",
+              "type": "choice",
+              "required": true,
+              "options": [
+                {
+                  "value": "yes",
+                  "label": {
+                    "general": {
+                      "en": "Yes",
+                      "zh": "可以"
+                    },
+                    "senior": {
+                      "en": "Yes",
+                      "zh": "可以"
+                    }
+                  }
+                },
+                {
+                  "value": "no",
+                  "label": {
+                    "general": {
+                      "en": "No, I want to use a different account or method",
+                      "zh": "不可以，我想使用其他账户或方式"
+                    },
+                    "senior": {
+                      "en": "No, I want to use a different account or method",
+                      "zh": "不可以，我想用别的账户或别的方法"
+                    }
+                  }
+                },
+                {
+                  "value": "not_sure",
+                  "label": {
+                    "general": {
+                      "en": "I'm not sure",
+                      "zh": "不确定"
+                    },
+                    "senior": {
+                      "en": "I'm not sure",
+                      "zh": "我不确定"
+                    }
+                  }
+                }
+              ],
+              "showIf": [
+                {
+                  "op": "any",
+                  "groups": [
+                    [
+                      {
+                        "field": "refund_method",
+                        "op": "eq",
+                        "value": "direct_deposit"
+                      }
+                    ],
+                    [
+                      {
+                        "field": "payment_method",
+                        "op": "eq",
+                        "value": "bank_account"
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "op": "taxYear",
+                  "from": 2026
+                }
+              ],
+              "tips": {
+                "general": [
+                  {
+                    "en": "This is only your preference, not permission to take money from your account. Staff will confirm the amount and date with you before any payment.",
+                    "zh": "这只是您的意愿，并不是授权我们扣款。在任何付款之前，工作人员都会先与您确认金额和日期。"
+                  },
+                  {
+                    "showIf": [
+                      {
+                        "field": "refund_method",
+                        "op": "eq",
+                        "value": "split"
+                      }
+                    ],
+                    "en": "Your refund will still be split the way you chose. This question is only about the bank account for paying a balance due.",
+                    "zh": "您的退税仍会按您的选择分存多个账户。这个问题只问补税时使用的银行账户。"
+                  }
+                ],
+                "senior": [
+                  {
+                    "en": "This only tells us what you prefer. It does not let us take money from your account. Before any payment, staff will check the amount and date with you.",
+                    "zh": "这只是问问您的想法，不是同意我们扣钱。付钱之前，工作人员会先和您确认金额和日期。"
+                  },
+                  {
+                    "showIf": [
+                      {
+                        "field": "refund_method",
+                        "op": "eq",
+                        "value": "split"
+                      }
+                    ],
+                    "en": "Your refund will still go into more than one account, as you chose. This question is only about the bank account for paying what you owe.",
+                    "zh": "您的退税还是会分开存进几个账户。这个问题只问补税时用哪个银行账户。"
+                  }
+                ]
+              },
+              "wording": {
+                "general": {
+                  "en": "May we use the same bank account for your federal, state and city taxes?",
+                  "zh": "您的联邦税、州税和市税，可以都用同一个银行账户吗？"
+                },
+                "senior": {
+                  "en": "Can we use the same bank account for all your taxes: federal, state and city?",
+                  "zh": "联邦、州、市的税，都用您同一个银行账户，可以吗？"
+                }
+              }
             }
           ]
         },
@@ -6082,7 +6443,8 @@ export default {
             "refund_method",
             "refund_method_other",
             "payment_method",
-            "payment_method_other"
+            "payment_method_other",
+            "same_bank_account"
           ]
         },
         {

@@ -257,7 +257,7 @@ test("every step has a sub-step, and every top-level question of the year is in 
     });
   assert.deepEqual(withTaxYear(2025, () => findSubstep("income.business").questions), ["inc_self_employed", "inc_self_employed_prior_loss"]);
   assert.deepEqual(withTaxYear(2026, () => findSubstep("income.business").questions), ["inc_self_employed", "inc_self_employed_prior_loss", "inc_gig"]);
-  assert.deepEqual(withTaxYear(2026, () => findSubstep("refund.payment").questions), ["refund_method", "refund_method_other", "payment_method", "payment_method_other"]);
+  assert.deepEqual(withTaxYear(2026, () => findSubstep("refund.payment").questions), ["refund_method", "refund_method_other", "payment_method", "payment_method_other", "same_bank_account"]);
   assert.ok(!withTaxYear(2026, () => findSubstep("expenses.events").questions).includes("evt_energy"));
   assert.ok(withTaxYear(2025, () => findSubstep("expenses.events").questions).includes("evt_energy"));
 });
@@ -1000,3 +1000,60 @@ test("a stale option is unanswered", () => {
     assert.ok(!missingToSubmit(2, { refund_method: "check" }).includes("refund_method"));
   });
 });
+
+test("tax year 2026 asks the work states", () => withTaxYear(2026, () => {
+  assert.deepEqual(findSubstep("about.situation").questions.slice(0, 4), ["multi_state", "work_states", "work_states_other", "claimed_by_other"]);
+  const work = q("work_states");
+  assert.deepEqual(work.options.map((o) => o.value), ["pa", "nj", "de", "ny", "other", "none", "not_sure"]);
+  assert.equal(wording(work, { answers: { marital_status: "married" } }), "In which states did you or your spouse work in 2026?");
+  assert.equal(wording(work, { answers: {} }), "In which states did you work in 2026?");
+  const missing = missingToSubmit(2, {});
+  assert.ok(missing.includes("work_states"));
+  assert.ok(!missing.includes("work_states_other"));
+  assert.equal(isVisible(q("work_states_other"), { work_states: ["pa", "other"] }), true);
+  assert.equal(isVisible(q("work_states_other"), { work_states: ["pa"] }), false);
+}));
+
+test("the bank question follows the refund and payment choices", () => withTaxYear(2026, () => {
+  const rows = [
+    ["direct_deposit", "bank_account", true], ["direct_deposit", "other", true], ["direct_deposit", undefined, true],
+    ["split", "bank_account", true], ["split", "other", false], ["split", undefined, false],
+    ["other", "bank_account", true], ["other", "other", false], ["other", undefined, false],
+  ];
+  for (const [refund_method, payment_method, shown] of rows) {
+    const choices = { refund_method, ...(payment_method ? { payment_method } : {}) };
+    const label = `${refund_method} / ${payment_method}`;
+    assert.equal(Object.hasOwn(visibleAnswers(2, { ...choices, same_bank_account: "yes" }), "same_bank_account"), shown, label);
+    assert.equal(missingToSubmit(2, choices).includes("same_bank_account"), shown, label);
+  }
+}));
+
+test("the split tip shows only for a split refund", () => withTaxYear(2026, () => {
+  const { tips } = q("same_bank_account");
+  for (const variant of ["general", "senior"]) {
+    assert.equal(tips[variant][0].showIf, undefined, variant);
+    assert.deepEqual(tips[variant][1].showIf, [{ field: "refund_method", op: "eq", value: "split" }], variant);
+  }
+  assert.match(tips.general[0].en, /not permission to take money/);
+  assert.match(tips.senior[0].en, /does not let us take money/);
+}));
+
+test("tax year 2025 asks neither", () => withTaxYear(2025, () => {
+  for (const id of ["work_states", "work_states_other", "same_bank_account"]) assert.equal(findQuestion(2, id), null, id);
+}));
+
+test("the work-states tip asks a remote worker for both states", () => withTaxYear(2026, () => {
+  const { tips } = q("work_states");
+  const endings = {
+    general: {
+      en: "If you worked from home for an employer in another state, choose both states: the one you worked from and the one where your employer is.",
+      zh: "如果您在家为外州的公司工作，两个州都要选：您在家工作的州，和公司所在的州。",
+    },
+    senior: {
+      en: "If you worked from home and your employer is in another state, choose both states: the one you lived in and the one where your employer is.",
+      zh: "如果您在家上班，公司在别的州，请把两个州都选上：您住的州，和公司在的州。",
+    },
+  };
+  for (const [variant, ending] of Object.entries(endings))
+    for (const lang of ["en", "zh"]) assert.ok(tips[variant][0][lang].endsWith(ending[lang]), `${variant} ${lang}`);
+}));
