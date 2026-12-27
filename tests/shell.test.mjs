@@ -2623,6 +2623,17 @@ test("issue 147: a check-in bar grows with its tags instead of cutting them off"
   assert.doesNotMatch(bar, /position:\s*absolute|white-space:\s*nowrap/);
 });
 
+test("the Schedule's week row, strip and hours make room for a two-month week and for larger text", () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
+  const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).match(/\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(rule(".schedule-week"), /flex-wrap:\s*wrap/);
+  assert.match(rule(".schedule-strip"), /repeat\(auto-fit, minmax\([\d.]+em, 1fr\)\)/);
+  assert.match(rule(".schedule-grid"), /--schedule-hour:\s*max\(2\.25rem, [\d.]+em\)/);
+  const schedule = css.slice(css.indexOf("/* Volunteers: the Schedule"), css.indexOf("/* end Schedule */"));
+  assert.match(schedule, /@media \(max-width: 480px\) \{\s*\.schedule-week h2 \{\s*flex-basis:\s*100%/);
+  assert.doesNotMatch(schedule, /\.schedule-week h2 \{[^}]*nowrap/);
+});
+
 test("issue 147: up to 480 px the site coordinator picker takes its own row", () => {
   const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
   const start = css.indexOf("/* Up to 480 px, where Add stretches, the site coordinator picker");

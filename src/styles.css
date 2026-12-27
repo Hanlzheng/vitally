@@ -8544,6 +8544,7 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 }
 .schedule-week {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   margin: 0 0 10px;
@@ -8563,12 +8564,14 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Seven columns; with larger text the days take two or more lines. */
 .schedule-strip {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(3.1em, 1fr));
   gap: 4px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--vt-line);
+  font-size: 14px;
 }
 .schedule-strip-day {
   display: flex;
@@ -8582,7 +8585,6 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   background: transparent;
   color: var(--vt-muted);
   font: inherit;
-  font-size: 14px;
   line-height: 1.35;
   text-align: center;
   cursor: pointer;
@@ -8679,15 +8681,17 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   outline-offset: 2px;
 }
 .schedule-grid {
-  --schedule-name: 130px;
-  --schedule-hour: 2.25rem;
+  /* The em sizes are for larger text. */
+  --schedule-name: max(130px, 6em);
+  --schedule-hour: max(2.25rem, 3em);
+  font-size: 12px;
   /* As wide as the names plus the narrowest hour columns, so a long day or a
      narrow window scrolls inside the box. */
   min-width: calc(var(--schedule-name) + var(--schedule-hours) * var(--schedule-hour));
 }
 /* A check-in bar carries its times, so its hours stay wide. */
 .schedule-grid.with-check-ins {
-  --schedule-hour: 5.5rem;
+  --schedule-hour: max(5.5rem, 7.3em);
 }
 .schedule-row {
   display: grid;
@@ -8719,7 +8723,6 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 }
 .schedule-hour {
   padding: 4px 0;
-  font-size: 12px;
   color: var(--vt-muted);
   white-space: nowrap;
 }
@@ -8730,6 +8733,7 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 /* A shift on the grid fills its row's height, so it is easy to press; its bar
    is lower. */
 .schedule-shift {
+  position: relative; /* holds its hidden label, so that scrolls in the box too */
   z-index: 1;
   display: flex;
   align-items: center;
@@ -8749,12 +8753,11 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   background: var(--role, var(--vt-muted));
 }
 button.schedule-shift {
-  position: relative;
   cursor: pointer;
   min-height: var(--vt-tap);
 }
 button.schedule-shift:hover .schedule-bar {
-  box-shadow: 0 0 0 2px var(--vt-primary-line);
+  box-shadow: 0 0 0 2px var(--vt-primary);
 }
 /* Inside the button, so the scroll box doesn't cut it off. */
 button.schedule-shift:focus-visible {
@@ -9004,14 +9007,13 @@ button.schedule-shift:hover .schedule-edge::after {
   }
   .schedule-week h2 {
     font-size: 17px;
-    white-space: nowrap;
   }
   .schedule-strip {
     gap: 0;
+    font-size: 12px;
   }
   .schedule-strip-day {
     padding: 8px 0;
-    font-size: 12px;
   }
   .schedule-strip-day strong {
     font-size: 18px;
@@ -9021,7 +9023,8 @@ button.schedule-shift:hover .schedule-edge::after {
     margin-left: 0;
   }
   .schedule-grid {
-    --schedule-name: 92px;
+    --schedule-name: max(92px, 6em);
+    font-size: 11px;
   }
   .schedule-name {
     padding-right: 8px;
@@ -9032,8 +9035,44 @@ button.schedule-shift:hover .schedule-edge::after {
     gap: 2px 4px;
     font-size: 12px;
   }
-  .schedule-hour {
-    font-size: 11px;
+}
+/* On its own line, so the arrows stay put when a week spans two months. */
+@media (max-width: 480px) {
+  .schedule-week h2 {
+    flex-basis: 100%;
+  }
+}
+/* High contrast takes backgrounds away: the role colours stay, with a border,
+   and the chosen day takes the system's own colours. */
+@media (forced-colors: active) {
+  .schedule-bar,
+  .schedule-swatch {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+  .schedule-shift.flagged .schedule-bar {
+    outline-color: CanvasText;
+  }
+  button.schedule-shift:hover .schedule-bar {
+    box-shadow: 0 0 0 2px Highlight;
+  }
+  button.schedule-shift:focus-visible {
+    outline-color: Highlight;
+  }
+  /* Above the box the browser paints behind the next line, which hid the
+     underline of today. */
+  .schedule-strip-day[aria-current="date"] strong {
+    position: relative;
+    z-index: 1;
+  }
+  .schedule-strip-day[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    outline-color: CanvasText;
+  }
+  .schedule-strip-day[aria-pressed="true"],
+  .schedule-strip-day[aria-pressed="true"] strong {
+    color: HighlightText;
   }
 }
 /* end Schedule */
