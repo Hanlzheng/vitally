@@ -10463,12 +10463,13 @@ test(
 // phase to either order. Chrome only, on a fixture of its own, so the shift it
 // adds goes with the fixture and a re-run starts clean. The Site Coordinator
 // saves Saturday 10 am to 4 pm in Season settings and opens the Schedule on the
-// next Saturday; the Preparer, whose window is open on the same day, sees the
-// shift the Site Coordinator adds with "+ Add shift" arrive without a reload
-// (no tags, no coverage row). The Site Coordinator drags its end one cell to
-// the right with the pointer: the coverage row changes, the drag does not open
-// the drawer, and the next press on the shift does. The Preparer opens My profile
-// and sees the shift under "Your shifts this week". Fictional people only.
+// Saturday; the Preparer, whose window is open on the same day, sees the
+// shift the Site Coordinator adds with "+ Add shift" arrive without a reload,
+// in the grid and in the strip's count (no tags). The Site Coordinator drags
+// its end one cell to the right with the pointer: the bar covers one more
+// hour, the drag does not open the drawer, and the next press on the shift
+// does. The Preparer opens My profile and sees the shift under "Your shifts
+// this week". Fictional people only.
 test(
   "A site coordinator schedules a volunteer, and the volunteer sees it",
   { timeout: 300_000 },
@@ -10502,28 +10503,32 @@ test(
     const dayLine = (hours) =>
       `${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })
         .format(dayDate)} · ${hours} · Preparer`;
+    const walkDate = dayDate.toISOString().slice(0, 10);
+    const weekLater = new Date(dayDate.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
+    // The date is chosen on the strip and in the day's header, its hours have
+    // loaded, and the strip counts these shifts on it.
+    const waitForDay = (page, date, shifts) =>
+      waitFor(
+        page,
+        `${date} to be the open day on screen, with ${shifts}`,
+        ([wanted, name, count]) => {
+          const day = document.querySelector(`#schedule-date-${wanted}[aria-pressed="true"]`);
+          return (
+            [...(day?.querySelectorAll("span") ?? [])].at(-1)?.textContent === count &&
+            document.querySelector("#schedule-day")?.textContent.startsWith(name) &&
+            document.querySelector(".schedule-open-hours")?.textContent === "Open 10 am – 4 pm"
+          );
+        },
+        [date, dayName, shifts],
+        ARRIVAL_MS,
+      );
+    // The page opens in this week whatever today is, because this week's
+    // Saturday and Sunday are open. So the walk's day is on the strip.
     const openSaturday = async (page) => {
       await clickAction(page, "open-schedule");
       await page.getByRole("heading", { name: "Schedule", exact: true }).waitFor({ timeout: ARRIVAL_MS });
-      await waitFor(page, "the Schedule's day", () => Boolean(document.querySelector("#schedule-day")?.textContent), undefined, ARRIVAL_MS);
-      for (let i = 0; i < stepsToDay; i += 1) {
-        const before = await page.locator("#schedule-day").innerText();
-        await clickAction(page, "schedule-next");
-        await waitFor(
-          page,
-          "the next day",
-          (was) => (document.querySelector("#schedule-day")?.textContent ?? "") !== was,
-          before,
-          ARRIVAL_MS,
-        );
-      }
-      await waitFor(
-        page,
-        `the day to be a ${dayName}`,
-        (name) => (document.querySelector("#schedule-day")?.textContent ?? "").startsWith(name),
-        dayName,
-        ARRIVAL_MS,
-      );
+      await clickAction(page, "schedule-select", { attributes: `[data-date="${walkDate}"]` });
+      await waitForDay(page, walkDate, "0 shifts");
     };
     // The sidebar is an overlay at the evidence widths: closed for the shot.
     const shootDay = async (page, name) => {
@@ -10550,7 +10555,18 @@ test(
         RENDER_MS,
       );
     };
-    const coverageText = (page, hour) => page.locator(`.coverage-cell[data-hour="${hour}"]`).innerText();
+    // The open hours whose middle the shift's bar covers.
+    const barHours = (shift) =>
+      shift.evaluate((element) => {
+        const bar = element.querySelector(".schedule-bar").getBoundingClientRect();
+        return [...element.closest(".schedule-row").querySelectorAll(".schedule-cell")]
+          .filter((cell) => {
+            const box = cell.getBoundingClientRect();
+            const middle = box.left + box.width / 2;
+            return bar.left < middle && middle < bar.right;
+          })
+          .map((cell) => Number(cell.dataset.hour));
+      });
     const started = Date.now();
     try {
       const engine = await fixture.launch("chrome");
@@ -10593,12 +10609,15 @@ test(
         "the stored Saturday and Sunday hours",
       );
 
-      // 2. Both windows on the same day's Schedule.
+      // 2. Both windows on the same day's Schedule. The Site Coordinator's
+      // goes a week on and back first.
       await openSaturday(admin);
+      await clickAction(admin, "schedule-next");
+      await waitForDay(admin, weekLater, "0 shifts");
+      await clickAction(admin, "schedule-prev");
+      await waitForDay(admin, walkDate, "0 shifts");
       await openSaturday(preparer);
       assert.equal(await preparer.locator(".schedule-closed").count(), 0, "the Preparer sees Saturday closed");
-      assert.equal(await admin.locator(".schedule-grid.can-drag").count(), 1, "the Site Coordinator's grid cannot be dragged");
-      assert.equal(await preparer.locator(".schedule-grid.can-drag").count(), 0, "the Preparer's grid can be dragged");
 
       // 3. Add a Preparer shift for the Preparer, 10 am to 1 pm.
       await pressControl(admin, admin.locator('[data-action="open-add-shift"]'), { selector: "button", what: "+ Add shift" });
@@ -10613,28 +10632,34 @@ test(
       const shiftButton = admin.locator(`button.schedule-shift[aria-label="${shiftLabel("1 pm")}"]`);
       await shiftButton.waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
-      const hour13Before = await coverageText(admin, 13);
-      const hour12Before = await coverageText(admin, 12);
-      assert.notEqual(hour12Before, hour13Before, "the shift changes hour 12 but not hour 13");
+      await waitForDay(admin, walkDate, "1 shift");
+      assert.deepEqual(await barHours(shiftButton), [10, 11, 12], "the shift's bar covers 10 am to 1 pm");
+      assert.equal(await admin.locator(".schedule-coverage, .schedule-gaps").count(), 0, "the Site Coordinator sees coverage");
+      assert.equal(await admin.locator(".schedule-grid.can-drag").count(), 1, "the Site Coordinator's grid cannot be dragged");
 
-      // 4. The Preparer's window shows it without a reload: no tags, no
-      // coverage row, no gap line.
-      await waitFor(
-        preparer,
-        "the shift to arrive in the Preparer's window",
-        () => [...document.querySelectorAll(".schedule-shift")].some((s) => s.textContent.includes("10 am – 1 pm")),
-        undefined,
-        ARRIVAL_MS,
-      );
+      // 4. The Preparer's window shows it without a reload, in the grid and on
+      // the strip: no tags, no coverage row, no gap line, nothing to drag.
+      const preparerSees = (end, what) =>
+        waitFor(
+          preparer,
+          what,
+          (label) => [...document.querySelectorAll("span.schedule-shift")].some((s) => s.title === label && s.textContent === label),
+          shiftLabel(end),
+          ARRIVAL_MS,
+        );
+      await preparerSees("1 pm", "the shift to arrive in the Preparer's window");
+      await waitForDay(preparer, walkDate, "1 shift");
       assert.equal(
         await preparer.locator(".schedule-coverage, .schedule-gaps, .schedule-tags, button.schedule-shift").count(),
         0,
         "the Preparer sees admin parts",
       );
+      assert.equal(await preparer.locator(".schedule-grid").count(), 1, "the Preparer has no grid");
+      assert.equal(await preparer.locator(".schedule-grid.can-drag").count(), 0, "the Preparer's grid can be dragged");
       await shootDay(preparer, "schedule-day-preparer");
 
-      // 5. Drag the shift's end one cell to the right. The coverage row moves,
-      // the drag opens no drawer, and the next press on the shift does.
+      // 5. Drag the shift's end one cell to the right. The bar covers one more
+      // hour, the drag opens no drawer, and the next press on the shift does.
       // The six Saturday hours fit the desktop window, so the grid is not
       // scrolled: the shift's end and the next cell are both on screen.
       assert.equal(await admin.locator(".schedule-scroll").evaluate((el) => el.scrollLeft), 0, "the Schedule grid is scrolled");
@@ -10654,20 +10679,16 @@ test(
       const longer = admin.locator(`button.schedule-shift[aria-label="${shiftLabel("2 pm")}"]`);
       await longer.waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
-      assert.notEqual(await coverageText(admin, 13), hour13Before, "the coverage row did not change for the 1 pm hour");
+      assert.deepEqual(await barHours(longer), [10, 11, 12, 13], "the bar did not grow by the 1 pm hour");
+      await waitForDay(admin, walkDate, "1 shift");
       assert.equal(await admin.locator("#shift-form").count(), 0, "the drag opened the drawer");
       // The next press works, so the finished drag left nothing held.
       await longer.click({ position: { x: 30, y: 10 }, timeout: CLICK_MS });
       await admin.locator("#shift-form").waitFor({ timeout: ARRIVAL_MS });
       await clickAction(admin, "close-dialog");
       await waitFor(admin, "the shift drawer to close", () => !document.querySelector("#shift-form"), undefined, ARRIVAL_MS);
-      await waitFor(
-        preparer,
-        "the longer shift in the Preparer's window",
-        () => [...document.querySelectorAll(".schedule-shift")].some((s) => s.textContent.includes("10 am – 2 pm")),
-        undefined,
-        ARRIVAL_MS,
-      );
+      await preparerSees("2 pm", "the longer shift in the Preparer's window");
+      await waitForDay(preparer, walkDate, "1 shift");
       await shootDay(admin, "schedule-day-admin");
 
       // 6. The cleared Preparer opens main's My profile from the account row
@@ -10717,10 +10738,13 @@ test(
       // 8. Today's Schedule in the Site Coordinator's window: the Preparer's
       // check-in is a bar. The walk's day is today only on a weekend, and then
       // the Preparer has a shift today, so "Not scheduled" is tagged only on
-      // other days.
+      // other days. On a weekday the site is closed and the page opens on
+      // Saturday, so Today is pressed first.
       const scheduledToday = stepsToDay === 0;
       await clickAction(admin, "open-schedule");
       await admin.getByRole("heading", { name: "Schedule", exact: true }).waitFor({ timeout: ARRIVAL_MS });
+      await clickAction(admin, "schedule-today");
+      await admin.locator('.schedule-strip [aria-current="date"][aria-pressed="true"]').waitFor({ timeout: ARRIVAL_MS });
       const checkInBar = admin.locator(`button.check-in-bar[aria-label^="${ROLE_NAMES.preparer}, checked in "]`);
       await checkInBar.waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
