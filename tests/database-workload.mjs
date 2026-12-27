@@ -171,10 +171,34 @@ test("ASSIGN_CASE refusals against real Supabase", async (t) => {
       const corrections = await f.preparedCase();
       await f.act(f.reviewer, corrections, "CLAIM_REVIEW", {});
       await f.act(f.reviewer, corrections, "REQUEST_CORRECTIONS", { findings: FINDINGS });
+      // A case in corrections from before 074 has no reviewer to replace.
+      await f.sql("update public.cases set reviewer_id=null where workspace_id=$1 and id=$2", [
+        f.workspaceId,
+        corrections,
+      ]);
       await refused("INVALID_TRANSITION", f.siteCoordinator, corrections, {
         slot: "reviewer",
         personId: f.reviewerId,
       });
+    });
+
+    // 074: at Corrections in progress the reviewer slot is held, and a new
+    // person passes the same checks as at Review in progress.
+    await t.test("during corrections: the checks on the new person", async () => {
+      const omar = await f.staff({ key: "omar_corr", name: "Omar Nadir", capabilities: ["prepare", "review"] });
+      const uma = await f.staff({ key: "uma_corr", name: "Uma Selwyn", capabilities: ["review"], cleared: false });
+      const caseId = await f.readyCase();
+      await f.act(omar.client, caseId, "CLAIM_PREPARATION", {});
+      await f.act(omar.client, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER });
+      await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
+      await f.act(f.reviewer, caseId, "REQUEST_CORRECTIONS", { findings: FINDINGS });
+      const reviewer = (personId) => ({ slot: "reviewer", personId });
+      await refused("SELF_REVIEW", f.siteCoordinator, caseId, reviewer(omar.personId));
+      await refused("INELIGIBLE", f.siteCoordinator, caseId, reviewer(uma.personId));
+      await refused("INELIGIBLE", f.siteCoordinator, caseId, reviewer(f.preparerId));
+      await refused("INVALID_TRANSITION", f.siteCoordinator, caseId, reviewer(f.reviewerId));
+      // The kept reviewer as preparer (the Reviewer role gives `prepare`).
+      await refused("SELF_REVIEW", f.siteCoordinator, caseId, { slot: "preparer", personId: f.reviewerId });
     });
 
     await t.test("same holder again → INVALID_TRANSITION", async () => {
@@ -390,7 +414,85 @@ test("ASSIGN_CASE effects against real Supabase", async (t) => {
         },
       ]);
       await f.act(jordan.client, caseId, "RESUBMIT_REVIEW", { questionnaire: PREPARER, resolution: RESOLUTION });
-      assert.equal((await caseRow(caseId)).stage, "review_ready");
+      const after = await caseRow(caseId);
+      assert.equal(after.stage, "reviewing");
+      assert.equal(after.reviewer_id, f.reviewerId);
+    });
+
+    // 074: only who the reviewer is changes; the finished review keeps its
+    // author, and the resubmitted case goes to the new reviewer.
+    await t.test("reassign reviewer during corrections", async () => {
+      const caseId = await f.preparedCase();
+      await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
+      await f.act(f.reviewer, caseId, "REQUEST_CORRECTIONS", { findings: FINDINGS });
+      const reviewsBefore = await reviews(caseId);
+      const messagesBefore = await f.clientMessages(caseId);
+      await assign(caseId, "reviewer", riley.personId);
+      const row = await caseRow(caseId);
+      assert.equal(row.stage, "corrections_required");
+      assert.equal(row.reviewer_id, riley.personId);
+      assert.equal(row.preparer_id, f.preparerId);
+      assert.deepEqual(await reviews(caseId), reviewsBefore, "the finished review is untouched");
+      assert.equal(reviewsBefore[0].reviewer_person_id, f.reviewerId);
+      assert.deepEqual(await f.clientMessages(caseId), messagesBefore, "no client line");
+      assert.deepEqual(await assignEvents(caseId), [
+        {
+          actor_person_id: f.siteCoordinatorId,
+          detail: { slot: "reviewer", personId: riley.personId, previousPersonId: f.reviewerId },
+        },
+      ]);
+      await f.act(f.preparer, caseId, "RESUBMIT_REVIEW", { questionnaire: PREPARER, resolution: RESOLUTION });
+      const after = await caseRow(caseId);
+      assert.equal(after.stage, "reviewing");
+      assert.equal(after.reviewer_id, riley.personId);
+      assert.deepEqual(
+        (await reviews(caseId)).map((review) => [
+          review.reviewer_person_id,
+          review.status,
+          Number(review.preparation_version),
+        ]),
+        [
+          [f.reviewerId, "corrections_requested", 1],
+          [riley.personId, "active", 2],
+        ],
+      );
+      await assert.rejects(
+        () => f.act(f.reviewer, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER }),
+        rejected("FORBIDDEN"),
+      );
+      await f.act(riley.client, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER });
+      assert.equal((await caseRow(caseId)).stage, "review_approved");
+    });
+
+    // The kept reviewer still holds the case, so they can't be removed.
+    await t.test("the kept reviewer has open work during corrections", async () => {
+      const mina = await f.staff({ key: "mina_kept", name: "Mina Strand", capabilities: ["review"] });
+      const caseId = await f.preparedCase();
+      await f.act(mina.client, caseId, "CLAIM_REVIEW", {});
+      await f.act(mina.client, caseId, "REQUEST_CORRECTIONS", { findings: FINDINGS });
+      const client = (
+        await f.sql("select client_number from public.cases where workspace_id=$1 and id=$2", [f.workspaceId, caseId])
+      ).rows[0].client_number;
+      assert.deepEqual(
+        (await f.sql("select needs,label from vitally_private.open_work($1,$2)", [f.workspaceId, mina.personId])).rows,
+        [{ needs: "review", label: `reviewing client ${client}` }],
+      );
+      const before = await caseState(caseId);
+      const actionId = randomUUID();
+      const { rows } = await f.sql(
+        "select revision from public.volunteer_profiles where workspace_id=$1 and person_id=$2",
+        [f.workspaceId, mina.personId],
+      );
+      const { error } = await f.siteCoordinator.rpc("vitally_remove_from_roster", {
+        p_action_id: actionId,
+        p_volunteer_id: mina.personId,
+        p_expected_revision: Number(rows[0].revision),
+      });
+      assert.equal(error?.code, "VT004");
+      assert.equal(error.message, "OPEN_WORK");
+      assert.deepEqual(JSON.parse(error.details), [`reviewing client ${client}`]);
+      assert.equal(await f.receiptsFor(actionId), 0, "no receipt is stored");
+      assert.deepEqual(await caseState(caseId), before, "the case is unchanged");
     });
 
     // A preparer handover during review keeps the stage and the review: the

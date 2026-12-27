@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import {
   createDatabaseFixture,
   applyArgs,
+  contactArgs,
+  editContactArgs,
   rejected,
   SAMPLE_CONTACT,
   PREPARER,
@@ -118,11 +120,11 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           questionnaire: PREPARER,
           resolution: "Corrected and rechecked in external software.",
         });
+        // The case is back with its reviewer (074), so there is nothing to claim.
         await assert.rejects(
           f.act(f.siteCoordinator, id, "CLAIM_REVIEW", {}),
-          (error) => error.code === "INELIGIBLE",
+          (error) => error.code === "INVALID_TRANSITION",
         );
-        await f.act(f.reviewer, id, "CLAIM_REVIEW", {});
         await f.act(f.reviewer, id, "APPROVE_REVIEW", { questionnaire: REVIEWER });
         const c = await f.readStaffCase(id);
         assert.equal(c.stage, "review_approved");
@@ -171,7 +173,6 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
             "CLAIM_REVIEW",
             "REQUEST_CORRECTIONS",
             "RESUBMIT_REVIEW",
-            "CLAIM_REVIEW",
             "APPROVE_REVIEW",
           ],
         );
@@ -194,6 +195,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
         assert.deepEqual(detailOf(c, "RESUBMIT_REVIEW"), {
           reviewId: c.reviews[0].id,
           preparationVersion: 2,
+          reviewerPersonId: f.reviewerId,
         });
         assert.deepEqual(detailOf(c, "APPROVE_REVIEW"), {
           reviewId: c.reviews[1].id,
@@ -203,10 +205,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           c.internalHistory
             .filter((entry) => entry.action === "CLAIM_REVIEW")
             .map((entry) => entry.detail),
-          [
-            { reviewId: c.reviews[0].id, reviewerPersonId: f.reviewerId },
-            { reviewId: c.reviews[1].id, reviewerPersonId: f.reviewerId },
-          ],
+          [{ reviewId: c.reviews[0].id, reviewerPersonId: f.reviewerId }],
         );
         // The client is told milestones in plain language, never findings.
         assert.deepEqual(
@@ -220,7 +219,6 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
             "CLAIM_REVIEW",
             "REQUEST_CORRECTIONS",
             "RESUBMIT_REVIEW",
-            "CLAIM_REVIEW",
             "APPROVE_REVIEW",
           ],
         );
@@ -259,17 +257,22 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
         assert.equal(staff.reviews[0].status, "approved");
         assert.equal(staff.reviews[0].clientContactStatus, "completed");
         assert.equal(staff.reviewerId, f.reviewerId);
-        // A different reviewer may take the resubmitted version.
+        // An admin may give the case to a different reviewer during corrections,
+        // who then takes the resubmitted version.
         const redo = await correctedCase(f, f.reviewer);
+        await f.act(f.siteCoordinator, redo, "ASSIGN_CASE", {
+          slot: "reviewer",
+          personId: riley.personId,
+          expectedHolderId: f.reviewerId,
+        });
         await f.act(f.preparer, redo, "RESUBMIT_REVIEW", {
           questionnaire: PREPARER,
           resolution: RESOLUTION,
         });
         staff = await f.readStaffCase(redo);
-        assert.equal(staff.stage, "review_ready");
-        assert.equal(staff.reviewerId, null);
+        assert.equal(staff.stage, "reviewing");
+        assert.equal(staff.reviewerId, riley.personId);
         assert.equal(staff.preparationVersion, 2);
-        await f.act(riley.client, redo, "CLAIM_REVIEW", {});
         await f.act(riley.client, redo, "APPROVE_REVIEW", { questionnaire: REVIEWER });
         staff = await f.readStaffCase(redo);
         assert.equal(staff.stage, "review_approved");
@@ -352,15 +355,15 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           () => f.act(f.reviewer, held, "APPROVE_REVIEW", { questionnaire: REVIEWER }),
           rejected("INVALID_TRANSITION"),
         );
-        // Corrections leave preparation alone and hand the case back.
+        // Corrections leave preparation alone and keep the reviewer (074).
         const corrected = await f.readStaffCase(held);
         assert.equal(corrected.stage, "corrections_required");
-        assert.equal(corrected.reviewerId, null);
+        assert.equal(corrected.reviewerId, f.reviewerId);
         assert.equal(corrected.preparerId, f.preparerId);
         assert.deepEqual(corrected.participants, [f.preparerId]);
         assert.equal(corrected.preparationVersion, 1);
         await refusedByStage(f, held, ["RESUBMIT_REVIEW"]);
-        // The answered attempt stays as history, and version 2 needs a claim
+        // The answered attempt stays as history, and version 2 opens an attempt
         // of its own: nothing carries the old attempt forward.
         await f.act(f.preparer, held, "RESUBMIT_REVIEW", {
           questionnaire: PREPARER,
@@ -370,12 +373,11 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
         assert.equal(resubmitted.preparationVersion, 2);
         assert.deepEqual(
           resubmitted.reviews.map((review) => review.status),
-          ["corrections_requested"],
+          ["corrections_requested", "active"],
         );
         // An attempt opened against an older version decides nothing, even in
         // its own reviewer's hands. The stage rules keep the two in step, so
         // the mismatch is forced through the privileged connection.
-        await f.act(riley.client, held, "CLAIM_REVIEW", {});
         await f.sql(
           "update public.cases set preparation_version=preparation_version+1 where id=$1",
           [held],
@@ -384,7 +386,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           for (const type of ["APPROVE_REVIEW", "REQUEST_CORRECTIONS"])
             await assert.rejects(
               () =>
-                f.act(riley.client, held, type, REVIEW_PAYLOADS[type]),
+                f.act(f.reviewer, held, type, REVIEW_PAYLOADS[type]),
               rejected("INVALID_TRANSITION"),
               `${type} at a stale preparation version`,
             );
@@ -394,7 +396,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
             [held],
           );
         }
-        await f.act(riley.client, held, "APPROVE_REVIEW", { questionnaire: REVIEWER });
+        await f.act(f.reviewer, held, "APPROVE_REVIEW", { questionnaire: REVIEWER });
         assert.equal((await f.readStaffCase(held)).stage, "review_approved");
       },
     );
@@ -744,6 +746,294 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
   }
 });
 
+// Migration 074 (OpenSpec change keep-reviewer-through-corrections): the
+// reviewer keeps the case while it is corrected, can read but not change it,
+// and gets it back when the preparer resubmits.
+test("the reviewer keeps the case through corrections", async (t) => {
+  const f = await createDatabaseFixture();
+  try {
+    await f.setClientDocumentsLink();
+    const riley = await f.staff({ key: "riley", name: "Riley", capabilities: ["review"] });
+    const resubmit = (caseId) =>
+      f.act(f.preparer, caseId, "RESUBMIT_REVIEW", { questionnaire: PREPARER, resolution: RESOLUTION });
+    const reviewRows = (staff) => staff.reviews.map((r) => [r.reviewerId, r.status, r.preparationVersion]);
+    // One vitally_apply_action at the case's current revision, with a known
+    // action id. Resolves with the raw {data, error}.
+    const send = async (client, caseId, type, payload, actionId = randomUUID()) => {
+      const { revision } = await f.readStaffCase(caseId);
+      return client.rpc("vitally_apply_action", applyArgs({ actionId, caseId, revision, type, payload }));
+    };
+    const labelNamed = async (name) =>
+      (
+        await f.sql("insert into public.case_labels(workspace_id,name,color) values($1,$2,'green') returning id", [
+          f.workspaceId,
+          name,
+        ])
+      ).rows[0].id;
+    const labelId = await labelNamed("Corrections check");
+    const contactsOf = async (caseId, personId) =>
+      (
+        await f.sql(
+          "select count(*)::int as n from public.contact_log where workspace_id=$1 and case_id=$2 and logged_by_person_id=$3",
+          [f.workspaceId, caseId, personId],
+        )
+      ).rows[0].n;
+    const labelOn = async (caseId) =>
+      (
+        await f.sql("select active from public.case_label_links where workspace_id=$1 and case_id=$2 and label_id=$3", [
+          f.workspaceId,
+          caseId,
+          labelId,
+        ])
+      ).rows[0]?.active ?? false;
+    // Everything the reviewer's edits could write for one case.
+    const written = async (caseId) => {
+      const out = { cases: (await f.sql("select * from public.cases where id=$1", [caseId])).rows };
+      for (const table of [
+        "case_contacts",
+        "case_materials",
+        "case_document_cards",
+        "case_label_links",
+        "contact_log",
+        "contact_log_versions",
+        "case_events",
+      ])
+        out[table] = (
+          await f.sql(
+            `select to_jsonb(r.*) as record from public.${table} r where r.workspace_id=$1 and r.case_id=$2 order by to_jsonb(r.*)::text`,
+            [f.workspaceId, caseId],
+          )
+        ).rows;
+      return out;
+    };
+    // The seven changes the rule covers, each sent straight to its RPC.
+    const editsBy = (client, caseId, contactId) => [
+      ["UPDATE_CONTACT", (id) => send(client, caseId, "UPDATE_CONTACT", { bestContactNote: "after 5" }, id)],
+      ["RECORD_MATERIALS", (id) => send(client, caseId, "RECORD_MATERIALS", { received: ["photo_id"] }, id)],
+      [
+        "SET_DOCUMENT_CARD",
+        (id) => send(client, caseId, "SET_DOCUMENT_CARD", { slotId: "photo_id.tp", status: "received" }, id),
+      ],
+      [
+        "SET_DOCUMENT_GROUP",
+        (id) => send(client, caseId, "SET_DOCUMENT_GROUP", { slotId: "w2.household", group: "needed" }, id),
+      ],
+      ["vitally_set_case_label", (id) => f.setCaseLabel(client, caseId, labelId, true, id)],
+      [
+        "vitally_log_contact",
+        (id) => client.rpc("vitally_log_contact", contactArgs({ actionId: id, caseId, entry: SAMPLE_CONTACT() })),
+      ],
+      [
+        "vitally_edit_contact",
+        (id) =>
+          client.rpc(
+            "vitally_edit_contact",
+            editContactArgs({
+              actionId: id,
+              contactId,
+              revision: 1,
+              entry: { ...SAMPLE_CONTACT(), note: "A fictional second thought." },
+            }),
+          ),
+      ],
+    ];
+
+    await t.test("the reviewer is kept, and nobody can claim it", async () => {
+      const id = await correctedCase(f);
+      const staff = await f.readStaffCase(id);
+      assert.equal(staff.stage, "corrections_required");
+      assert.equal(staff.reviewerId, f.reviewerId);
+      assert.equal(staff.preparerId, f.preparerId);
+      assert.deepEqual(reviewRows(staff), [[f.reviewerId, "corrections_requested", 1]]);
+      assert.equal(staff.reviews[0].findings, FINDINGS);
+      await assert.rejects(f.act(riley.client, id, "CLAIM_REVIEW", {}), rejected("INVALID_TRANSITION"));
+      assert.deepEqual(await f.readStaffCase(id), staff, "the case is unchanged");
+    });
+
+    await t.test("a resubmitted case goes back to the same reviewer", async () => {
+      const id = await correctedCase(f);
+      await resubmit(id);
+      const staff = await f.readStaffCase(id);
+      assert.equal(staff.stage, "reviewing");
+      assert.equal(staff.reviewerId, f.reviewerId);
+      assert.equal(staff.preparationVersion, 2);
+      assert.deepEqual(reviewRows(staff), [
+        [f.reviewerId, "corrections_requested", 1],
+        [f.reviewerId, "active", 2],
+      ]);
+      assert.equal(detailOf(staff, "RESUBMIT_REVIEW").reviewerPersonId, f.reviewerId);
+      await f.act(f.reviewer, id, "APPROVE_REVIEW", { questionnaire: REVIEWER });
+      assert.equal((await f.readStaffCase(id)).stage, "review_approved");
+    });
+
+    await t.test("a second round comes back again", async () => {
+      const id = await correctedCase(f);
+      await resubmit(id);
+      await f.act(f.reviewer, id, "REQUEST_CORRECTIONS", { findings: "A second fictional finding." });
+      await resubmit(id);
+      const staff = await f.readStaffCase(id);
+      assert.equal(staff.stage, "reviewing");
+      assert.equal(staff.reviewerId, f.reviewerId);
+      assert.equal(staff.preparationVersion, 3);
+      assert.deepEqual(reviewRows(staff), [
+        [f.reviewerId, "corrections_requested", 1],
+        [f.reviewerId, "corrections_requested", 2],
+        [f.reviewerId, "active", 3],
+      ]);
+      assert.deepEqual(
+        staff.reviews.map((r) => r.findings),
+        [FINDINGS, "A second fictional finding.", null],
+      );
+    });
+
+    // The safety net: a roster save, a removal or Deactivate that would cause
+    // these is refused with OPEN_WORK (tests/database-volunteer-roster.mjs),
+    // so the state is set up directly.
+    const waitsForAnyone = async (id, label) => {
+      await resubmit(id);
+      const staff = await f.readStaffCase(id);
+      assert.equal(staff.stage, "review_ready", label);
+      assert.equal(staff.reviewerId, null, label);
+      assert.equal(staff.preparationVersion, 2, label);
+      assert.deepEqual(
+        staff.reviews.map((r) => r.status),
+        ["corrections_requested"],
+        `${label}: no active review`,
+      );
+      assert.equal(detailOf(staff, "RESUBMIT_REVIEW").reviewerPersonId, null, label);
+      await f.act(riley.client, id, "CLAIM_REVIEW", {});
+      assert.equal((await f.readStaffCase(id)).reviewerId, riley.personId, label);
+    };
+    await t.test(
+      "an uncleared reviewer, a reviewer without the role, a deactivated account and a participant each send it to Pending review",
+      async () => {
+        const setEntry = (set, personId) =>
+          f.sql(
+            `update public.roster_entries r set ${set} from public.workspaces w
+              where w.id=r.workspace_id and r.season=w.current_season and r.workspace_id=$1 and r.person_id=$2`,
+            [f.workspaceId, personId],
+          );
+        const states = [
+          ["uncleared", "una", (person) => setEntry("is_new=true,photo_id_checked_at=null", person)],
+          ["without the role", "wes", (person) => setEntry("roles=array['greeter']", person)],
+          [
+            "deactivated",
+            "dee",
+            (person) =>
+              f.sql(
+                "update public.accounts set status='deactivated',deactivated_at=now() where workspace_id=$1 and person_id=$2",
+                [f.workspaceId, person],
+              ),
+          ],
+          [
+            "a participant",
+            "pat",
+            (person, id) =>
+              f.sql(
+                "insert into public.preparation_participants(workspace_id,case_id,person_id) values($1,$2,$3)",
+                [f.workspaceId, id, person],
+              ),
+          ],
+        ];
+        for (const [label, key, setUp] of states) {
+          const member = await f.staff({ key, name: `Reviewer ${key}`, capabilities: ["review"] });
+          const id = await correctedCase(f, member.client);
+          const { rowCount } = await setUp(member.personId, id);
+          assert.equal(rowCount, 1, `${label}: the state is set up`);
+          assert.equal((await f.readStaffCase(id)).reviewerId, member.personId, label);
+          await waitsForAnyone(id, label);
+        }
+      },
+    );
+
+    await t.test("a case in corrections with no reviewer goes to Pending review", async () => {
+      const id = await correctedCase(f);
+      await f.sql("update public.cases set reviewer_id=null where id=$1", [id]);
+      await waitsForAnyone(id, "no reviewer");
+    });
+
+    await t.test("the reviewer can't change a case in corrections, until it comes back", async () => {
+      const id = await reviewingCase(f);
+      const { contactId } = await f.logContact(f.reviewer, id, SAMPLE_CONTACT());
+      await f.act(f.reviewer, id, "REQUEST_CORRECTIONS", { findings: FINDINGS });
+      const before = await written(id);
+      for (const [name, run] of editsBy(f.reviewer, id, contactId)) {
+        const actionId = randomUUID();
+        const { error } = await run(actionId);
+        assert.equal(error?.code, "VT001", name);
+        assert.equal(error.message, "FORBIDDEN", name);
+        assert.equal(await f.receiptsFor(actionId), 0, `${name}: no receipt`);
+      }
+      assert.deepEqual(await written(id), before, "nothing is written");
+      // They still read it, contact details included.
+      for (const [table, column] of [["cases", "id"], ["case_contacts", "case_id"], ["contact_log", "case_id"]]) {
+        const read = await f.reviewer.from(table).select(column).eq(column, id);
+        assert.equal(read.error, null, table);
+        assert.equal(read.data.length, 1, `the reviewer reads ${table}`);
+      }
+      // The same seven changes are accepted once the case is theirs again.
+      await resubmit(id);
+      for (const [name, run] of editsBy(f.reviewer, id, contactId)) {
+        const { error } = await run(randomUUID());
+        assert.equal(error, null, `${name} after the resubmission`);
+      }
+    });
+
+    await t.test("the preparer and a reviewer with the Admin role still can", async () => {
+      const ada = await f.staff({
+        key: "ada",
+        name: "Ada Quill",
+        capabilities: ["prepare", "review", "admin", "followup"],
+      });
+      const id = await correctedCase(f, ada.client);
+      assert.equal((await f.readStaffCase(id)).reviewerId, ada.personId);
+      for (const [client, personId, on] of [
+        [f.preparer, f.preparerId, true],
+        [ada.client, ada.personId, false],
+      ]) {
+        await f.logContact(client, id, SAMPLE_CONTACT());
+        assert.equal(await contactsOf(id, personId), 1);
+        const { error } = await f.setCaseLabel(client, id, labelId, on);
+        assert.equal(error, null);
+        assert.equal(await labelOn(id), on);
+      }
+      await f.act(f.preparer, id, "SET_DOCUMENT_CARD", { slotId: "photo_id.tp", status: "received" });
+      await f.act(ada.client, id, "SET_DOCUMENT_CARD", { slotId: "photo_id.tp", status: "verified" });
+    });
+
+    await t.test("a lost reply returns the stored result", async () => {
+      const id = await reviewingCase(f);
+      const labelAction = randomUUID();
+      const saved = await f.setCaseLabel(f.reviewer, id, labelId, true, labelAction);
+      assert.equal(saved.error, null);
+      await f.act(f.reviewer, id, "REQUEST_CORRECTIONS", { findings: FINDINGS });
+      const again = await f.setCaseLabel(f.reviewer, id, labelId, true, labelAction);
+      assert.equal(again.error, null);
+      assert.deepEqual(again.data, saved.data);
+      const labelEvents = (await f.readStaffCase(id)).internalHistory.filter((e) => e.action === "ADD_CASE_LABEL");
+      assert.equal(labelEvents.length, 1);
+
+      const args = applyArgs({
+        caseId: id,
+        revision: (await f.readStaffCase(id)).revision,
+        type: "RESUBMIT_REVIEW",
+        payload: { questionnaire: PREPARER, resolution: RESOLUTION },
+      });
+      const first = await f.preparer.rpc("vitally_apply_action", args);
+      assert.equal(first.error, null);
+      const replay = await f.preparer.rpc("vitally_apply_action", args);
+      assert.equal(replay.error, null);
+      assert.deepEqual(replay.data, first.data);
+      const staff = await f.readStaffCase(id);
+      assert.equal(staff.preparationVersion, 2);
+      assert.equal(staff.reviews.filter((r) => r.status === "active").length, 1);
+      assert.equal(await f.receiptsFor(args.p_action_id), 1);
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 test("review submission waits for documents, not for office contact", async (t) => {
   const f = await createDatabaseFixture();
   try {
@@ -953,7 +1243,7 @@ test("review submission waits for documents, not for office contact", async (t) 
           resolution: RESOLUTION,
         });
         const staff = await f.readStaffCase(caseId);
-        assert.equal(staff.stage, "review_ready");
+        assert.equal(staff.stage, "reviewing");
         assert.equal(staff.preparationVersion, 2);
         assert.equal(staff.reviews[0].resolution, RESOLUTION);
         assert.equal(staff.reviews[0].status, "corrections_requested");
