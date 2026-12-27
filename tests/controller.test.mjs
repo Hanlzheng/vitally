@@ -8577,6 +8577,86 @@ function holdNextPostedRead(store) {
   return { release: (error = null) => release(error) };
 }
 
+// The confirmation is drawn from the row as it was when it opened. A refresh
+// stores the new rows before its last reads, so the screen can be behind.
+for (const { type, opened, now } of [
+  { type: "DELETE", opened: { status: "draft", revision: 1 }, now: { status: "posted", revision: 2 } },
+  { type: "POST", opened: { status: "unpublished", revision: 3 }, now: { status: "unpublished", revision: 4 } },
+  { type: "UNPUBLISH", opened: { status: "posted", revision: 3 }, now: { status: "posted", revision: 4 } },
+])
+  test(`posted updates: ${type} confirmed at a revision the dialog never showed sends nothing`, async () => {
+    const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", opened)] });
+    controller.openDialog("delete-update", { updateId: "u-1", revision: opened.revision });
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    store.myCheckIn = async () => {
+      await gate;
+      return { canCheckIn: false, open: null };
+    };
+    Object.assign(store.postedUpdates[0], now);
+    const refreshing = controller.refresh();
+    for (let i = 0; i < 100 && controller.getState().postedUpdates[0].revision !== now.revision; i += 1)
+      await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(controller.getState().postedUpdates[0].revision, now.revision, "stored, while the refresh is still out");
+    const context = controller.getState().dialogContext;
+    assert.equal(await controller.updateAction("u-1", type, { shownRevision: context.revision }), null);
+    assert.equal(callCount(store, "updateAction"), 0, "no request");
+    assert.equal(controller.getState().busy, false);
+    assert.equal(controller.getState().dialog, "delete-update", "still open, to say it changed");
+    release();
+    await refreshing;
+    // Opened again, it shows what is there now, and goes through.
+    assert.notEqual(await controller.updateAction("u-1", type, { shownRevision: now.revision }), null);
+    assert.equal(store.updateRequests.at(-1).expectedRevision, now.revision);
+    controller.stop();
+  });
+
+test("posted updates: a confirmation whose answer was lost resends the same request", async () => {
+  const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", { revision: 3 })] });
+  store.failUpdateAction = domainError("OFFLINE");
+  assert.equal(await controller.updateAction("u-1", "DELETE", { shownRevision: 3 }), null);
+  const first = store.updateRequests.at(-1);
+  assert.equal((await controller.updateAction("u-1", "DELETE", { shownRevision: 3 })).status, "deleted");
+  assert.equal(callCount(store, "updateAction"), 2);
+  assert.equal(store.updateRequests.at(-1), first, "the same request object");
+  controller.stop();
+});
+
+test("posted updates: an action stays busy until its own re-read is in, so its confirmation never looks changed by someone else", async () => {
+  const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1", { status: "unpublished", revision: 3 })] });
+  const feed = store.getUpdates;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let reached;
+  const asked = new Promise((resolve) => {
+    reached = resolve;
+  });
+  store.getUpdates = async () => {
+    reached();
+    await gate;
+    return feed();
+  };
+  const act = store.updateAction;
+  store.updateAction = async (request) => {
+    const receipt = await act(request);
+    Object.assign(store.postedUpdates[0], { status: "posted", revision: 4 });
+    return receipt;
+  };
+  const publishing = controller.updateAction("u-1", "POST", { shownRevision: 3 });
+  await asked;
+  // The table is read, the feed isn't: anything drawn now is still this press.
+  assert.equal(controller.getState().postedUpdates[0].revision, 4);
+  assert.equal(controller.getState().busy, true);
+  release();
+  assert.equal((await publishing).status, "posted");
+  assert.equal(controller.getState().busy, false);
+  controller.stop();
+});
+
 test("posted updates: a table read answered after a newer one changes nothing", async () => {
   const { store, controller } = await onUpdatesScreen({ postedUpdates: [postedRow("u-1"), postedRow("u-2")] });
   // Opening Delete starts a read; the delete and its own re-read finish first.

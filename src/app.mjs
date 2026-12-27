@@ -2758,7 +2758,10 @@ if (!config?.configured) {
         // table read again behind it.
         const type = { "confirm-unpublish-update": "UNPUBLISH", "confirm-publish-update": "POST", "confirm-delete-update": "DELETE" }[action];
         const from = controller.getState().postedUpdates.find((entry) => entry?.id === target.dataset.id)?.status;
-        const text = actionToast(type, await controller.updateAction(target.dataset.id, type), from);
+        // Checked again now: the row can be newer than the dialog on screen.
+        const shownRevision = controller.getState().dialogContext?.revision ?? null;
+        const receipt = await controller.updateAction(target.dataset.id, type, { shownRevision });
+        const text = actionToast(type, receipt, from);
         if (text) {
           closeDialog("#posted-updates-title");
           notify("success", text, by);

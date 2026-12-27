@@ -3431,11 +3431,19 @@ export function createController({
   // A table action: POST (a draft, or an unpublished update again), UNPUBLISH
   // (a posted update) or DELETE (any of them), with the revision the table shows. Resolves to the receipt,
   // or null. A lost answer is kept and resent unchanged, as a save is.
-  async function updateAction(id, type) {
+  // `shownRevision`: the one a confirmation was opened at. The row can have
+  // moved on without the screen being drawn again (a refresh stores its rows
+  // before its last reads), and then nothing is sent: the redraw says it
+  // changed. A kept request is for the row's own revision, so a resend passes.
+  async function updateAction(id, type, { shownRevision = null } = {}) {
     if (state.busy || !staffWindow() || !UPDATE_ACTIONS.includes(type)) return null;
     const row = state.postedUpdates.find((entry) => entry?.id === id);
     if (!row) {
       noteFailure({ code: "NOT_FOUND" }, { message: STAFF_UPDATE_GONE_MESSAGE });
+      show();
+      return null;
+    }
+    if (shownRevision !== null && Number(shownRevision) !== Number(row.revision)) {
       show();
       return null;
     }
@@ -3456,11 +3464,14 @@ export function createController({
       await noteUpdateFailure(error);
       return null;
     }
-    state.busy = false;
     noteConnected();
     // The form held that update at its old revision: it is done with.
     if (state.updateEditing?.id === id) resetUpdateForm();
+    // Busy until the re-read is in: a redraw meanwhile must not take this
+    // window's own change for somebody else's.
     await afterUpdateWrite();
+    state.busy = false;
+    show();
     return result ?? { status: type };
   }
 

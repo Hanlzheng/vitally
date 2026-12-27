@@ -665,10 +665,25 @@ test("a confirmation whose update changed offers nothing", () => {
     ["delete-update", changed("delete-update", { revision: 3 }, 2)],
     // Opened to delete a draft that another admin has posted since.
     ["delete-update", changed("delete-update", { status: "posted", revision: 2 }, 1)],
+    ["unpublish-update", changed("unpublish-update", { revision: 3 }, 2)],
   ]) {
     assert.match(html, /This update changed while this was open\. Close this and check the table\./, name);
     assert.match(html, /data-action="close-dialog"[^>]*>Close<\/button>/, name);
-    assert.doesNotMatch(html, /confirm-(publish|delete)-update/, name);
+    assert.doesNotMatch(html, /confirm-(unpublish|publish|delete)-update/, name);
+  }
+});
+
+test("a confirmation doesn't call this window's own action a change while it runs", () => {
+  for (const [name, action, status] of [
+    ["publish-update", "confirm-publish-update", "posted"],
+    ["unpublish-update", "confirm-unpublish-update", "unpublished"],
+    ["delete-update", "confirm-delete-update", "posted"],
+  ]) {
+    const html = dialog(
+      adminState({ dialog: name, dialogContext: { updateId: "r-1", revision: 2 }, postedUpdates: [row({ status, revision: 3 })], busy: true }),
+    );
+    assert.doesNotMatch(html, /This update changed while this was open/, name);
+    assert.match(html, new RegExp(`data-action="${action}" data-id="r-1" disabled`), name);
   }
 });
 
@@ -776,5 +791,7 @@ test("app.mjs opens a confirmation at the row's revision, and reads the row's st
   // Delete's counts are read again, after its dialog is up.
   assert.match(open, /openDialog\([\s\S]*if \(action === "open-delete-update"\) void controller\.loadPostedUpdates\(\);/);
   const confirm = between('case "confirm-unpublish-update"', 'case "open-update-people"');
-  assert.match(confirm, /const from = [\s\S]*?\.status;[\s\S]*actionToast\(type, await controller\.updateAction\(target\.dataset\.id, type\), from\)/);
+  assert.match(confirm, /const from = [\s\S]*?\.status;[\s\S]*actionToast\(type, receipt, from\)/);
+  // The revision the dialog showed goes with it.
+  assert.match(confirm, /const shownRevision = [^;]*dialogContext\?\.revision[^;]*;[\s\S]*updateAction\(target\.dataset\.id, type, \{ shownRevision \}\)/);
 });

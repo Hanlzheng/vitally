@@ -832,17 +832,20 @@ export function dialog(state) {
   // Posted updates (change add-posted-updates): the who-has-read list and
   // the confirmations, each for the row it was opened from.
   const update = (state.postedUpdates ?? []).find((entry) => entry?.id === state.dialogContext?.updateId) ?? null;
-  // Publish again and Delete are for the row at the revision they opened with:
-  // a draft's Delete must not become a posted update's while it is open.
+  // A confirmation is for the row at the revision it opened with: a draft's
+  // Delete must not become a posted update's while it is open. While busy the
+  // change can be this window's own, and the confirm button is disabled.
   const openedAt = state.dialogContext?.revision ?? null;
-  const updateChanged = update !== null && openedAt !== null && Number(openedAt) !== Number(update.revision);
+  const updateChanged = !state.busy && update !== null && openedAt !== null && Number(openedAt) !== Number(update.revision);
   if (state.dialog === "update-people") {
     title = update ? `Who has read “${update.title}”` : "Who has read it";
     body = update ? renderUpdatePeople(update) : updateGoneBody();
   }
   if (state.dialog === "unpublish-update") {
     title = "Unpublish this update?";
-    body = update ? unpublishConfirm(update, { busy: state.busy }) : updateGoneBody();
+    if (!update) body = updateGoneBody();
+    else if (updateChanged) body = updateChangedBody();
+    else body = unpublishConfirm(update, { busy: state.busy });
   }
   if (state.dialog === "publish-update") {
     title = "Publish this update again?";
