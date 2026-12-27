@@ -1087,26 +1087,6 @@ shorthands in the table:
 | `SAVE_PREPARER_FIELDS` | Staff + person (the person must have `prepare`, `INELIGIBLE` otherwise) | `preparing`, `corrections_required` | Current preparer; `basedOnVersion` equals the stored version (0 when there is no row), else `CONFLICT`; the year is before the season and a household row has a member | Replaces the whole set in `preparer_shaded_fields` and adds 1 to its version; the history lists the changed keys | No |
 | `ASSIGN_CASE` | Staff + `admin` person (046) | Preparer slot: `preparation_ready` with no preparer (Assign), or `preparing`, `corrections_required`, `review_ready`, `reviewing` (Reassign); reviewer slot: `review_ready` with no reviewer (Assign), or `reviewing`, `corrections_required` (074) (Reassign) | The slot's holder must be `expectedHolderId` (null for an empty slot), else `CONFLICT` whatever the revision, so an Assign never becomes a Reassign; naming the current holder again is `INVALID_TRANSITION`; the person is in the case's workspace (`FORBIDDEN`), cleared and has the slot's effective capability, `prepare` or `review` (an uncleared or incapable person is `INELIGIBLE`; `NOT_CLEARED` is only for an uncleared caller); a reviewer must pass `require_review_eligibility` and a preparer must not be the case's reviewer (`SELF_REVIEW`) | Sets `preparer_id` or `reviewer_id`; for the preparer slot only, adds a `preparation_participants` row (if not there), so a former preparer can never review; Assign also moves the stage as the person's own claim does (→ `preparing` or `reviewing`) and, for a reviewer, opens an `active` review; Reassign keeps the stage and the case's work, and passes the active review to the new reviewer (at `corrections_required` there is none: only `reviewer_id` changes, and the finished review keeps the person who wrote it). Nothing else is written | Assign only (the claim's line); Reassign adds none. The case event carries `{slot, personId, previousPersonId}`; the history reads "assigned <person> as preparer\|reviewer (was <previous>)" |
 
-### Who can change a case at each stage
-
-"Edit" means contact details, materials, document cards and groups, labels, logging a contact and
-editing one's own contact entries. Office means a person with `admin` or `followup`. Each stage's
-own actions keep the checks in the table above.
-
-| Stage | Preparer | Reviewer | Office |
-| --- | --- | --- | --- |
-| Filing in progress | Edit; request and verify documents; shaded section; send to review | none yet | Edit; assign |
-| Pending review | Edit | none yet | Edit; assign |
-| Review in progress | Edit | Edit; ask for corrections; approve | Edit; reassign either |
-| **Corrections in progress** | Edit; request and verify documents; shaded section; resubmit | **Read only** (074) | Edit; reassign either |
-| Ready to exit to Accepted | Edit | Edit; record the review call | Edit |
-| Closed | Contact details, materials and contacts; no labels or document cards | the same | the same |
-
-What a person can do through another role does not change: a reviewer who also has the Admin role
-keeps every edit during corrections. Assigning and reassigning need `admin`. The browser mirrors the
-read-only rule with `readsOnly` and `canEditCase` in
-[`src/intake-catalogue.mjs`](../../src/intake-catalogue.mjs).
-
 Payload shapes are whitelisted exactly in `vitally_private.check_payload`; an extra key is a
 `VALIDATION` error, not ignored. The browser builds them in
 [`src/case-actions.mjs`](../../src/case-actions.mjs). Summary:
@@ -1145,6 +1125,26 @@ Payload shapes are whitelisted exactly in `vitally_private.check_payload`; an ex
 Assistance items have their own two actions through `vitally_assistance_action`: `CLAIM` (item
 `open` → `assigned`, needs `assist`, no note) and `RESOLVE` (`assigned` → `resolved`, only the
 assignee, note required). They write no case history.
+
+### Who can change a case at each stage
+
+"Edit" means contact details, materials, document cards and groups, labels, logging a contact and
+editing one's own contact entries. Office means a person with `admin` or `followup`. Each stage's
+own actions keep the checks in the first table of this section.
+
+| Stage | Preparer | Reviewer | Office |
+| --- | --- | --- | --- |
+| Filing in progress | Edit; request and verify documents; shaded section; send to review | none yet | Edit; assign |
+| Pending review | Edit | none yet | Edit; assign |
+| Review in progress | Edit | Edit; ask for corrections; approve | Edit; reassign either |
+| **Corrections in progress** | Edit; request and verify documents; shaded section; resubmit | **Read only** (074) | Edit; reassign either |
+| Ready to exit to Accepted | Edit | Edit; record the review call | Edit |
+| Closed | Contact details, materials and contacts; no labels or document cards | the same | the same |
+
+What a person can do through another role does not change: a reviewer who also has the Admin role
+keeps every edit during corrections. Assigning and reassigning need `admin`. The browser mirrors the
+read-only rule with `readsOnly` and `canEditCase` in
+[`src/intake-catalogue.mjs`](../../src/intake-catalogue.mjs).
 
 ## The shaded section of the 13614-C
 
@@ -1233,7 +1233,8 @@ when one return was accepted and the other rejected. The client's closing line c
 ## The contact log
 
 Staff record contacts (calls, texts, emails, visits) in the contact log, on any case, at any
-stage, except that a case's reviewer can't during corrections (074). It lives beside the case workflow, not inside it:
+stage, except that a case's reviewer can't during corrections unless they hold `admin` or
+`followup` (074). It lives beside the case workflow, not inside it:
 
 - **Its own functions.** `vitally_log_contact` and `vitally_edit_contact` do not go through
   `vitally_apply_action`. The log needs none of the case lifecycle, and leaving the shared action

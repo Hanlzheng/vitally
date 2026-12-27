@@ -4072,8 +4072,19 @@ const leftOpen = {
   labelMenu: { caseId: "case-a", search: "", editing: null },
   openMenu: "doc-photo-id-taxpayer",
 };
+// An open request and a received document, so that every document control is
+// drawn for whoever may use it.
+const withRequests = {
+  requests: [
+    { id: "req-open", title: "Mileage record", message: "Send it", status: "open", createdAt: "2026-10-01T12:00:00Z" },
+    { id: "req-sent", title: "Second page", message: "Send it", status: "awaiting_verification", createdAt: "2026-10-01T12:00:00Z" },
+  ],
+  documents: [{ id: "doc-1", requestId: "req-sent", filename: "demo-page-2.pdf", source: "client", createdAt: "2026-10-02T12:00:00Z" }],
+};
+// Any case action and any file input, whatever its name, and the buttons that
+// change the case or open a form that does.
 const CHANGES_THE_CASE =
-  /data-case-action="(UPDATE_CONTACT|RECORD_MATERIALS|SET_DOCUMENT_CARD|SET_DOCUMENT_GROUP|RESUBMIT_REVIEW)"|toggle-edit-contact|toggle-contact-edit|contact-new|contact-edit-c1|data-action="(mark-card|move-card|open-label-menu|toggle-case-label|create-label|edit-label)"|Remove label|id="(contact-form|label-search)"/;
+  /data-case-action=|type="file"|open-shaded-editor|toggle-edit-contact|toggle-contact-edit|contact-new|contact-edit-c1|data-action="(mark-card|move-card|open-label-menu|toggle-case-label|create-label|edit-label)"|Remove label|id="(contact-form|label-search)"/;
 const escaped = (text) => text.replaceAll("'", "&#39;");
 
 test("staffEligibility: during corrections the reviewer sees contact details and edits nothing", () => {
@@ -4089,8 +4100,20 @@ test("staffEligibility: during corrections the reviewer sees contact details and
 });
 
 test("the case page offers the reviewer no change during corrections, and keeps everything readable", () => {
-  const html = renderStaffCase(correctingCase(), MORGAN, leftOpen);
+  const html = renderStaffCase(correctingCase(withRequests), MORGAN, leftOpen);
   assert.doesNotMatch(html, CHANGES_THE_CASE);
+  // The same page draws each of these for the preparer.
+  const forPreparer = renderStaffCase(correctingCase(withRequests), ALEX, leftOpen);
+  assert.deepEqual(
+    [
+      'data-case-action="REQUEST_DOCUMENT"',
+      'data-case-action="ESCALATE_CONTACT"',
+      'data-case-action="VERIFY_DOCUMENT"',
+      'data-action="open-shaded-editor"',
+      'type="file" id="shaded-upload"',
+    ].filter((control) => !forPreparer.includes(control)),
+    [],
+  );
   // The only boxes left are the materials', and each is disabled.
   for (const box of html.match(/<input[^>]*name="received"[^>]*>/g)) assert.match(box, / disabled/);
   assert.match(html, /Fix the W-2 wages\./);

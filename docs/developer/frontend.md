@@ -224,9 +224,10 @@ compensate, all in `app.mjs` and [`ui.mjs`](../../src/ui.mjs):
   whose row disappeared gets no focus rather than another row's button.
 - **Staff form drafts.** Text typed in staff forms (reasons, notes, findings) is kept in a
   `formDrafts` map by field id and put back after each rebuild. It is cleared only for the form
-  that was submitted. An unsent tick in a staff form's checkboxes (materials, the best time, the
-  close-case confirmation) is kept the same way, as `{ checked }`; see `checkDrafts` and
-  `restoreDraft` in [`form-values.mjs`](../../src/form-values.mjs). Ticks are also dropped when
+  that was submitted, and asking for corrections also drops that case's approval form
+  (`forgetReviewDrafts`), so it comes back as first drawn with the next version. An unsent tick in
+  a staff form's checkboxes (materials, the best time, the close-case confirmation) is kept the
+  same way, as `{ checked }`; see `checkDrafts` and `restoreDraft` in [`form-values.mjs`](../../src/form-values.mjs). Ticks are also dropped when
   their form is put away unsent (the best time's Cancel, or a dialog closing). Boxes drawn from
   state (toggles with their own action, the "I have checked" box, answer forms) are not kept.
 - **In-place patches.** The sign-in countdown and the intake save indicator update their text
@@ -436,7 +437,9 @@ volunteer and office pages):
 - **Read-only during corrections.** Who may change a case they can see is `canEditCase(record,
   person)`. It is false for the case's reviewer while the preparer makes corrections, unless they
   are office staff (`readsOnly`, both in `src/intake-catalogue.mjs`). That reviewer reads the whole
-  case and gets no form or button that changes it, with one reason (`CORRECTIONS_READ_ONLY`).
+  case, and being its reviewer gives them no form or button that changes it, with one reason
+  (`CORRECTIONS_READ_ONLY`). What they hold through another role stays: a reviewer who is also an
+  Intaker still gets **Record document received** on the office case page.
 - **Materials received** (D9): the eleven `MATERIALS_ITEMS`, saved with RECORD_MATERIALS by
   anyone who passes `canEditCase`, read-only for everyone else.
 - **The draft menus** (`draftTools` in `src/staff-views.mjs`), one for each form: Draft 13614-C in

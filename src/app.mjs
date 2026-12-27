@@ -7,7 +7,7 @@ import { CASE_ACTIONS, ASSISTANCE_ACTIONS, SHADED_EDITOR, SHADED_UPLOAD, isStaff
 import { payloadFor } from "./case-actions.mjs";
 import { demoToolsFromConfig, demoToolsOn, fillForm } from "./demo-fill.mjs";
 import { trainingFromConfig } from "./training.mjs";
-import { checkDrafts, clearableFields, forgetDrafts, formValuesWithLists, holdsUnsavedInput, isCheckable, groupsToOpen, restoreDraft, textDraft } from "./form-values.mjs";
+import { checkDrafts, clearableFields, forgetDrafts, forgetReviewDrafts, formValuesWithLists, holdsUnsavedInput, isCheckable, groupsToOpen, restoreDraft, textDraft } from "./form-values.mjs";
 import { sampleAnswersFor, fictionalAnswers } from "./sample-data.mjs";
 import { checkValue, findQuestion, findSubstep, isAnswered, spouseShown, visibleAnswers } from "./intake-catalogue.mjs";
 import {
@@ -1594,7 +1594,13 @@ if (!config?.configured) {
     if (type === "RETURN_TO_SIGNING" && receipt) closeDialog("#case-title, #office-queue-title");
     if (["REQUEST_DOCUMENTS_AT_INTAKE", "PUT_ON_HOLD", "RESUME_FROM_HOLD"].includes(type) && receipt)
       closeDialog("#case-title, #office-queue-title");
-    if (type === "REQUEST_CORRECTIONS" && receipt) closeDialog("#next-step-title");
+    if (type === "REQUEST_CORRECTIONS" && receipt) {
+      // The reviewer keeps the case (074), so the approval form comes back at
+      // the next version: nothing answered about this one may refill it. Only
+      // while the drafts are still this case's.
+      if (draftsCase === caseId) forgetReviewDrafts(formDrafts);
+      closeDialog("#next-step-title");
+    }
     // The client's own withdrawal: the dialog closes, the page now reads Closed.
     if (type === "WITHDRAW") {
       if (receipt) {

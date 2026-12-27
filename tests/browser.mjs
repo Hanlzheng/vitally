@@ -3087,8 +3087,32 @@ async function runPermutation(t, roles) {
       await openCaseTab(staff, "overview");
       await act(staff, "CLAIM_REVIEW", { detail: { label: "Reviewer", value: "You" } });
       await waitForBadge(staff, "Review in progress");
+      // Part of the approval is answered first. The dialog's redraw keeps it;
+      // once corrections are asked for it is dropped (checked at version 2).
+      await waitForQuiet(staff);
+      const approvalAnswers = () =>
+        staff.evaluate(() =>
+          [...document.querySelectorAll('[id^="field-rev-"]')].map((field) => [
+            field.id,
+            ["checkbox", "radio"].includes(field.type) ? field.checked : field.value,
+          ]),
+        );
+      const untouchedApproval = await approvalAnswers();
+      assert.ok(untouchedApproval.length > 0, "the approval form has no fields");
+      await fillReviewer(staff, {
+        paForgiveness: "eligible",
+        wentOver: "yes",
+        exit: { "local.SIT": { result: "owe", amount: "12.00" } },
+        remarks: SHORT_REMARKS,
+      });
       // Corrections are asked for in a dialog; its form is the payload.
       await clickAction(staff, "open-request-corrections");
+      await staff.locator(".modal").waitFor({ state: "visible", timeout: RENDER_MS });
+      assert.equal(
+        await staff.locator(fieldIdOf("rev", "local.SIT.amount")).inputValue(),
+        "12.00",
+        "opening the corrections dialog took the half-filled approval",
+      );
       await actForm(
         staff,
         "REQUEST_CORRECTIONS",
@@ -3143,6 +3167,7 @@ async function runPermutation(t, roles) {
       assert.equal(await staff.locator(fieldIdOf("prep", "shadedPartsCompleted")).isChecked(), true);
       assert.equal(await staff.locator(fieldIdOf("prep", "stateForgivenessSet")).isChecked(), true);
       assert.equal(await staff.locator(fieldIdOf("prep", "readyForReviewOn")).inputValue(), todayIso());
+      const noticesBeforeResubmit = ((await readAlerts(staff)) ?? []).length;
       await actQuestionnaire(
         staff,
         "RESUBMIT_REVIEW",
@@ -3153,6 +3178,11 @@ async function runPermutation(t, roles) {
           await fillPreparer(staff, { confirmedMethod: "email" });
         },
         { badge: "Review in progress" },
+      );
+      await noticeSaid(
+        staff,
+        "toast: The corrections are recorded, and the case is back in review.",
+        noticesBeforeResubmit,
       );
       assert.equal(
         (
@@ -3176,6 +3206,9 @@ async function runPermutation(t, roles) {
       await approveButton.waitFor({ state: "visible", timeout: RENDER_MS });
       await waitForQuiet(staff);
       assert.equal(await caseActionCount(staff, "CLAIM_REVIEW"), 0, "the reviewer is asked to claim the review again");
+      // Version 2 is another return to check: nothing answered about version 1
+      // is in its approval form.
+      assert.deepEqual(await approvalAnswers(), untouchedApproval, "the approval form kept answers from before the corrections");
       const placement = await staff.evaluate(() => {
         const button = document.querySelector('button[type="submit"][data-case-action="APPROVE_REVIEW"]');
         const last = document.querySelector('[id="field-rev-remarks"]');
