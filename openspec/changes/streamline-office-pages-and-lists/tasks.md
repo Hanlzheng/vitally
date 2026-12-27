@@ -26,4 +26,4 @@
 
 - [x] 4.1 Browser suites follow the new words and controls
 - [x] 4.2 Developer docs
-- [ ] 4.3 Before and after screenshots; sweep at 360, 390, 720, 1024, 1280 and 1920 px, side menu open and closed, long names and several labels
+- [x] 4.3 Before and after screenshots; sweep at 360, 390, 720, 1024, 1280 and 1920 px, side menu open and closed, long names and several labels
