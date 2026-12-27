@@ -26,6 +26,6 @@
 
 ## 6. Checks
 
-- [ ] 6.1 `npm test` and `npx openspec validate --all` locally
-- [ ] 6.2 Merge `main`, confirm the migration number, and run full CI on the final commit; review the screenshots; link the run in `verify.md`
-- [ ] 6.3 At archive: update the Purpose line of `openspec/specs/posted-updates/spec.md`, which still says only drafts are deleted (a delta can't change it)
+- [x] 6.1 `npm test` and `npx openspec validate --all` locally
+- [x] 6.2 Merge `main`, confirm the migration number, and run full CI on the final commit; review the screenshots; link the run in `verify.md`
+- [x] 6.3 At archive: update the Purpose line of `openspec/specs/posted-updates/spec.md`, which still says only drafts are deleted (a delta can't change it)
