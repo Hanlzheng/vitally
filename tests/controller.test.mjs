@@ -7935,6 +7935,45 @@ test("posted updates: a posted_updates change re-reads the feed, and the admin t
   controller.stop();
 });
 
+test("posted updates: a deleted update leaves the open panel and the badge, and the table only on its screen", async () => {
+  const { store, controller } = await onUpdatesScreen({ feed: [feedItem("f-1", { askConfirm: true }), feedItem("f-2")] });
+  controller.openDialog("notifications");
+  await controller.openNotifications();
+  const listReads = callCount(store, "listPostedUpdates");
+  assert.equal(controller.getState().updatesUnread, 1, "f-1 still asks to be confirmed");
+  store.feed = store.feed.filter((item) => item.id !== "f-1");
+  await store.handlers.onChange({ table: "update_deletions" });
+  let state = controller.getState();
+  assert.deepEqual(state.updates.map((item) => item.id), ["f-2"]);
+  assert.equal(state.updatesUnread, 0, "the badge drops with it");
+  assert.equal(state.dialog, "notifications", "the panel stays open");
+  assert.equal(state.notificationsOpen, true);
+  assert.equal(state.error, null);
+  assert.equal(callCount(store, "listPostedUpdates"), listReads + 1);
+  controller.closeDialog();
+  controller.navigate("staff");
+  await store.handlers.onChange({ table: "update_deletions" });
+  assert.equal(callCount(store, "listPostedUpdates"), listReads + 1);
+  controller.stop();
+});
+
+test("posted updates: confirming an update that was just deleted drops it without an error", async () => {
+  const store = staffStore({ feed: [feedItem("f-1", { askConfirm: true }), feedItem("f-2")] });
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openDialog("notifications");
+  await controller.openNotifications();
+  // Deleted elsewhere, before this window heard of it.
+  store.feed = store.feed.filter((item) => item.id !== "f-1");
+  assert.equal(await controller.confirmUpdate("f-1"), true);
+  const state = controller.getState();
+  assert.deepEqual(state.updates.map((item) => item.id), ["f-2"]);
+  assert.equal(state.dialog, "notifications", "the panel stays open");
+  assert.equal(state.notificationsOpen, true);
+  assert.equal(state.error, null);
+  controller.stop();
+});
+
 test("posted updates: opening the panel marks the unread items shown in one call, then re-reads", async () => {
   const store = staffStore({
     feed: [feedItem("f-1"), feedItem("f-2"), feedItem("f-3", { readAt: "2026-11-11T15:00:00Z" })],
@@ -8343,6 +8382,30 @@ for (const status of ["posted", "unpublished"]) {
   });
 }
 
+test("posted updates: a CONFLICT on an edit of an update published again meanwhile says it is posted now", async () => {
+  const { store, controller } = await onUpdatesScreen({
+    postedUpdates: [postedRow("u-1", { status: "unpublished", revision: 3, unpublishedAt: "2026-11-10T14:00:00Z" })],
+  });
+  controller.editUpdate("u-1");
+  const typed = { ...controller.getState().updateForm, title: "My fix" };
+  // Another admin publishes it again first.
+  Object.assign(store.postedUpdates[0], { status: "posted", revision: 4, unpublishedAt: null });
+  store.failSaveUpdate = domainError("CONFLICT");
+  assert.equal(await controller.saveUpdate(typed, { post: true }), null);
+  let state = controller.getState();
+  const conflict = { title: "IRS update u-1", message: "The standard mileage rate changed.", nowPosted: true };
+  assert.deepEqual(state.updateEditing, { id: "u-1", revision: 4, status: "posted", conflict });
+  assert.equal(state.updateForm.title, "My fix", "the typed text stays");
+  // A second conflict, still posted, still says so.
+  store.postedUpdates[0].revision = 5;
+  store.failSaveUpdate = domainError("CONFLICT");
+  assert.equal(await controller.saveUpdate(state.updateForm, { post: true }), null);
+  state = controller.getState();
+  assert.deepEqual(state.updateEditing, { id: "u-1", revision: 5, status: "posted", conflict });
+  assert.equal(state.updateForm.title, "My fix");
+  controller.stop();
+});
+
 test("posted updates: Cancel after a CONFLICT drops the typed text and leaves the other admin's version", async () => {
   const { store, controller } = await onUpdatesScreen();
   controller.editUpdate("u-1");
@@ -8468,6 +8531,22 @@ test("posted updates: an action whose answer was lost is retried with the same r
   const result = await controller.updateAction("u-2", "DELETE");
   assert.equal(result.status, "deleted");
   assert.equal(store.updateRequests.at(-1), first);
+  controller.stop();
+});
+
+test("posted updates: Publish again sends POST with the row's revision, and a lost answer is resent unchanged", async () => {
+  const { store, controller } = await onUpdatesScreen({
+    postedUpdates: [postedRow("u-3", { status: "unpublished", revision: 4, unpublishedAt: "2026-11-12T15:00:00Z" })],
+  });
+  store.failUpdateAction = domainError("OFFLINE");
+  assert.equal(await controller.updateAction("u-3", "POST"), null);
+  const first = store.updateRequests.at(-1);
+  assert.equal(first.updateId, "u-3");
+  assert.equal(first.type, "POST");
+  assert.equal(first.expectedRevision, 4);
+  const result = await controller.updateAction("u-3", "POST");
+  assert.equal(result.status, "posted");
+  assert.equal(store.updateRequests.at(-1), first, "the same request object");
   controller.stop();
 });
 

@@ -1670,8 +1670,10 @@ export function createController({
     const touchesAssistance =
       touchesWorkspace || change.table === "assistance_items";
     // A posted update reaches the feed, and the admin's table when it shows
-    // (a workspace change may move the season, and so every audience).
-    const touchesUpdates = touchesWorkspace || change.table === "posted_updates";
+    // (a workspace change may move the season, and so every audience). A
+    // delete leaves no posted_updates row to announce it, so it has its own.
+    const touchesUpdates =
+      touchesWorkspace || change.table === "posted_updates" || change.table === "update_deletions";
     // A shift or the site hours move the day on the Schedule (design D10).
     // So does any check-in, on an admin's day only: the read-only day shows
     // none (change add-volunteer-check-in, design D9).
@@ -3310,7 +3312,9 @@ export function createController({
   // again replaces their version, Cancel leaves it. Without this every retry
   // sent the stale revision and met the same CONFLICT. False when the table
   // can't be read again, the update is gone or can no longer be edited, or
-  // the form has moved on to something else meanwhile.
+  // the form has moved on to something else meanwhile. `nowPosted` says an
+  // edit that began on an unpublished update is now of a posted one, so
+  // saving again changes what volunteers see; a later conflict keeps it.
   async function takeUpdateConflict(id) {
     try {
       await readPostedUpdates();
@@ -3319,11 +3323,17 @@ export function createController({
     }
     const row = state.postedUpdates.find((entry) => entry?.id === id);
     if (!row || !EDITABLE_UPDATE_STATUSES.includes(row.status) || state.updateEditing?.id !== id) return false;
+    const { status, conflict } = state.updateEditing;
+    const nowPosted = row.status === "posted" && (status === "unpublished" || Boolean(conflict?.nowPosted));
     state.updateEditing = {
       id,
       revision: Number(row.revision),
       status: row.status,
-      conflict: { title: String(row.title ?? ""), message: String(row.message ?? "") },
+      conflict: {
+        title: String(row.title ?? ""),
+        message: String(row.message ?? ""),
+        ...(nowPosted && { nowPosted }),
+      },
     };
     state.updateFormError = null;
     state.error = null;
@@ -3408,8 +3418,8 @@ export function createController({
     return result ?? { status: request.update.post ? "posted" : "draft" };
   }
 
-  // A table action: POST (a draft), UNPUBLISH (a posted update) or DELETE
-  // (a draft), with the revision the table shows. Resolves to the receipt,
+  // A table action: POST (a draft, or an unpublished update again), UNPUBLISH
+  // (a posted update) or DELETE (any of them), with the revision the table shows. Resolves to the receipt,
   // or null. A lost answer is kept and resent unchanged, as a save is.
   async function updateAction(id, type) {
     if (state.busy || !staffWindow() || !UPDATE_ACTIONS.includes(type)) return null;
