@@ -83,7 +83,7 @@ What a person can do through another role does not change. A reviewer who is als
 ## Migration Plan
 
 1. Migration 074 (number taken from `main` when the PR opens) re-creates seven functions and adds one. It changes no rows.
-2. Apply it to the hosted database, then merge and deploy the site. Between the two, the old site works: it shows the kept reviewer, and its edit buttons are refused by the database.
+2. Apply it to the hosted database, then merge and deploy the site. Between the two, the old site works: it shows the kept reviewer, and its edit buttons are refused by the database. The old site also names the reviewer, not the preparer, when a client withdraws during corrections, and its Workload does not list the kept reviewer's case. The new site puts both right, so keep the time between the two short.
 3. Rollback: a new migration that restores the earlier functions. Cases that kept a reviewer in corrections need no repair, because the old `hand_to_review` clears it.
 
 Accept when: `npm test`, the database job, the sign-in job and both story legs pass in CI on the PR's commit.
