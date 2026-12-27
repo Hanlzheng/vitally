@@ -51,8 +51,8 @@ const INVALID_CODES = Object.freeze(["000000", "246810"]);
 // The training strip in the three languages, written out like the copy above.
 const TRAINING_STRIP = Object.freeze({
   en: "Training site. Use made-up information only.",
-  "zh-Hans": "培训网站，请只填虚构信息。",
-  "zh-Hant": "培訓網站，請只填虛構信息。",
+  "zh-Hans": "培训网站，请只填虚构资料。",
+  "zh-Hant": "培訓網站，請只填虛構資料。",
 });
 
 // The verified server-side minimum interval between emails for one address.

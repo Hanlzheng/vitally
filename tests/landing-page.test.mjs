@@ -49,6 +49,19 @@ test("the landing page keeps the app's words for the five client steps", () => {
   assert.deepEqual(labels.map((label) => TEXT[label]["zh-Hans"]), ["登记", "准备", "审核", "签名", "递交"]);
 });
 
+test("the privacy section says who sees client names on the work lists", () => {
+  const says = "Only cleared volunteers see client names on the work lists. The lists don’t show addresses or document contents, and phone numbers stay masked.";
+  const privacy = html.match(/<section [^>]*id="privacy">(.*?)<\/section>/s)[1];
+  assert.ok(privacy.includes(`<p data-copy>${says}</p>`));
+  // The lists show names (#329): the page must not say they don't.
+  assert.doesNotMatch(privacy, /no taxpayer names/);
+  // "Cleared" is 资格核验, the word of the sentence before it.
+  assert.deepEqual(TEXT[says], {
+    "zh-Hans": "只有通过资格核验的志愿者，才能在工作列表上看到客户姓名。列表不显示地址或文件内容，电话号码也会部分隐藏。",
+    "zh-Hant": "只有通過資格核驗的志願者，才能在工作列表上看到客戶姓名。列表不顯示地址或文件內容，電話號碼也會部分隱藏。",
+  });
+});
+
 test("Sign in opens the sign-in page on the same site", () => {
   const signIns = [...html.matchAll(/<a data-copy href="([^"]*)" class="button">Sign in<\/a>/g)].map(([, href]) => href);
   assert.equal(signIns.length, 3);
