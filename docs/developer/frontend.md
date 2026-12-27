@@ -1362,7 +1362,9 @@ which a cleared staff member opens from the sidebar account row. The database si
   (`#schedule-date-<date>`, `schedule-select`); ‹ and › (Previous week, Next week) keep the weekday, and
   Today goes to today. The page opens on today in New York, or on the next open day when today is
   closed (`seeking`, `seekOpenDay`): site hours repeat weekly, so the week's own answers say which day
-  that is, and it can be in the next week. A closed day has "Go to" the next open day.
+  that is, and it can be in the next week. When a nearer day couldn't be read, the page stays on today,
+  whose week has that day's Try again. A closed day has "Go to" the next open day once every nearer day
+  has loaded (`nextOpenDate` decides both).
 - **Reading the week.** `readScheduleDays` starts the reads it is asked for together, outside the
   six-at-a-time limit of `read-together.mjs`, and keeps each answer as it arrives. On opening, a press
   or Try again the page is drawn at each arrival; on focus and live changes once, at the end. Two guards

@@ -950,10 +950,12 @@ export function createController({
   // starts a re-check (no loop).
   // A schedule read's failure is never said in an open Schedule dialog: it
   // isn't that dialog's. `sayScheduleFailure` says it once the dialog is gone.
-  // `hold` is for a write's own re-read: an error already on screen stays.
+  // `hold` is for a write's own re-read: an error already on screen stays,
+  // unless it is the week's own, or a refusal that says the same.
   function noteFailure(error, { message, clearanceRead = false, byItself = false, hold = false } = {}) {
     const ofSchedule = scheduleErrors.has(error);
-    const held = ofSchedule && (SCHEDULE_DIALOGS.includes(state.dialog) || (hold && state.error !== null));
+    const same = state.error === scheduleWeek.failure || (state.error === writeRefusal && state.error?.code === error?.code);
+    const held = ofSchedule && (SCHEDULE_DIALOGS.includes(state.dialog) || (hold && state.error !== null && !same));
     const kept = held || (byItself && rowFailed());
     const before = state.error;
     if (!kept) dropLocalRetry();
@@ -2299,7 +2301,8 @@ export function createController({
 
   // While the page opens (design D5): an open today ends the search. A closed
   // one ends it once the whole week has settled, on the next open day, which
-  // may be in the next week. Today's own failure stays on today.
+  // may be in the next week. When today, or a day before the next open one,
+  // failed, the page stays on today, where that day's Try again is.
   function seekOpenDay() {
     const { seeking, date, day, days, failed } = state.schedule;
     if (!seeking) return;
@@ -2378,8 +2381,12 @@ export function createController({
   }
   const loadScheduleWeek = ({ draw = true } = {}) => sayScheduleRead(readScheduleWeek({ draw }));
 
-  // Try again: only the days whose last read failed.
-  const retrySchedule = () => sayScheduleRead(readScheduleDays([...scheduleWeek.stale].sort(), { draw: true }));
+  // Try again: only the days whose last read failed. The failure is answered; a
+  // new one sets it again.
+  const retrySchedule = () => {
+    scheduleWeek.failure = null;
+    return sayScheduleRead(readScheduleDays([...scheduleWeek.stale].sort(), { draw: true }));
+  };
 
   // Only a schedule read's own error gets the Schedule's Try again.
   function keepScheduleRetry() {
@@ -7148,8 +7155,6 @@ export function createController({
     openSchedule,
     scheduleGo,
     scheduleSelect,
-    readScheduleWeek,
-    loadScheduleWeek,
     saveScheduleSettings,
     beginSiteHoursEdit,
     beginSettingsLinksEdit,

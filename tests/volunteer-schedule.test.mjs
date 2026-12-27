@@ -51,8 +51,13 @@ test("nextOpenDate looks past the end of the week, never at the day itself", () 
   assert.equal(nextOpenDate(open(), "2026-12-21"), null);
 });
 
-test("nextOpenDate skips a weekday that has no answer", () => {
-  assert.equal(nextOpenDate({ "2026-12-25": { hours: null }, "2026-12-27": { hours: { open: 10, close: 16 } } }, "2026-12-25"), "2026-12-27");
+test("nextOpenDate finds none while a nearer weekday has no answer", () => {
+  const open = { hours: { open: 10, close: 16 } };
+  const closed = { hours: null };
+  assert.equal(nextOpenDate({ "2026-12-25": closed, "2026-12-27": open }, "2026-12-25"), null);
+  assert.equal(nextOpenDate({ "2026-12-25": closed, "2026-12-26": closed, "2026-12-27": open }, "2026-12-25"), "2026-12-27");
+  // The nearer weekday may be in the next week: Monday, before Tuesday.
+  assert.equal(nextOpenDate({ "2026-12-22": open, "2026-12-27": closed }, "2026-12-27"), null);
   assert.equal(nextOpenDate({}, "2026-12-25"), null);
 });
 

@@ -11,12 +11,10 @@ import {
   ROLE_LABELS,
   hourLabel,
   dayLabel,
-  isoWeekday,
   weekdayPlural,
   weekDates,
   weekLabel,
   nextOpenDate,
-  addDays,
   orderCandidates,
   scheduleRows,
   nyToday,
@@ -181,17 +179,10 @@ function openDay(day, admin) {
   return `${shifts.length ? colorKey() : `<p class="muted schedule-empty">No shifts on this day.</p>`}${grid}`;
 }
 
-// "Go to Saturday, December 26" on a closed day. Not yet while a nearer day is
-// still being read, which may be open.
+// "Go to Saturday, December 26" on a closed day, once every nearer day has loaded.
 function nextOpenButton(date, view) {
-  const days = view.days ?? {};
-  const next = date ? nextOpenDate(days, date) : null;
+  const next = date ? nextOpenDate(view.days ?? {}, date) : null;
   if (!next) return "";
-  const week = weekDates(date);
-  for (let nearer = addDays(date, 1); nearer < next; nearer = addDays(nearer, 1)) {
-    const read = week[isoWeekday(nearer) - 1];
-    if (!days[read] && !(view.failed ?? []).includes(read)) return "";
-  }
   return button(`Go to ${esc(dayLabel(next))}`, "schedule-next-open", "secondary", `data-date="${next}"`);
 }
 

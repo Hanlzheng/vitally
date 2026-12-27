@@ -42,7 +42,7 @@ The Schedule SHALL be titled "Schedule". It SHALL show the week, Monday to Sunda
 
 Its screen-reader label SHALL say the same with the full date, and for a workspace admin how many check-ins a closed day has. The chosen day and today SHALL each be marked, for screen readers too.
 
-**Opening.** The Schedule SHALL open on today. When today is closed and a weekday is open, it SHALL open on the next open day instead, in the next week when this week has none left. Pressing Today or a closed day SHALL show that day.
+**Opening.** The Schedule SHALL open on today. When today is closed and a weekday is open, it SHALL open on the next open day instead, in the next week when this week has none left. When a nearer day couldn't be read, it SHALL stay on today. Pressing Today or a closed day SHALL show that day.
 
 **An open day** SHALL have a header with its date, for example "Saturday, February 7", and its hours, for example "Open 10 am – 4 pm", and then:
 - one column per open hour, labelled as hours ("10 am", "12 pm", "5 pm");
@@ -52,7 +52,7 @@ Its screen-reader label SHALL say the same with the full date, and for a workspa
 
 A shift's role and hours SHALL be in its tooltip and its screen-reader label, for example "Rowan Diaz, Preparer, 10 am to 1 pm". A shift with none of its hours inside the open hours SHALL be shown by its volunteer's name, with its role and hours in words. A day with no shifts SHALL say "No shifts on this day."
 
-**A closed day** SHALL say "The site is closed on <weekday>s." with no grid and, when a weekday is open, a button to the next open day. Shifts saved on it SHALL be listed under that with their name, role and hours. When no weekday is open, an admin SHALL read "Set site hours in Season settings first.", and a site coordinator SHALL also get a link to Season settings.
+**A closed day** SHALL say "The site is closed on <weekday>s." with no grid and, when a weekday is open and every nearer day has loaded, a button to the next open day. Shifts saved on it SHALL be listed under that with their name, role and hours. When no weekday is open, an admin SHALL read "Set site hours in Season settings first.", and a site coordinator SHALL also get a link to Season settings.
 
 When its hours don't fit, the grid SHALL scroll sideways inside its own box, and the page SHALL NOT scroll sideways. Six open hours without check-ins SHALL fit at 390 px. Past and future days SHALL both be shown and, for admins, editable.
 
@@ -63,6 +63,10 @@ When its hours don't fit, the grid SHALL scroll sideways inside its own box, and
 #### Scenario: Today is closed
 - **WHEN** Tuesdays, Thursdays and Saturdays are open, and a viewer opens the Schedule on a Friday
 - **THEN** Saturday is chosen, and Friday is marked as today
+
+#### Scenario: A nearer day can't be read
+- **WHEN** Tuesdays, Thursdays and Saturdays are open, and a viewer opens the Schedule on a Friday while the read of Saturday fails
+- **THEN** Friday stays chosen, Saturday reads "Not loaded", and Try again reads Saturday
 
 #### Scenario: The week has no open day left
 - **WHEN** Tuesdays, Thursdays and Saturdays are open, and a viewer opens the Schedule on a Sunday

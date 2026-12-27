@@ -12200,6 +12200,35 @@ test("schedule: with no open weekday it stays on today", async () => {
   controller.stop();
 });
 
+test("schedule: a nearer day that failed keeps a closed today, and Try again reads that day", async () => {
+  // Friday, with Tuesdays, Thursdays and Saturdays open; then with no open day found at all.
+  for (const open of [[2, 4, 6], [6]]) {
+    const store = scheduleStore({ open });
+    store.failDays.add("2027-02-06");
+    const { controller } = build({ store, clock: () => Date.parse("2027-02-05T18:00:00Z") });
+    await controller.start();
+    await controller.openSchedule();
+    let state = controller.getState();
+    assert.equal(state.schedule.date, "2027-02-05");
+    assert.equal(state.schedule.seeking, false);
+    assert.deepEqual(state.schedule.failed, ["2027-02-06"]);
+    assert.equal(state.error.code, "OFFLINE");
+    assert.equal(state.retryable, true);
+    isShowing(state, /Not loaded/);
+    isShowing(state, /The site is closed on Fridays\./);
+    assert.doesNotMatch(staffScreen(state), /schedule-next-open/);
+    assert.equal(store.days.length, 7);
+    store.failDays.clear();
+    await controller.retryLast();
+    assert.deepEqual(store.days.slice(7), ["2027-02-06"]);
+    state = controller.getState();
+    assert.equal(state.error, null);
+    assert.equal(state.schedule.date, "2027-02-05");
+    isShowing(state, /Go to Saturday, February 6/);
+    controller.stop();
+  }
+});
+
 test("schedule: when today's read fails it stays on today and says so", async () => {
   const store = scheduleStore({ open: [7] });
   store.failDays.add("2027-02-06");
@@ -12634,6 +12663,57 @@ test("schedule: a refused drag whose re-read fails keeps its refusal until it is
   assert.equal(controller.getState().error.message, "The shift must stay inside site hours.");
   controller.dismissError();
   await triesSaturdayAgain(built);
+});
+
+test("schedule: an offline drag and its failed re-read are one banner, whose Try again reads the day", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  store.failNextShift = shiftRefusal("OFFLINE");
+  const drag = { volunteerId: "person-rowan", shiftId: "shift-rowan", revision: 3, startHour: 10, endHour: 15, role: "preparer", date: "2027-02-06", actionId: "g" };
+  await controller.saveShiftDrag(drag);
+  assert.equal(controller.getState().retryable, true);
+  controller.dismissError();
+  assert.equal(controller.getState().error, null);
+  store.failNextShift = shiftRefusal("OFFLINE");
+  await controller.saveShiftDrag(drag);
+  await triesSaturdayAgain(built);
+});
+
+for (const outcome of ["lands", "CONFLICT"])
+  test(`schedule: two failed reads round one write (${outcome}) are one banner`, async () => {
+    const { store, controller } = await saturdayFails();
+    let answer;
+    store.saveShift = () => new Promise((resolve, reject) => (answer = outcome === "lands" ? () => resolve({}) : () => reject(shiftRefusal(outcome))));
+    const saving = controller.saveShiftDrag({ volunteerId: "person-rowan", shiftId: "shift-rowan", revision: 3, startHour: 10, endHour: 15, role: "preparer", date: "2027-02-06", actionId: "g" });
+    await tick();
+    store.failDays.add("2027-02-03");
+    await store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-03" });
+    assert.equal(controller.getState().error.code, "OFFLINE");
+    answer();
+    await saving;
+    assert.equal(controller.getState().retryable, true);
+    controller.dismissError();
+    assert.equal(controller.getState().error, null);
+    controller.stop();
+  });
+
+test("schedule: the old banner stays away while Try again reads", async () => {
+  const store = scheduleStore();
+  store.failDays.add("2027-02-03");
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  const gate = store.holdDay("2027-02-03");
+  const again = controller.retryLast();
+  await tick();
+  await controller.scheduleSelect("2027-02-04");
+  assert.equal(controller.getState().error, null);
+  // It fails again: a new banner.
+  gate.answer();
+  await again;
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().retryable, true);
+  controller.stop();
 });
 
 test("schedule: a banner that a drawer covered comes back, unless its day has loaded", async () => {

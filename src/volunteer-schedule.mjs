@@ -89,12 +89,14 @@ export function weekLabel(date) {
 
 // The first open date after `date`, at most six days on, or null. Site hours
 // repeat weekly, so `days`, one week's answers by date, says which weekdays
-// are open. A weekday with no answer is skipped.
+// are open. Null too when a nearer weekday has no answer: it may be open.
 export function nextOpenDate(days, date) {
-  const open = new Set(Object.keys(days).filter((key) => days[key]?.hours).map(isoWeekday));
+  const answers = new Map(Object.keys(days).map((key) => [isoWeekday(key), days[key]]));
   for (let n = 1; n <= 6; n += 1) {
     const next = addDays(date, n);
-    if (open.has(isoWeekday(next))) return next;
+    const answer = answers.get(isoWeekday(next));
+    if (!answer) return null;
+    if (answer.hours) return next;
   }
   return null;
 }

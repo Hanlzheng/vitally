@@ -370,11 +370,13 @@ test("schedule: a closed day has a button to the next open day, before its shift
   // The week's last open day is past: the button goes to next week's.
   const sunday = scheduleScreen(weekState("2027-02-14", { "2027-02-09": tuesday, "2027-02-14": closed("2027-02-14"), "2027-02-08": closed("2027-02-08") }));
   assert.match(sunday, /data-action="schedule-next-open" data-date="2027-02-16">Go to Tuesday, February 16</);
-  // A nearer day still being read may be open: no button yet. A failed one doesn't hold it back.
+  // A nearer day that hasn't loaded may be open: no button, whether it is still being read or failed.
+  const nearer = ["2027-02-09", "2027-02-10", "2027-02-11", "2027-02-12"];
   const saturday = { "2027-02-08": monday, "2027-02-13": adminDay({ date: "2027-02-13" }) };
   assert.doesNotMatch(scheduleScreen(weekState("2027-02-08", saturday)), /schedule-next-open/);
-  const failed = ["2027-02-09", "2027-02-10", "2027-02-11", "2027-02-12"];
-  assert.match(scheduleScreen(weekState("2027-02-08", saturday, { failed })), /Go to Saturday, February 13/);
+  assert.doesNotMatch(scheduleScreen(weekState("2027-02-08", saturday, { failed: nearer })), /schedule-next-open/);
+  const loaded = { ...saturday, ...Object.fromEntries(nearer.map((date) => [date, closed(date)])) };
+  assert.match(scheduleScreen(weekState("2027-02-08", loaded)), /Go to Saturday, February 13/);
   // No weekday is open: no button, for an admin or a viewer.
   for (const canEdit of [true, false])
     assert.doesNotMatch(scheduleScreen(weekState("2027-02-08", { "2027-02-08": closedMonday({ anyOpen: false, canEdit }) })), /schedule-next-open/);
