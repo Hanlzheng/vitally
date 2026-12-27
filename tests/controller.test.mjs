@@ -12270,20 +12270,26 @@ test("schedule: choosing a loaded day reads nothing", async () => {
   assert.equal(schedule.date, "2027-02-04");
   assert.equal(schedule.day, schedule.days["2027-02-04"]);
   assert.equal(store.days.length, 7);
-  // A date outside the week on screen is not one of its days.
-  await controller.scheduleSelect("2027-02-09");
-  assert.equal(controller.getState().schedule.date, "2027-02-04");
   controller.stop();
 });
 
 // "Go to Tuesday, February 9" on a closed day whose week has no open day left.
-test("schedule: a day of next week can be chosen as soon as that week is on screen, with one read a day", async () => {
-  const { store, controller } = await onSchedule();
-  const from = store.days.length;
-  await Promise.all([controller.scheduleGo("next"), controller.scheduleSelect("2027-02-09")]);
-  assert.equal(controller.getState().schedule.date, "2027-02-09");
-  assert.equal(controller.getState().schedule.day.date, "2027-02-09");
-  assert.equal(store.days.length - from, 7);
+test("schedule: choosing a day of another week opens that week at once, with one read a day", async () => {
+  const store = scheduleStore();
+  let drawn = "";
+  const built = build({ store, clock: SCHEDULE_NOW, onRender: () => (drawn = staffScreen(built.controller.getState())) });
+  const { controller } = built;
+  await controller.start();
+  await controller.openSchedule();
+  const choosing = controller.scheduleSelect("2027-02-09");
+  // Drawn within the press: app.mjs then moves the keyboard to that day.
+  assert.match(drawn, /id="schedule-date-2027-02-09"[^>]*aria-pressed="true"/);
+  await choosing;
+  const { schedule } = controller.getState();
+  assert.equal(schedule.date, "2027-02-09");
+  assert.equal(schedule.day.date, "2027-02-09");
+  assert.deepEqual(Object.keys(schedule.days).sort(), NEXT_WEEK);
+  assert.deepEqual(store.days.slice(7), NEXT_WEEK);
   controller.stop();
 });
 
@@ -12538,6 +12544,97 @@ for (const from of ["opening", "focus", "change"]) {
     controller.stop();
   });
 }
+
+test("schedule: a failure said after the drawer sets only the banner, not the connection or a clearance check", async () => {
+  const { store, controller, fail } = await drawerWithLateDay("opening");
+  await fail();
+  assert.equal(controller.getState().connection, "offline");
+  await controller.saveShift({ role: "preparer", startHour: "10", endHour: "15" });
+  let state = controller.getState();
+  assert.equal(state.error.code, "OFFLINE");
+  assert.equal(state.retryable, true);
+  assert.equal(state.connection, "online");
+  store.failDays.add("2027-02-03");
+  const forbidden = store.holdDay("2027-02-03");
+  const reading = store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-03" });
+  await tick();
+  controller.openShiftDrawer("shift-rowan");
+  forbidden.fail(shiftRefusal("FORBIDDEN"));
+  await reading;
+  await settled();
+  const checks = store.calls.filter((entry) => entry === "getClearance").length;
+  controller.closeDialog();
+  await settled();
+  state = controller.getState();
+  assert.equal(state.error.code, "FORBIDDEN");
+  assert.equal(store.calls.filter((entry) => entry === "getClearance").length, checks);
+  controller.stop();
+});
+
+test("schedule: closing a drawer keeps another read's error and its Try again", async () => {
+  const { store, controller, fail } = await drawerWithLateDay("opening");
+  await fail();
+  store.nextClearance = Object.assign(new Error("The clearance check failed."), { code: "SERVER_ERROR" });
+  await controller.checkClearance();
+  assert.equal(controller.getState().error.message, "The clearance check failed.");
+  controller.closeDialog();
+  assert.equal(controller.getState().error.message, "The clearance check failed.");
+  assert.equal(controller.getState().retryable, true);
+  const calls = store.calls.length;
+  store.nextClearance = undefined;
+  await controller.retryLast();
+  assert.ok(store.calls.slice(calls).includes("getClearance"));
+  assert.equal(store.calls.slice(calls).includes("scheduleDay"), false);
+  controller.stop();
+});
+
+// The Saturday on screen can't be read again after a refused write.
+const saturdayFails = async () => {
+  const built = await onSchedule();
+  built.store.failDays.add("2027-02-06");
+  return built;
+};
+const triesSaturdayAgain = async ({ store, controller }) => {
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().retryable, true);
+  store.failDays.clear();
+  const from = store.days.length;
+  await controller.retryLast();
+  assert.deepEqual(store.days.slice(from), ["2027-02-06"]);
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+};
+
+test("schedule: a CONFLICT whose re-read fails shows the failure, and Try again reads the day", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  controller.openShiftDrawer("shift-rowan");
+  store.failNextShift = shiftRefusal("CONFLICT");
+  const result = await controller.saveShift({ role: "preparer", startHour: "10", endHour: "14" });
+  assert.equal(result.done, true);
+  await triesSaturdayAgain(built);
+});
+
+test("schedule: a refused save whose re-read fails keeps its refusal in the drawer, then says the failure", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  controller.openShiftDrawer("shift-rowan");
+  store.failNextShift = shiftRefusal("VALIDATION", "OUTSIDE_SITE_HOURS");
+  await controller.saveShift({ role: "preparer", startHour: "10", endHour: "17" });
+  assert.equal(controller.getState().error.message, "The shift must stay inside site hours.");
+  controller.closeDialog();
+  await triesSaturdayAgain(built);
+});
+
+test("schedule: a refused drag whose re-read fails keeps its refusal until it is dismissed, then says the failure", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  store.failNextShift = shiftRefusal("VALIDATION", "OUTSIDE_SITE_HOURS");
+  await controller.saveShiftDrag({ volunteerId: "person-rowan", shiftId: "shift-rowan", revision: 3, startHour: 10, endHour: 17, role: "preparer", date: "2027-02-06", actionId: "g" });
+  assert.equal(controller.getState().error.message, "The shift must stay inside site hours.");
+  controller.dismissError();
+  await triesSaturdayAgain(built);
+});
 
 test("schedule: a banner that a drawer covered comes back, unless its day has loaded", async () => {
   const store = scheduleStore();

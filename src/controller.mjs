@@ -208,8 +208,8 @@ const freshSchedule = () => ({ date: null, day: null, days: {}, failed: [], seek
 // The reads of the week on screen, by date: the turn of the last one started
 // (`asked`), how many are out (`out`) and the turn of the answer shown
 // (`shown`). `stale`: the dates whose last read failed. `failure`: the last
-// such error, until it is dismissed or every day is here. `moved`: the reads
-// of the next week, when the next open day was there.
+// such failure as `state.error` says it, until it is dismissed or every day is
+// here. `moved`: the reads of the next week, when the next open day was there.
 const freshWeek = () => ({ asked: {}, out: {}, shown: {}, stale: new Set(), failure: null, moved: null });
 // The site hours card on Season settings: what its save says, and the
 // sentence for each field the database can name (VT007 detail).
@@ -950,9 +950,10 @@ export function createController({
   // starts a re-check (no loop).
   // A schedule read's failure is never said in an open Schedule dialog: it
   // isn't that dialog's. `sayScheduleFailure` says it once the dialog is gone.
-  function noteFailure(error, { message, clearanceRead = false, byItself = false } = {}) {
+  // `hold` is for a write's own re-read: an error already on screen stays.
+  function noteFailure(error, { message, clearanceRead = false, byItself = false, hold = false } = {}) {
     const ofSchedule = scheduleErrors.has(error);
-    const held = ofSchedule && SCHEDULE_DIALOGS.includes(state.dialog);
+    const held = ofSchedule && (SCHEDULE_DIALOGS.includes(state.dialog) || (hold && state.error !== null));
     const kept = held || (byItself && rowFailed());
     const before = state.error;
     if (!kept) dropLocalRetry();
@@ -977,10 +978,7 @@ export function createController({
       // the editor couldn't be opened (SHADED_EDITOR).
       ...(error?.place === SHADED_UPLOAD || error?.place === SHADED_EDITOR ? { place: error.place } : {}),
     };
-    if (ofSchedule) {
-      scheduleWeek.failure = error;
-      scheduleError = state.error;
-    }
+    if (ofSchedule) scheduleWeek.failure = state.error;
     if (kept) state.error = before;
     // A newer error replaces a shaded save's "Saved".
     state.shadedStatus = null;
@@ -2218,9 +2216,14 @@ export function createController({
 
   // The week on screen. A new one makes every read of the last one late.
   let scheduleWeek = freshWeek();
-  // The errors schedule reads threw, and the `state.error` made from the last.
+  // The errors schedule reads threw.
   const scheduleErrors = new WeakSet();
-  let scheduleError = null;
+  // The `state.error` of the last refused shift or check-in write.
+  let writeRefusal = null;
+  function refuseWrite(error, options) {
+    noteFailure(error, options);
+    writeRefusal = state.error;
+  }
   function startScheduleWeek(date, { seeking = false } = {}) {
     scheduleWeek = freshWeek();
     state.schedule = { ...freshSchedule(), date, seeking };
@@ -2380,14 +2383,19 @@ export function createController({
 
   // Only a schedule read's own error gets the Schedule's Try again.
   function keepScheduleRetry() {
-    if (state.error && state.error === scheduleError && scheduleWeek.stale.size) setLocalRetry(retrySchedule);
+    if (state.error && state.error === scheduleWeek.failure && scheduleWeek.stale.size) setLocalRetry(retrySchedule);
   }
 
-  // A Schedule dialog is gone: a failure it held back, or covered, is said if
-  // a day's read still stands failed.
+  // A Schedule dialog or an error is gone: a failure it held back, or covered,
+  // is said if a day's read still stands failed. It was handled when it came,
+  // so this sets only the banner and its Try again. It takes the place of a
+  // refused write's message, never of another read's error.
   function sayScheduleFailure() {
-    if (state.screen !== "schedule" || !scheduleWeek.failure || !scheduleWeek.stale.size) return;
-    noteFailure(scheduleWeek.failure);
+    if (state.screen !== "schedule" || SCHEDULE_DIALOGS.includes(state.dialog)) return;
+    if (!scheduleWeek.failure || !scheduleWeek.stale.size) return;
+    if (state.error && state.error !== writeRefusal) return;
+    dropLocalRetry();
+    state.error = scheduleWeek.failure;
     keepScheduleRetry();
   }
 
@@ -2400,16 +2408,24 @@ export function createController({
     await loadScheduleWeek();
   }
 
-  // A day of the week on screen, pressed. A loaded one reads nothing, nor does
-  // one still being read; a failed one is read again.
+  // A day, pressed. In the week on screen a loaded one reads nothing, nor does
+  // one still being read; a failed one is read again. A day of another week
+  // opens that week.
   async function scheduleSelect(date) {
-    if (state.screen !== "schedule" || !scheduleViewer(state.principal)) return;
-    if (!state.schedule.date || !weekDates(state.schedule.date).includes(date)) return;
+    if (state.screen !== "schedule" || !scheduleViewer(state.principal) || !date) return;
+    if (!state.schedule.date || !weekDates(state.schedule.date).includes(date)) {
+      startScheduleWeek(date);
+      state.error = null;
+      dropLocalRetry();
+      await loadScheduleWeek();
+      return;
+    }
     setSchedule({ date, seeking: false, drawer: null, checkInDrawer: null });
     // A failed day's banner stays with its Try again; any other error goes.
     if (localRetry !== retrySchedule) {
       state.error = null;
       dropLocalRetry();
+      sayScheduleFailure();
     }
     if (state.schedule.day || (scheduleWeek.out[date] && !state.schedule.failed.includes(date))) {
       show();
@@ -2421,16 +2437,9 @@ export function createController({
   // ‹, › (the same weekday a week away) and Today. Past days stay readable,
   // and editable for admins.
   async function scheduleGo(direction) {
-    if (state.screen !== "schedule" || !scheduleViewer(state.principal)) return;
     const today = nyToday(clock());
-    const from = state.schedule.date;
-    if (direction !== "prev" && direction !== "next" && from && weekDates(from).includes(today))
-      return await scheduleSelect(today);
-    const date = direction === "prev" ? addDays(from ?? today, -7) : direction === "next" ? addDays(from ?? today, 7) : today;
-    startScheduleWeek(date);
-    state.error = null;
-    dropLocalRetry();
-    await loadScheduleWeek();
+    const from = state.schedule.date ?? today;
+    await scheduleSelect(direction === "prev" ? addDays(from, -7) : direction === "next" ? addDays(from, 7) : today);
   }
 
   const scheduleShift = (shiftId) =>
@@ -2557,11 +2566,16 @@ export function createController({
       if (error?.code === "CONFLICT") result = done(conflict);
       else {
         const reason = error?.code === "VALIDATION" ? refusals[String(error?.cause?.details ?? "")] : null;
-        noteFailure(error, reason ? { message: reason } : {});
+        refuseWrite(error, reason ? { message: reason } : {});
       }
       // What the write did, or what changed under it: the day as it is now.
-      await readAgain().catch(() => {});
-      if (result && !state.error) sayScheduleFailure();
+      try {
+        await readAgain();
+      } catch (failure) {
+        noteFailure(failure, { hold: true });
+        keepScheduleRetry();
+      }
+      if (result) sayScheduleFailure();
       show();
       return result;
     }
@@ -2571,10 +2585,10 @@ export function createController({
     try {
       await readAgain();
     } catch (error) {
-      noteFailure(error);
+      noteFailure(error, { hold: true });
       keepScheduleRetry();
     }
-    if (!state.error) sayScheduleFailure();
+    sayScheduleFailure();
     show();
     return result;
   }
@@ -2587,12 +2601,12 @@ export function createController({
     const drawer = draftValues(open, values);
     state.schedule = { ...state.schedule, drawer };
     if (!drawer.volunteerId) {
-      noteFailure({ code: "VALIDATION" }, { message: STAFF_SHIFT_VOLUNTEER_MESSAGE });
+      refuseWrite({ code: "VALIDATION" }, { message: STAFF_SHIFT_VOLUNTEER_MESSAGE });
       show();
       return null;
     }
     if (!(drawer.endHour > drawer.startHour)) {
-      noteFailure({ code: "VALIDATION" }, { message: STAFF_SHIFT_ORDER_MESSAGE });
+      refuseWrite({ code: "VALIDATION" }, { message: STAFF_SHIFT_ORDER_MESSAGE });
       show();
       return null;
     }
@@ -2767,7 +2781,7 @@ export function createController({
     state.schedule = { ...state.schedule, checkInDrawer: drawer };
     const edit = drawer.mode === "edit";
     if (!edit && !drawer.volunteerId) {
-      noteFailure({ code: "VALIDATION" }, { message: STAFF_SHIFT_VOLUNTEER_MESSAGE });
+      refuseWrite({ code: "VALIDATION" }, { message: STAFF_SHIFT_VOLUNTEER_MESSAGE });
       show();
       return null;
     }
@@ -4428,10 +4442,11 @@ export function createController({
   }
 
   function dismissError() {
-    if (state.error && state.error === scheduleError) scheduleWeek.failure = null;
+    if (state.error && state.error === scheduleWeek.failure) scheduleWeek.failure = null;
     dropLocalRetry();
     dropRowRetry();
     state.error = null;
+    sayScheduleFailure();
     show();
   }
 
