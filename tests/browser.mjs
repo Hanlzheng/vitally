@@ -11714,10 +11714,20 @@ test(
         `${name}: the page scrolls sideways at ${MOBILE_WIDTH}px`,
       );
     };
-    // The same page at the desktop size, which `shoot` doesn't save.
+    // The same page at the desktop size, which `shoot` doesn't save. No
+    // resize comes first here, so it waits for the toast's fade to be over too.
     const keepPicture = async (page, name) => {
       if (await page.locator("#toast.visible").count()) await clearToast(page);
-      await waitFor(page, "the toast to close", () => !document.querySelector("#toast.visible"), undefined, ARRIVAL_MS);
+      await waitFor(
+        page,
+        "the toast to fade out",
+        () => {
+          const toast = document.querySelector("#toast");
+          return !toast || (!toast.classList.contains("visible") && getComputedStyle(toast).visibility === "hidden");
+        },
+        undefined,
+        ARRIVAL_MS,
+      );
       await waitForQuiet(page);
       await page.evaluate(() => window.scrollTo(0, 0));
       const picture = path.join(SHOTS, `${name}-${DESKTOP.width}.png`);
