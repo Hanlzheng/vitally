@@ -914,23 +914,33 @@ test("posted updates against real Supabase", async (t) => {
 
     await t.test("delete: an unpublished update", async () => {
       const gone = await post({ title: "Unpublished, then deleted" });
+      await mark(f.preparer, [gone.updateId]);
       await call(admin, ACTION, actionArgs(gone.updateId, 1, "UNPUBLISH"));
+      assert.equal((await readsOf(f, gone.updateId)).length, 1, "a read before the delete");
       const deleted = await call(admin, ACTION, actionArgs(gone.updateId, 2, "DELETE"));
       assert.equal(deleted.status, "deleted");
       assert.equal(deleted.revision, 3);
       assert.equal(await rowOf(f, gone.updateId), undefined, "gone");
+      assert.deepEqual(await readsOf(f, gone.updateId), [], "reads gone");
       assert.equal((await deletionOf(f, gone.updateId)).deleted_by_person_id, f.siteCoordinatorId);
     });
 
     await t.test("publish again: counts as newly posted", async () => {
-      const entry = { title: "Training room moved", askConfirm: true, keepTopUntil: await nyDay(f, -1) };
+      const entry = {
+        kind: "irs_policy",
+        title: "The mileage rate changed",
+        irsLink: "https://www.irs.gov/newsroom",
+        askConfirm: true,
+        keepTopUntil: await nyDay(f, -1),
+      };
       const again = await post(entry);
       await mark(f.preparer, [again.updateId], true);
-      await call(admin, SAVE, editArgs(again.updateId, 1, update({ ...entry, title: "Training room moved to 4B" })));
+      await call(admin, SAVE, editArgs(again.updateId, 1, update({ ...entry, title: "The standard mileage rate changed" })));
       await call(admin, ACTION, actionArgs(again.updateId, 2, "UNPUBLISH"));
       await f.sql("update public.posted_updates set posted_at=posted_at-interval '1 day' where id=$1", [again.updateId]);
       const before = await rowOf(f, again.updateId);
       assert.ok(before.edited && before.unpublished, "edited and unpublished");
+      assert.deepEqual([before.kind, before.irs_link, before.ask_confirm], [entry.kind, entry.irsLink, true]);
       assert.equal((await readsOf(f, again.updateId)).length, 1, "a confirmation before");
       const earlier = await post({ title: "Posted before the other is published again" });
 
@@ -948,7 +958,17 @@ test("posted updates against real Supabase", async (t) => {
       assert.ok(row.posted_at > before.posted_at, "a new posted_at");
       assert.equal(row.unpublished_at, null);
       assert.equal(row.edited_at, null);
-      for (const column of ["title", "message", "audience", "audience_roles", "keep_top_until", "created_by_person_id"])
+      for (const column of [
+        "kind",
+        "title",
+        "message",
+        "irs_link",
+        "audience",
+        "audience_roles",
+        "keep_top_until",
+        "ask_confirm",
+        "created_by_person_id",
+      ])
         assert.deepEqual(row[column], before[column], `${column} unchanged`);
       assert.deepEqual(await readsOf(f, again.updateId), [], "reads and confirmations cleared");
       const { items } = await feed(f.preparer);
@@ -1012,14 +1032,20 @@ test("posted updates against real Supabase", async (t) => {
     await t.test("write: a preparer and a client can't delete or publish again", async () => {
       const posted = await post({ title: "Posted, admins only" });
       const gone = await post({ title: "Unpublished, admins only" });
+      const ids = [posted.updateId, gone.updateId];
+      await mark(f.preparer, ids);
       await call(admin, ACTION, actionArgs(gone.updateId, 1, "UNPUBLISH"));
-      const rows = async () => [await rowOf(f, posted.updateId), await rowOf(f, gone.updateId)];
-      const before = await rows();
+      const each = async (read) => [await read(f, ids[0]), await read(f, ids[1])];
+      const before = await each(rowOf);
+      const reads = await each(readsOf);
+      assert.deepEqual(reads.map((list) => list.length), [1, 1], "a read of each");
       for (const client of [f.preparer, f.applicantA])
         for (const [id, revision] of [[posted.updateId, 1], [gone.updateId, 2]])
           for (const type of ["DELETE", "POST"])
             await refusedWith(f, client, ACTION, actionArgs(id, revision, type), FORBIDDEN);
-      assert.deepEqual(await rows(), before, "unchanged");
+      assert.deepEqual(await each(rowOf), before, "unchanged");
+      assert.deepEqual(await each(readsOf), reads, "reads unchanged");
+      assert.deepEqual(await each(deletionOf), [undefined, undefined], "no delete record");
     });
 
     await t.test("rls: who reads a delete record", async () => {

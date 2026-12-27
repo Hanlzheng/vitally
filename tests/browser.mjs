@@ -12068,8 +12068,15 @@ test(
       await waitForQuiet(admin);
       const wide = await admin.evaluate(() => {
         const wrap = document.querySelector(".posted-updates .board-table-wrap");
-        return { scrollWidth: wrap.scrollWidth, clientWidth: wrap.clientWidth };
+        return {
+          scrollWidth: wrap.scrollWidth,
+          clientWidth: wrap.clientWidth,
+          head: getComputedStyle(wrap.querySelector("thead")).display,
+          row: getComputedStyle(wrap.querySelector("tr.update-row")).display,
+        };
       });
+      // The width is measured on the columns, not on the short lines.
+      assert.deepEqual([wide.head, wide.row], ["table-header-group", "table-row"], "the Posted updates table has no columns at 1440px");
       assert.equal(wide.scrollWidth, wide.clientWidth, "the Posted updates table scrolls sideways at 1440px");
       await admin.setViewportSize(DESKTOP);
       await keepPicture(admin, "posted-updates-actions");
