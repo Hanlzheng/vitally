@@ -18,7 +18,7 @@
 
 ## 4. Browser test
 
-- [ ] 4.1 Extend "An admin posts an update and volunteers read and confirm it": publish again and delete, each seen live in the Preparer's window, the delete with the panel open; no sideways scroll at 390 px and 1440 px with all three statuses in the table; screenshots of the table and both dialogs at 390 and 1280 px
+- [x] 4.1 Extend "An admin posts an update and volunteers read and confirm it": publish again and delete, each seen live in the Preparer's window, the delete with the panel open; no sideways scroll at 390 px and 1440 px with all three statuses in the table; screenshots of the table and both dialogs at 390 and 1280 px
 
 ## 5. Documentation
 
