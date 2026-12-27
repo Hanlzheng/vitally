@@ -46,10 +46,46 @@ function widgetPageIndex(doc, widgetRef) {
 }
 
 /**
+ * The lines of text drawn on a page in the draft's own fonts, top to bottom,
+ * without the DRAFT stamp: Additional Comments is drawn this way rather than
+ * set in its field. An embedded font's runs are read back through its
+ * ToUnicode map; Helvetica's are WinAnsi.
+ */
+function drawnText(doc, page) {
+  const fonts = page.node.Resources().lookup(PDFName.of("Font"), PDFDict);
+  const unicodeOf = (name) => {
+    const toUnicode = fonts.lookup(PDFName.of(name), PDFDict).lookup(PDFName.of("ToUnicode"));
+    if (!toUnicode) return null;
+    const pairs = decode(toUnicode).matchAll(/<([0-9A-Fa-f]{4})>\s*<([0-9A-Fa-f]{4,8})>/g);
+    return new Map(
+      [...pairs].map((m) => [m[1].toUpperCase(), String.fromCharCode(...m[2].match(/.{4}/g).map((h) => parseInt(h, 16)))]),
+    );
+  };
+  const lines = new Map();
+  let font = null;
+  let y = null;
+  for (const m of pageContent(doc, page).matchAll(
+    /\/(\S+) [\d.]+ Tf|(?:[-\d.]+ ){5}([-\d.]+) Tm|<([0-9A-Fa-f]*)>\s*Tj/g,
+  )) {
+    if (m[1] !== undefined) font = m[1];
+    else if (m[2] !== undefined) y = Number(m[2]);
+    else if (/^(NotoSans(SC|TC)?-Regular|Helvetica)-\d+$/.test(font)) {
+      const map = unicodeOf(font);
+      const text = map
+        ? m[3].match(/.{4}/g).map((glyph) => map.get(glyph.toUpperCase()) ?? "?").join("")
+        : Buffer.from(m[3], "hex").toString("latin1");
+      lines.set(y, (lines.get(y) ?? "") + text);
+    }
+  }
+  return [...lines].sort(([a], [b]) => b - a).map(([, text]) => text).filter((text) => !text.startsWith("DRAFT "));
+}
+
+/**
  * The reader for one draft built from `templateBytes`. `checked(name)` is true
  * when the box named `name` is drawn in its "on" state; `texts(name)` are the
  * `<hex> Tj` strings drawn in the text box named `name` (Helvetica text only).
  * Both throw if the box isn't drawn exactly once where the form has it.
+ * `lines(name)` is the text drawn on the page that holds the box (see drawnText).
  */
 export async function readFlattenedDraft(draftBytes, templateBytes) {
   const [draft, template] = await Promise.all([PDFDocument.load(draftBytes), PDFDocument.load(templateBytes)]);
@@ -85,6 +121,12 @@ export async function readFlattenedDraft(draftBytes, templateBytes) {
       const onRef = on ? normal.get(on) : undefined;
       if (!(onRef instanceof PDFRef)) throw new Error(`${name} has no "on" appearance in the blank form`);
       return drawn.ref instanceof PDFRef && drawn.ref.toString() === onRef.toString();
+    },
+    lines(name) {
+      const [widget] = form.getField(name).acroField.getWidgets();
+      const index = widgetPageIndex(template, template.context.getObjectRef(widget.dict));
+      if (index < 0) throw new Error(`${name} is on no page of the blank form`);
+      return drawnText(draft, draft.getPage(index));
     },
     texts(name) {
       const { drawn } = locate(name);

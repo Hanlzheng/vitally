@@ -6,10 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as PDFLib from "../src/vendor/pdf-lib.mjs";
+import { t } from "../src/client-text.mjs";
 import { FIELD_MAPS, FORM_FILES, draftFields } from "../src/draft-form.mjs";
 import { buildDraftPdf, draftFontsFor, fieldsNeedFont } from "../src/draft-pdf.mjs";
-import { withTaxYear } from "../src/intake-catalogue.mjs";
+import { setHantMap } from "../src/hant.mjs";
+import { findQuestion, withTaxYear, wording } from "../src/intake-catalogue.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
+import HANT_MAP from "../src/zh-hant.mjs";
 import { readFlattenedDraft } from "./support/flattened-draft.mjs";
 import { fontBytes } from "./support/form-fonts.mjs";
 
@@ -61,5 +64,19 @@ for (const form of ["en", "zh-s", "zh-t"]) {
         `${form}, inc_gig ${gig}`,
       );
     }
+  });
+}
+
+for (const [form, lang] of [["en", "en"], ["zh-s", "zh-Hans"], ["zh-t", "zh-Hant"]]) {
+  test(`the flattened-draft reader reads the ${form} 2026 draft's Additional Comments`, async (context) => {
+    setHantMap(HANT_MAP);
+    context.after(() => setHantMap(null));
+    const map = FIELD_MAPS[2026].forms[form];
+    const draft = await draft2026(form, { inc_self_employed_prior_loss: "not_sure", same_bank_account: "not_sure" });
+    const squash = (text) => text.normalize("NFKC").replace(/\s+/g, "");
+    const items = withTaxYear(2026, () =>
+      wording(findQuestion(2, "inc_self_employed_prior_loss"), { variant: "general", lang }),
+    );
+    assert.equal(squash(draft.lines(PREFIX + map.comments).join("")), squash(t("draft.not_sure", { items }, lang)));
   });
 }
