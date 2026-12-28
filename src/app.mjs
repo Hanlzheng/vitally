@@ -2727,7 +2727,9 @@ if (!config?.configured) {
         root.querySelector("#update-title")?.focus();
         break;
       case "post-draft": {
-        const text = actionToast("POST", await controller.updateAction(target.dataset.id, "POST"));
+        // The revision on the button: the row can be newer than the table on screen.
+        const receipt = await controller.updateAction(target.dataset.id, "POST", { shownRevision: target.dataset.revision });
+        const text = actionToast("POST", receipt);
         if (text) {
           root.querySelector("#posted-updates-title")?.focus();
           notify("success", text, by);
@@ -2735,21 +2737,33 @@ if (!config?.configured) {
         break;
       }
       case "open-unpublish-update":
-      case "open-delete-update":
-        // A fresh confirmation: no earlier refusal in it.
+      case "open-publish-update":
+      case "open-delete-update": {
+        // A fresh confirmation: no earlier refusal in it. It remembers the
+        // revision it opened with, so it stops offering anything if the
+        // update changes meanwhile.
+        const row = controller.getState().postedUpdates.find((entry) => entry?.id === target.dataset.id);
         controller.dismissError();
         openDialog(
-          action === "open-unpublish-update" ? "unpublish-update" : "delete-update",
-          { updateId: target.dataset.id },
+          { "open-unpublish-update": "unpublish-update", "open-publish-update": "publish-update", "open-delete-update": "delete-update" }[action],
+          { updateId: target.dataset.id, revision: row?.revision },
           describeFocus(target),
         );
+        // Its counts as they are now; a failed read shows in the dialog.
+        if (action === "open-delete-update") void controller.loadPostedUpdates();
         break;
+      }
       case "confirm-unpublish-update":
+      case "confirm-publish-update":
       case "confirm-delete-update": {
         // Only the confirm sends. A refusal stays in the dialog, with the
         // table read again behind it.
-        const type = action === "confirm-unpublish-update" ? "UNPUBLISH" : "DELETE";
-        const text = actionToast(type, await controller.updateAction(target.dataset.id, type));
+        const type = { "confirm-unpublish-update": "UNPUBLISH", "confirm-publish-update": "POST", "confirm-delete-update": "DELETE" }[action];
+        const from = controller.getState().postedUpdates.find((entry) => entry?.id === target.dataset.id)?.status;
+        // Checked again now: the row can be newer than the dialog on screen.
+        const shownRevision = controller.getState().dialogContext?.revision ?? null;
+        const receipt = await controller.updateAction(target.dataset.id, type, { shownRevision });
+        const text = actionToast(type, receipt, from);
         if (text) {
           closeDialog("#posted-updates-title");
           notify("success", text, by);

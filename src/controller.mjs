@@ -1670,8 +1670,10 @@ export function createController({
     const touchesAssistance =
       touchesWorkspace || change.table === "assistance_items";
     // A posted update reaches the feed, and the admin's table when it shows
-    // (a workspace change may move the season, and so every audience).
-    const touchesUpdates = touchesWorkspace || change.table === "posted_updates";
+    // (a workspace change may move the season, and so every audience). A
+    // delete leaves no posted_updates row to announce it, so it has its own.
+    const touchesUpdates =
+      touchesWorkspace || change.table === "posted_updates" || change.table === "update_deletions";
     // A shift or the site hours move the day on the Schedule (design D10).
     // So does any check-in, on an admin's day only: the read-only day shows
     // none (change add-volunteer-check-in, design D9).
@@ -2069,31 +2071,58 @@ export function createController({
   }
 
   // ---- posted updates (change add-posted-updates) --------------------------
-  //
+
+  // Reads of one list can overlap (opening Delete starts one, and so does the
+  // delete), so each has a number: an answer or a failure that comes after a
+  // later read's answer is dropped, or a deleted update would come back. One is
+  // never dropped for a read still out, because its caller may need the rows
+  // now (takeUpdateConflict).
+  function readOrder() {
+    let started = 0;
+    let latest = 0;
+    return {
+      start() {
+        const number = (started += 1);
+        return {
+          overtaken: () => number < latest,
+          applied: () => {
+            latest = number;
+          },
+        };
+      },
+    };
+  }
+
   // The feed: every staff window's, cleared or not. A read that fails marks
   // the feed failed and keeps what it showed; it never reaches the page-wide
   // error, so the board and the setup screen carry on. While the panel is
   // open, each read marks the unread items it shows (`markShown`), once:
   // the re-read after marking marks nothing, so an item the database did not
   // mark is never sent round again by that read.
+  const feedOrder = readOrder();
   async function readFeed({ mark = true } = {}) {
     if (!staffWindow() || typeof store.getUpdates !== "function") return;
     const asked = state.principal.userId;
     const same = () => staffWindow() && state.principal.userId === asked;
+    const read = feedOrder.start();
     let answer;
     try {
       answer = await store.getUpdates();
     } catch (error) {
-      if (!same()) return;
+      if (!same() || read.overtaken()) return;
       state.lists = { ...state.lists, updates: "failed" };
       if (error?.code === "OFFLINE") state.connection = "offline";
       return;
     }
     if (!same()) return;
-    state.updates = Array.isArray(answer?.items) ? answer.items.map((item) => ({ ...item })) : [];
-    state.updatesUnread = Math.max(0, Number(answer?.unread) || 0);
-    state.lists = { ...state.lists, updates: "ready" };
-    noteConnected();
+    if (!read.overtaken()) {
+      read.applied();
+      state.updates = Array.isArray(answer?.items) ? answer.items.map((item) => ({ ...item })) : [];
+      state.updatesUnread = Math.max(0, Number(answer?.unread) || 0);
+      state.lists = { ...state.lists, updates: "ready" };
+      noteConnected();
+    }
+    // Overtaken or not: the read that overtook it may be one that marks nothing.
     if (mark && panelShowing()) await markShown();
   }
 
@@ -2167,14 +2196,19 @@ export function createController({
   // Post an update's table: a workspace admin's, cleared or not. Like the
   // Roster's list, a first read that fails marks it failed, and one that
   // loaded once keeps what it shows. It throws, for loadData and refresh.
+  const postedOrder = readOrder();
   async function readPostedUpdates() {
     if (!staffWindow() || !workspaceAdmin(state.principal)) return;
+    const read = postedOrder.start();
     try {
       const rows = await store.listPostedUpdates();
+      if (read.overtaken()) return;
+      read.applied();
       state.postedUpdates = Array.isArray(rows) ? rows : [];
       state.lists = { ...state.lists, postedUpdates: "ready" };
       noteConnected();
     } catch (error) {
+      if (read.overtaken()) return;
       if (state.lists.postedUpdates !== "ready") state.lists = { ...state.lists, postedUpdates: "failed" };
       throw error;
     }
@@ -3310,7 +3344,9 @@ export function createController({
   // again replaces their version, Cancel leaves it. Without this every retry
   // sent the stale revision and met the same CONFLICT. False when the table
   // can't be read again, the update is gone or can no longer be edited, or
-  // the form has moved on to something else meanwhile.
+  // the form has moved on to something else meanwhile. `nowPosted` says an
+  // edit that began on an unpublished update is now of a posted one, so
+  // saving again changes what volunteers see; a later conflict keeps it.
   async function takeUpdateConflict(id) {
     try {
       await readPostedUpdates();
@@ -3319,11 +3355,17 @@ export function createController({
     }
     const row = state.postedUpdates.find((entry) => entry?.id === id);
     if (!row || !EDITABLE_UPDATE_STATUSES.includes(row.status) || state.updateEditing?.id !== id) return false;
+    const { status, conflict } = state.updateEditing;
+    const nowPosted = row.status === "posted" && (status === "unpublished" || Boolean(conflict?.nowPosted));
     state.updateEditing = {
       id,
       revision: Number(row.revision),
       status: row.status,
-      conflict: { title: String(row.title ?? ""), message: String(row.message ?? "") },
+      conflict: {
+        title: String(row.title ?? ""),
+        message: String(row.message ?? ""),
+        ...(nowPosted && { nowPosted }),
+      },
     };
     state.updateFormError = null;
     state.error = null;
@@ -3408,14 +3450,27 @@ export function createController({
     return result ?? { status: request.update.post ? "posted" : "draft" };
   }
 
-  // A table action: POST (a draft), UNPUBLISH (a posted update) or DELETE
-  // (a draft), with the revision the table shows. Resolves to the receipt,
-  // or null. A lost answer is kept and resent unchanged, as a save is.
-  async function updateAction(id, type) {
+  // A table action: POST (a draft, or an unpublished update again), UNPUBLISH
+  // (a posted update) or DELETE (any of them), with the row's revision.
+  // Resolves to the receipt, or null. A lost answer is kept and resent
+  // unchanged, as a save is.
+  //
+  // `shownRevision`: the one on screen, which is the one a confirmation was
+  // opened at, or the one on the table's Post button. The row can have moved
+  // on without the screen being drawn again (a refresh stores its rows before
+  // its last reads), and then nothing is sent. The redraw says it changed in
+  // the confirmation; Post has none, so the page says it. A kept request is
+  // for the row's own revision, so a resend passes.
+  async function updateAction(id, type, { shownRevision = null } = {}) {
     if (state.busy || !staffWindow() || !UPDATE_ACTIONS.includes(type)) return null;
     const row = state.postedUpdates.find((entry) => entry?.id === id);
     if (!row) {
       noteFailure({ code: "NOT_FOUND" }, { message: STAFF_UPDATE_GONE_MESSAGE });
+      show();
+      return null;
+    }
+    if (shownRevision !== null && Number(shownRevision) !== Number(row.revision)) {
+      if (!state.dialog) noteFailure({ code: "CONFLICT" }, { message: STAFF_UPDATE_CONFLICT_MESSAGE });
       show();
       return null;
     }
@@ -3436,11 +3491,14 @@ export function createController({
       await noteUpdateFailure(error);
       return null;
     }
-    state.busy = false;
     noteConnected();
     // The form held that update at its old revision: it is done with.
     if (state.updateEditing?.id === id) resetUpdateForm();
+    // Busy until the re-read is in: a redraw meanwhile must not take this
+    // window's own change for somebody else's.
     await afterUpdateWrite();
+    state.busy = false;
+    show();
     return result ?? { status: type };
   }
 

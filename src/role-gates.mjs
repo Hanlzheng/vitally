@@ -33,6 +33,7 @@ export const WORKSPACE_ADMIN_DIALOGS = Object.freeze([
   "remove-from-roster",
   "update-people",
   "unpublish-update",
+  "publish-update",
   "delete-update",
   "change-sidn",
   "start-season",
