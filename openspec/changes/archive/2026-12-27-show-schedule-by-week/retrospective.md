@@ -110,3 +110,9 @@ The planning artifacts were not held for a second approval, for the same reason 
 - [ ] 🟡 **When one read becomes several, write down what each partial failure looks like** → **Promote to memory** (type: feedback)
   > **Why**: a failure in an open drawer and a failed next open day were both missing from the design.
   > **How to apply**: in design.md, one line per surface that can be open while a read fails.
+
+## Amended after review: the cleaner grid (2026-12-27)
+
+- The first build kept every tag and time in view because the request said to keep every function. The approver found the grid too busy and wanted them one step away, in the tooltip and the drawer. "Keep it" did not mean "keep it in view", and asking which was meant would have saved a round.
+- Stretching the hours to fit check-ins meets the wish for a phone fit: arriving eight minutes early adds a whole column. The narrowest hour had to be set for eight hours, not six.
+- Tests of the drawn check-in bar ran only on weekends, when the story's site is open. The story now also looks at an open day of the week before.

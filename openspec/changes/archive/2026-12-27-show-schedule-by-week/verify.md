@@ -105,3 +105,21 @@ Archive does the sync (CLAUDE.md lifecycle step 8). The Purpose of `volunteer-sc
 - [x] ✅ PASS
 
 **Next step**: retrospective, archive, then the pull request.
+
+## Amended after review: the cleaner grid (design D12, 2026-12-27)
+
+Verified again on `7e05d8c`, the last commit that changes code or tests. The change was already archived, so its artifacts and the canonical specs were edited together, by hand.
+
+| Check | Where | Result |
+|---|---|---|
+| `ci.yml`: checks, database, sign-in (with "Tax year 2026 intake and drafts"), story (both legs) | [run 52203146008](https://github.com/jin-yu-yang/vitally/actions/runs/52203146008) | every job passed on its first attempt |
+| `npm test` | locally, on `04501b1`, before a wait in the browser story changed | 3353 passed |
+| `openspec validate --all` | locally | 33 passed, 0 failed |
+
+An earlier run, [52200823467](https://github.com/jin-yu-yang/vitally/actions/runs/52200823467) on `04501b1`, failed in both story legs: a new test step pressed the sidebar's toggle while the sidebar was reopening by itself, and closed it. The step now waits. No page code changed for it.
+
+Counts are 3353 unit, 1142 database, 34 sign-in, 4 for tax year 2026 and 61 story. No test was removed; the ones for the tags, the box by the name, the wide hours and the growing check-in bar were rewritten, because that code is gone. The story's main phase took 668 s and 680 s.
+
+On an in-memory store with fictional data: 11 widths from 320 to 1920 px with no sideways page scroll. A 10 am to 4 pm day with check-ins from 9:52 am to 4:08 pm (eight hours shown) fits at 390 px without scrolling; at 360 px its box scrolls 30 px. The sample day has a shift at 7 am and one until 5 pm (ten hours), and its box scrolls 60 px at 390 px. Drags into closed hours sent nothing and said why. Forced colours checked. Not tried: a real phone, and dragging by touch.
+
+An independent review of the range found six minor points. Five are fixed. The sixth, a fallback that would write a check-in's times on the grid, can't be reached, because the hours always hold every check-in.
