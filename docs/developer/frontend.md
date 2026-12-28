@@ -1121,8 +1121,9 @@ decides what may be stale and re-reads it:
   version): everything, with a notice if the open case vanished;
 - a `shifts` or `schedule_settings` event: an open Schedule (a shift's own date, or the whole week for `schedule_settings`; [below](#the-schedule-and-my-profile)), My profile's "Your shifts this week" (a `shifts` event) and, on Season settings, the site hours card (an uncleared viewer's window follows only these two tables, and only while it is on the Schedule);
 - a `check_ins` event: that date on an admin's open Schedule, the Workload's Hours this week (a `shifts` or `schedule_settings` event re-reads it too), and the check-in control when the row is the window's own person's (the event carries `personId` for this);
-- a `posted_updates` event: the Notifications feed, and the admin's table when Post an update is
-  open. `update_reads` is not published, so the table re-reads on opening and on focus instead.
+- a `posted_updates` or `update_deletions` event (the second is how a deleted posted
+  or unpublished update is heard of; a deleted draft leaves no record):
+  the Notifications feed, and the admin's table when Post an update is open. `update_reads` is not published, so the table re-reads on opening and on focus instead.
 
 `case_contacts`, `case_materials`, `contact_log` and `contact_log_versions` events carry a case id
 like the other child tables, so they re-read the open case. That is how a contact logged in one
@@ -1313,14 +1314,14 @@ them. The database side is in [Database: posted updates](database.md#posted-upda
   is pinned today in New York.
 - **[`update-views.mjs`](../../src/update-views.mjs)** draws the Notifications panel (a drawer),
   the Post an update screen (the form, its live preview and the table), the who-has-read dialog and
-  the Unpublish and Delete confirmations. Staff screens, so English only.
+  the Unpublish, Publish again and Delete confirmations. Staff screens, so English only.
 - **[`links.mjs`](../../src/links.mjs)** makes each `https://` address in a message a link, in the
   panel and the preview. It splits the raw text, escapes every piece and accepts only characters
   that are legal in an address, so Chinese text ends one. The stored message is plain text.
 - **The bell.** Notifications is in every staff sidebar, Finish your setup included. Its badge
   is `state.updatesUnread`, the RPC's own count; the view never recounts it.
 - **The feed** (`loadFeed`) is read with the work, on every refresh (focus, `online`), on a
-  `posted_updates` or `workspaces` event, and with every clearance check. An uncleared window has
+  `posted_updates`, `update_deletions` or `workspaces` event, and with every clearance check. An uncleared window has
   no Realtime channel (apart from the Schedule, [below](#the-schedule-and-my-profile)), so its feed re-reads on focus and Check again. A failed read keeps the items
   it had and never blocks the rest.
 - **Opening the panel** marks the unread items it shows read in one `vitally_mark_updates` call,
@@ -1333,6 +1334,22 @@ them. The database side is in [Database: posted updates](database.md#posted-upda
   next read (focus, `online`), and marking it does nothing.
 - **Keep at the top until** cannot be before today in New York; an edit may keep the update's own
   saved date. The check is the form's (`validateUpdate`); the database has none.
+- **Row actions.** Edit and Delete on every row, with Unpublish (posted), Post (draft) or Publish
+  again (unpublished) between them. Unpublish, Publish again and Delete open a confirmation; Post
+  sends at once. Post carries the revision on screen: if the draft has changed since the table was
+  drawn, nothing is sent, and the page says someone changed it and shows the row as it is now.
+- **A confirmation acts on the revision it opened with.** If the update changes while one is
+  open, the dialog says so and offers only Close. `updateAction` checks the revision again and
+  sends nothing if it moved.
+- **Publish again** is refused while this admin has the update open in the form, whose text would
+  be lost: the dialog says to save or cancel first. It names a **Keep at the top until** date
+  that has passed.
+- **The Delete dialog** reads the table again as it opens. For a posted or unpublished update it
+  counts everyone who read or confirmed it (`readTotal`, `confirmedTotal`) and says that this
+  includes anyone who has left the roster, so it can be higher than the table's count. A draft's
+  dialog has no counts.
+- **Reads of the table and of the feed are ordered.** An answer that arrives after a later read's
+  answer is dropped.
 - **Typing in the form** stores the values without a render, and `app.mjs` redraws only
   `#update-preview`, so the text being typed is never replaced. A save or table action that fails
   offline keeps its request, so pressing again resends the same action id.

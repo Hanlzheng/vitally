@@ -11796,6 +11796,27 @@ test(
         `${name}: the page scrolls sideways at ${MOBILE_WIDTH}px`,
       );
     };
+    // The same page at the desktop size, which `shoot` doesn't save. No
+    // resize comes first here, so it waits for the toast's fade to be over too.
+    const keepPicture = async (page, name) => {
+      if (await page.locator("#toast.visible").count()) await clearToast(page);
+      await waitFor(
+        page,
+        "the toast to fade out",
+        () => {
+          const toast = document.querySelector("#toast");
+          return !toast || (!toast.classList.contains("visible") && getComputedStyle(toast).visibility === "hidden");
+        },
+        undefined,
+        ARRIVAL_MS,
+      );
+      await waitForQuiet(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const picture = path.join(SHOTS, `${name}-${DESKTOP.width}.png`);
+      await mkdir(SHOTS, { recursive: true });
+      await page.screenshot({ path: picture, fullPage: true });
+      shots.push(path.relative(ROOT, picture));
+    };
     // Fill and post the form, then wait for the toast and the new row.
     const postUpdate = async (page, { kind, title, message, link = "", roles = null, keep = "", confirm = false }) => {
       await page.locator(`#update-kind-${kind}`).check();
@@ -12103,6 +12124,137 @@ test(
       assert.equal(await bell(preparer), "none", "the edited unpublished update lit the bell");
       await closePanel(preparer);
       step("8b edited while unpublished");
+
+      // 8c. Published again. The table now has a draft, a posted and an
+      //     unpublished update, each with its own actions; it fits a wide
+      //     window and a phone. Publish again sends the corrected update as
+      //     new: the Preparer, who had confirmed it, is asked again, live.
+      const statuses = await admin.evaluate(() =>
+        [...document.querySelectorAll("tr.update-row")].map((row) => [
+          row.querySelector(".update-row-title").textContent.trim(),
+          row.querySelector(".update-status")?.textContent.trim() ?? "Posted",
+          [...row.querySelectorAll(".update-row-actions button")].map((node) => node.textContent.trim()),
+        ]),
+      );
+      const byTitle = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
+      assert.deepEqual(
+        statuses.sort(byTitle),
+        [
+          [DRAFT_TITLE, "Draft", ["Edit", "Post", "Delete"]],
+          [REVIEWER_TITLE, "Posted", ["Edit", "Unpublish", "Delete"]],
+          [FIXED_TITLE, "Unpublished", ["Edit", "Publish again", "Delete"]],
+        ].sort(byTitle),
+        "the table's updates, their statuses and their actions",
+      );
+      await admin.setViewportSize({ width: 1440, height: 900 });
+      await waitForQuiet(admin);
+      const wide = await admin.evaluate(() => {
+        const wrap = document.querySelector(".posted-updates .board-table-wrap");
+        return {
+          scrollWidth: wrap.scrollWidth,
+          clientWidth: wrap.clientWidth,
+          head: getComputedStyle(wrap.querySelector("thead")).display,
+          row: getComputedStyle(wrap.querySelector("tr.update-row")).display,
+        };
+      });
+      // The width is measured on the columns, not on the short lines.
+      assert.deepEqual([wide.head, wide.row], ["table-header-group", "table-row"], "the Posted updates table has no columns at 1440px");
+      assert.equal(wide.scrollWidth, wide.clientWidth, "the Posted updates table scrolls sideways at 1440px");
+      await admin.setViewportSize(DESKTOP);
+      await keepPicture(admin, "posted-updates-actions");
+      await setSidebar(false);
+      await admin.evaluate(() => window.scrollTo(0, 0));
+      await shoot(admin, "posted-updates-actions");
+      await admin.setViewportSize({ width: MOBILE_WIDTH, height: 900 });
+      await waitForQuiet(admin);
+      const phoneButtons = await rowOf(admin, FIXED_TITLE)
+        .locator(".update-row-actions button")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            return { text: node.textContent.trim(), left: box.left, right: box.right, height: box.height };
+          }),
+        );
+      assert.equal(phoneButtons.length, 3, "the unpublished row's buttons on a phone");
+      for (const { text, left, right, height } of phoneButtons) {
+        assert.ok(left >= 0 && right <= MOBILE_WIDTH, `${text} is outside the window at ${MOBILE_WIDTH}px (${left} to ${right})`);
+        assert.ok(height >= 44, `${text} is only ${height}px high at ${MOBILE_WIDTH}px`);
+      }
+      await admin.setViewportSize(DESKTOP);
+      await setSidebar(true);
+
+      await press(admin, rowOf(admin, FIXED_TITLE).locator('[data-action="open-publish-update"]'), "Publish again");
+      await waitForText(admin, "Its reads and confirmations are cleared", RENDER_MS);
+      await keepPicture(admin, "posted-updates-publish-again");
+      await shoot(admin, "posted-updates-publish-again");
+      const againMark = await alertMark(admin);
+      await clickAction(admin, "confirm-publish-update");
+      await toastSince(admin, "Update published again.", againMark);
+      await waitForBell(preparer, "Notifications, 1 unread", "the update published again");
+      await clickAction(preparer, "open-notifications");
+      await panelOpen(preparer);
+      await readLanded(fixture.database.preparerId, FIXED_TITLE);
+      await waitForQuiet(preparer);
+      assert.deepEqual(await feedTitles(preparer), [FIXED_TITLE], "the Preparer's feed after Publish again");
+      assert.equal(await preparer.locator(".modal .feed-edited").count(), 0, "the update published again says Edited");
+      const confirmAgain = preparer.locator('.modal button[data-action="confirm-update"]');
+      assert.equal((await confirmAgain.textContent()).trim(), "I've read this");
+      await press(preparer, confirmAgain, "I've read this");
+      await waitForBell(preparer, "none", "the update confirmed again");
+      step("8c published again");
+
+      // 8d. Deleted while the Preparer's panel is open: the dialog counts the
+      //     read and the confirmation, the update leaves the open panel
+      //     without a reload, and the panel keeps the keyboard. The database
+      //     keeps only the record of the delete.
+      const { rows: published } = await fixture.database.sql(
+        "select id from public.posted_updates where workspace_id=$1 and title=$2",
+        [fixture.database.workspaceId, FIXED_TITLE],
+      );
+      assert.equal(published.length, 1, "the update to delete");
+      await press(admin, rowOf(admin, FIXED_TITLE).locator('[data-action="open-delete-update"]'), "Delete");
+      await waitForText(admin, "1 person has read it and 1 has confirmed it.", ARRIVAL_MS);
+      await keepPicture(admin, "posted-updates-delete");
+      await shoot(admin, "posted-updates-delete");
+      const deleteMark = await alertMark(admin);
+      const confirmDelete = admin.locator('[data-action="confirm-delete-update"]');
+      assert.equal((await confirmDelete.textContent()).trim(), "Delete update");
+      await clickAction(admin, "confirm-delete-update");
+      await toastSince(admin, "Update deleted.", deleteMark);
+      await waitFor(
+        admin,
+        "the deleted update to leave the table",
+        (gone) => {
+          const titles = [...document.querySelectorAll("tr.update-row .update-row-title")].map((node) => node.textContent.trim());
+          return titles.length > 0 && !titles.includes(gone);
+        },
+        FIXED_TITLE,
+        ARRIVAL_MS,
+      );
+      await waitFor(
+        preparer,
+        "the deleted update to leave the open panel",
+        () =>
+          document.querySelectorAll(".modal article.feed-item").length === 0 && Boolean(document.querySelector(".modal .feed-empty")),
+        undefined,
+        ARRIVAL_MS,
+      );
+      assert.equal((await preparer.locator(".modal .feed-empty").textContent()).trim(), "No updates yet.");
+      assert.equal(
+        await preparer.evaluate(() => Boolean(document.activeElement?.closest(".modal"))),
+        true,
+        "the open panel lost the keyboard when the update was deleted",
+      );
+      await waitForBell(preparer, "none", "the deleted update");
+      const { rows: left } = await fixture.database.sql(
+        `select (select count(*)::int from public.posted_updates where id=$1) as updates,
+                (select count(*)::int from public.update_reads where update_id=$1) as reads,
+                (select count(*)::int from public.update_deletions where update_id=$1) as deletions`,
+        [published[0].id],
+      );
+      assert.deepEqual(left, [{ updates: 0, reads: 0, deletions: 1 }], "what the delete left in the database");
+      await closePanel(preparer);
+      step("8d deleted");
 
       // 9. The volunteer not yet cleared signs in to Finish your setup, with
       //    nothing to read. The admin posts a notice to all volunteers; the

@@ -117,7 +117,7 @@ Every SELECT policy that gives a `staff` member access to case data SHALL requir
 - filing_attempts, filing_notes, filing_returns;
 - preparation_participants, preparer_questionnaires, preparer_shaded_fields, reviewer_questionnaires, reviews.
 
-The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used as an uncorrelated subquery so it is evaluated once per statement. A client's access through the same policies SHALL NOT change. `people` SHALL NOT be gated, so an uncleared staff member still reads their own row and the other staff names. `posted_updates` holds no case data and SHALL NOT be gated by clearance: its audience policy (capability `posted-updates`) lets an uncleared staff member read the updates addressed to them.
+The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used as an uncorrelated subquery so it is evaluated once per statement. A client's access through the same policies SHALL NOT change. `people` SHALL NOT be gated, so an uncleared staff member still reads their own row and the other staff names. `posted_updates` holds no case data and SHALL NOT be gated by clearance: its audience policy (capability `posted-updates`) lets an uncleared staff member read the updates addressed to them. The same holds for `update_deletions`, the short record of a deleted update.
 
 #### Scenario: An uncleared staff member reads nothing
 - **WHEN** a staff member who is not cleared reads each of the 23 tables
@@ -141,7 +141,7 @@ The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used
 
 #### Scenario: Every case-data policy is gated
 - **WHEN** the database catalog is read
-- **THEN** every policy with a staff branch, except on `people` and `posted_updates`, calls `vitally_policy.cleared_workspace_id()`
+- **THEN** every policy with a staff branch, except on `people`, `posted_updates` and `update_deletions`, calls `vitally_policy.cleared_workspace_id()`
 
 #### Scenario: Evaluated once per statement
 - **WHEN** a cleared staff member reads many rows of `cases` in one statement
@@ -484,7 +484,7 @@ A drawer, dialog or Add a case page whose action needs an effective capability t
 - **THEN** the office case page stays, the switch appears with Office pressed, the Overview shows "You're preparing this case — switch to Cases", and pressing Switch to Cases shows the preparation form
 
 ### Requirement: Dialogs on the roster ceiling keep their submit
-A dialog whose RPC checks only the workspace admin answer (a site coordinator, or the Admin role this season), or only that the caller is staff (Notifications), SHALL NOT be replaced when effective capabilities change. These are the volunteer drawer, Send invitation, Cancel invitation, Deactivate account, Who has read it, Unpublish, Delete draft, Change the SIDN and Notifications.
+A dialog whose RPC checks only the workspace admin answer (a site coordinator, or the Admin role this season), or only that the caller is staff (Notifications), SHALL NOT be replaced when effective capabilities change. These are the volunteer drawer, Send invitation, Cancel invitation, Deactivate account, Who has read it, Unpublish, Publish again, Delete (a draft or an update), Change the SIDN and Notifications.
 
 #### Scenario: A ceiling drawer is not replaced
 - **WHEN** a cleared site coordinator has the volunteer drawer open, loses the Admin role, and the window re-reads its clearance

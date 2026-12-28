@@ -1520,6 +1520,7 @@ test("a subscription watches only the tables its principal may read", async () =
     "case_labels",
     "case_label_links",
     "posted_updates",
+    "update_deletions",
     "shifts",
     "schedule_settings",
     "check_ins",
@@ -2594,6 +2595,11 @@ test("updateAction sends the RPC parameters and reuses its action id", async () 
     args: { p_action_id: request.actionId, p_update_id: "u-1", p_expected_revision: 3, p_type: "unpublish" },
   });
   assert.equal(client.rpcCalls[1].args.p_action_id, request.actionId);
+});
+
+test("update_deletions is watched for staff and never for applicants", () => {
+  assert.ok(SUBSCRIBED_TABLES.staff.includes("update_deletions"));
+  assert.ok(!SUBSCRIBED_TABLES.applicant.includes("update_deletions"));
 });
 
 test("posted_updates is watched for staff and never for applicants", () => {
