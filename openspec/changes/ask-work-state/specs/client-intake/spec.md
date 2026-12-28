@@ -43,6 +43,7 @@ When filing with the spouse is possible (married, or widowed with the spouse's d
 
 ### Requirement: From tax year 2026 the form asks whether one bank account may serve all taxes
 For tax year 2026 and later, when the client chose Direct deposit for a refund or Bank account for a balance due, the form SHALL ask, required, "May we use the same bank account for your federal, state and city taxes?" (您的联邦税、州税和市税，可以都用同一个银行账户吗？). The senior version SHALL ask "Can we use the same bank account for all your taxes: federal, state and city?" (联邦、州、市的税，都用您同一个银行账户，可以吗？). The answers SHALL be Yes, "No, I want to use a different account or method", and I'm not sure. Any of the three SHALL allow the application to be submitted. In any other case the question SHALL NOT be asked.
+
 #### Scenario: Direct deposit
 - **WHEN** a client on a case whose tax year is 2026 chooses Direct deposit for a refund and Other for a balance due
 - **THEN** the question is asked

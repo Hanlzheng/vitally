@@ -113,3 +113,13 @@ Every task had its own review, and the whole branch had a final review. It found
   - **`main` has moved** by one commit (`8517623`, landing page text). It is not merged here yet.
 
 **Next step**: when Hailey says so, retrospective, merge `main`, archive, then the pull request.
+
+---
+
+## Update, 2026-12-27, after Hailey's review
+
+- **Wording:** the 简体 joint tips, standard and senior, now quote 「没有工作」. The 繁體 text and the catalogue migration were made again (`3ad178d`): `074_intake_catalogue_d585155e.sql` replaces `074_intake_catalogue_3d3fc0ed.sql`. Hailey approved the rest of the Chinese.
+- **`main` is merged** (`6b0f8cd`), so that warning is settled. It ends at 073, so 074 is still the next free number. The number warning stays until this merges.
+- **Task 6.3 is done:** 15 of 15.
+- **Checks on `6b0f8cd`, locally:** `npm test` 3305 pass, 0 fail; `build:hant -- --check` and `build:fonts -- --check` pass; `build:intake` leaves nothing to commit; `openspec validate --all` 34 passed.
+- **Full CI:** the run cited above was on the code before this wording fix. The pull request's own run covers the final commit, and the pull request links it.
