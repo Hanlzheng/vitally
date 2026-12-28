@@ -49,11 +49,14 @@ const minutesOfDay = (iso) => {
   return hour * 60 + minute;
 };
 
-// Its start and end in minutes of its New York day. The length comes from the
-// instants, so an end at midnight reads as 24:00 and same-minute cases hold.
+// Its start and end in minutes of its New York day, both from the clock, so
+// they agree with its times on the day the clocks change. The instants say
+// which day the end is on: the next midnight reads as 24:00.
 function minutesSpan(checkIn) {
   const start = minutesOfDay(checkIn.checkedInAt);
-  return { start, end: start + (Date.parse(checkIn.endsAt) - Date.parse(checkIn.checkedInAt)) / 60000 };
+  const clock = minutesOfDay(checkIn.endsAt);
+  const passed = (Date.parse(checkIn.endsAt) - Date.parse(checkIn.checkedInAt)) / 60000;
+  return { start, end: clock + 1440 * Math.round((start + passed - clock) / 1440) };
 }
 
 /** The whole hours a check-in touches, one at least: 9:52 am to 1:10 pm is 9 to 14. */

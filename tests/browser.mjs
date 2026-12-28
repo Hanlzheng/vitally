@@ -10505,6 +10505,7 @@ test(
         .format(dayDate)} · ${hours} · Preparer`;
     const walkDate = dayDate.toISOString().slice(0, 10);
     const weekLater = new Date(dayDate.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
+    const weekEarlier = new Date(dayDate.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
     // The date is chosen on the strip and in the day's header, its hours have
     // loaded, and the strip counts these shifts on it.
     const waitForDay = (page, date, shifts) =>
@@ -10777,6 +10778,55 @@ test(
         ARRIVAL_MS,
       );
       await shootDay(admin, "check-in-bars");
+
+      // On the walk's day a week ago, which is open whatever today is, a
+      // check-in from 9:50 am is a thin bar with no text. The hours start at
+      // 9 am for it, all fit on a 390 px phone, and it is easy to press.
+      await clickAction(admin, "schedule-select", { attributes: `[data-date="${walkDate}"]` });
+      await waitForDay(admin, walkDate, "1 shift");
+      await clickAction(admin, "schedule-prev");
+      await waitForDay(admin, weekEarlier, "0 shifts");
+      await clickAction(admin, "add-check-in");
+      await admin.locator("#check-in-form").waitFor({ timeout: ARRIVAL_MS });
+      await admin.locator("#check-in-form").getByText(ROLE_NAMES.preparer, { exact: true }).click({ timeout: CLICK_MS });
+      await admin.locator("#check-in-in").selectOption("09:50");
+      await admin.locator("#check-in-out").selectOption("13:05");
+      await pressControl(admin, admin.locator('#check-in-form [data-action="save-check-in"]'), { selector: "button", what: "Save" });
+      await waitFor(admin, "the check-in drawer to close", () => !document.querySelector("#check-in-form"), undefined, ARRIVAL_MS);
+      const thin = admin.locator(`.check-in-track button.check-in-bar[title^="${ROLE_NAMES.preparer}, checked in 9:50 am – 1:05 pm, Not scheduled, Corrected"]`);
+      await thin.waitFor({ timeout: ARRIVAL_MS });
+      await waitForQuiet(admin);
+      assert.equal(await thin.textContent(), "", "the check-in's bar has text");
+      assert.deepEqual(
+        await admin.locator(".schedule-hour").evaluateAll((all) => all.map((hour) => [Number(hour.dataset.hour), hour.classList.contains("closed")])),
+        [[9, true], [10, false], [11, false], [12, false], [13, false], [14, false], [15, false]],
+        "the hours of a day with an early check-in",
+      );
+      const target = async (px) => {
+        const box = await thin.boundingBox();
+        assert.ok(box && box.height >= px && box.width >= px, `the check-in's press area is ${box?.width} by ${box?.height}px, under ${px}`);
+      };
+      await target(24);
+      await admin.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+      await waitFor(
+        admin,
+        "the sidebar to be closed",
+        () => document.querySelector('[data-action="toggle-sidebar"]')?.getAttribute("aria-expanded") === "false",
+        undefined,
+        RENDER_MS,
+      );
+      await target(44);
+      assert.ok(
+        await admin.locator(".schedule-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth),
+        `seven hours with a check-in do not fit at ${MOBILE_WIDTH}px`,
+      );
+      await pressControl(admin, thin, { selector: ".check-in-bar", what: "the thin check-in bar" });
+      await admin.locator("#check-in-form").waitFor({ timeout: ARRIVAL_MS });
+      await clickAction(admin, "close-dialog");
+      await waitFor(admin, "the check-in drawer to close", () => !document.querySelector("#check-in-form"), undefined, ARRIVAL_MS);
+      await admin.setViewportSize(DESKTOP);
+      if ((await admin.locator('[data-action="toggle-sidebar"]').getAttribute("aria-expanded")) === "false")
+        await admin.locator('[data-action="toggle-sidebar"]').click({ timeout: CLICK_MS });
 
       // 9. The Preparer checks out, and the header offers Check in again.
       await clickAction(preparer, "check-out");

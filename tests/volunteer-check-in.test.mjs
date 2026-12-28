@@ -4,7 +4,7 @@ import {
   timeLabel,
   barLabel,
   barPlacement,
-  checkInLines,
+  checkInHours, checkInLines,
   timeOptions,
   hhmm,
   missedNote,
@@ -59,6 +59,15 @@ test("barPlacement works from the instants, not the minute of day", () => {
   const open = barPlacement({ checkedInAt: "2027-02-06T15:00:00Z", endsAt: "2027-02-06T17:30:00Z" }, hours);
   assert.equal(Math.round(open.left * 1000) / 1000, 0);
   assert.equal(Math.round(open.width * 1000) / 1000, 41.667);
+});
+
+test("checkInHours holds the whole check-in, also when the clocks change", () => {
+  const at = (from, to) => checkInHours({ checkedInAt: from, endsAt: to });
+  assert.deepEqual(at("2027-02-06T09:52:00-05:00", "2027-02-06T13:10:00-05:00"), { from: 9, to: 14 });
+  assert.deepEqual(at("2027-02-06T16:00:10-05:00", "2027-02-06T16:00:10-05:00"), { from: 16, to: 17 });
+  assert.deepEqual(at("2027-02-06T22:30:00-05:00", "2027-02-07T00:00:00-05:00"), { from: 22, to: 24 });
+  assert.deepEqual(at("2027-03-14T00:30:00-05:00", "2027-03-14T10:00:00-04:00"), { from: 0, to: 10 });
+  assert.deepEqual(at("2027-11-07T00:30:00-04:00", "2027-11-07T10:00:00-05:00"), { from: 0, to: 10 });
 });
 
 test("checkInLines gives a check-in its own line when it starts too close to the last to press both", () => {

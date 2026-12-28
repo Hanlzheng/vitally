@@ -9070,10 +9070,13 @@ button.schedule-shift:hover .schedule-edge::after {
     border-color: CanvasText;
     background: repeating-linear-gradient(135deg, GrayText 0 1px, Canvas 1px 6px);
   }
-  :is(button.schedule-shift:hover .schedule-bar, .check-in-bar:hover > .check-in-line) {
+  button.schedule-shift:hover .schedule-bar,
+  .check-in-track > .check-in-bar:hover > .check-in-line {
     box-shadow: 0 0 0 2px Highlight;
   }
-  :is(button.schedule-shift, .check-in-bar):focus-visible {
+  button.schedule-shift:focus-visible,
+  .check-in-track > .check-in-bar:focus-visible,
+  .check-in-list .check-in-bar:focus-visible {
     outline-color: Highlight;
   }
   /* Above the box the browser paints behind the next line, which hid the

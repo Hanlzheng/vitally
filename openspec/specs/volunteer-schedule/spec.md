@@ -192,7 +192,7 @@ For a workspace admin, every drag on the Schedule SHALL have a button alternativ
 Dragging:
 - Dragging across empty cells of a row SHALL create a shift over those hours for that row's volunteer, with the role of their earliest shift that day, and SHALL save it at once.
 - Dragging a shift's start or end edge SHALL change its hours and save at once. An edge SHALL be draggable only where moving it alone can leave the shift inside the open hours.
-- A drag into an hour the site is closed SHALL change nothing, SHALL highlight no cells, and SHALL say that the shift must stay inside site hours.
+- A drag into an hour the site is closed SHALL change nothing and SHALL highlight no cells. When that hour is the only thing wrong with it, it SHALL say that the shift must stay inside site hours.
 - A refused save SHALL show the refusal and redraw the day from the database.
 
 Buttons:
@@ -303,7 +303,7 @@ An uncleared window SHALL hold a realtime connection only while it is on the Sch
 - **THEN** My profile lists the Thursday shift without a reload
 
 #### Scenario: Site hours change
-- **WHEN** a viewer has a Saturday open, and a site coordinator changes Saturday to close at 3 pm
+- **WHEN** a viewer has a Saturday open, and a site coordinator changes Saturday to close at 3 pm, with no shift after that
 - **THEN** the viewer's grid ends at 3 pm without a reload
 
 #### Scenario: A volunteer checks in
