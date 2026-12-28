@@ -10825,8 +10825,14 @@ test(
       await clickAction(admin, "close-dialog");
       await waitFor(admin, "the check-in drawer to close", () => !document.querySelector("#check-in-form"), undefined, ARRIVAL_MS);
       await admin.setViewportSize(DESKTOP);
-      if ((await admin.locator('[data-action="toggle-sidebar"]').getAttribute("aria-expanded")) === "false")
-        await admin.locator('[data-action="toggle-sidebar"]').click({ timeout: CLICK_MS });
+      // The sidebar opens again by itself, for the next steps.
+      await waitFor(
+        admin,
+        "the sidebar to be open",
+        () => document.querySelector('[data-action="toggle-sidebar"]')?.getAttribute("aria-expanded") === "true",
+        undefined,
+        RENDER_MS,
+      );
 
       // 9. The Preparer checks out, and the header offers Check in again.
       await clickAction(preparer, "check-out");
