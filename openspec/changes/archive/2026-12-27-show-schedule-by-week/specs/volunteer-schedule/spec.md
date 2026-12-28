@@ -26,7 +26,7 @@ Shifts of a volunteer with no sign-in SHALL NOT be returned or delivered to them
 
 #### Scenario: A volunteer with no sign-in
 - **WHEN** an admin has given a Greeter shift to a volunteer with no sign-in, and a preparer opens that day or is subscribed to shift changes
-- **THEN** the preparer sees no row for that volunteer and receives no change for that shift, and the admin sees the row tagged "No sign-in"
+- **THEN** the preparer sees no row for that volunteer and receives no change for that shift, and the admin sees the shift with a dashed outline and "No sign-in" in its tooltip
 
 #### Scenario: Direct reads
 - **WHEN** a non-admin schedule viewer reads the shifts table directly
@@ -45,16 +45,16 @@ Its screen-reader label SHALL say the same with the full date, and for a workspa
 **Opening.** The Schedule SHALL open on today. When today is closed and a weekday is open, it SHALL open on the next open day instead, in the next week when this week has none left. When a nearer day couldn't be read, it SHALL stay on today. Pressing Today or a closed day SHALL show that day.
 
 **An open day** SHALL have a header with its date, for example "Saturday, February 7", and its hours, for example "Open 10 am – 4 pm", and then:
-- one column per open hour, labelled as hours ("10 am", "12 pm", "5 pm");
+- one column per hour, labelled as hours ("10 am", "12 pm", "5 pm"): the open hours, stretched to whole hours that hold every shift and, for a workspace admin, every check-in of the day. An hour the site is closed SHALL be lightly shaded;
 - one row per volunteer with a shift that day, and, for a workspace admin, also per volunteer with a check-in that day, ordered by name;
 - each shift as a bar over its hours in its role's colour, with no role or hours written in it;
 - one colour key naming the five roles, when the day has a shift.
 
-A shift's role and hours SHALL be in its tooltip and its screen-reader label, for example "Rowan Diaz, Preparer, 10 am to 1 pm". A shift with none of its hours inside the open hours SHALL be shown by its volunteer's name, with its role and hours in words. A day with no shifts SHALL say "No shifts on this day."
+A shift's role and hours SHALL be in its tooltip and its screen-reader label, for example "Rowan Diaz, Preparer, 10 am to 1 pm". Nothing but the name SHALL be in the name's place. A row with no check-in SHALL be one line high. A day with no shifts SHALL say "No shifts on this day."
 
 **A closed day** SHALL say "The site is closed on <weekday>s." with no grid and, when a weekday is open and every nearer day has loaded, a button to the next open day. Shifts saved on it SHALL be listed under that with their name, role and hours. When no weekday is open, an admin SHALL read "Set site hours in Season settings first.", and a site coordinator SHALL also get a link to Season settings.
 
-When its hours don't fit, the grid SHALL scroll sideways inside its own box, and the page SHALL NOT scroll sideways. Six open hours without check-ins SHALL fit at 390 px. Past and future days SHALL both be shown and, for admins, editable.
+When its hours don't fit, the grid SHALL scroll sideways inside its own box, and the page SHALL NOT scroll sideways. A day open six hours SHALL fit at 390 px, with check-ins too, also when they stretch it by an hour at either end. Past and future days SHALL both be shown and, for admins, editable.
 
 #### Scenario: Opening the Schedule
 - **WHEN** an admin in another time zone opens the Schedule late on Friday evening, New York time, and Fridays are open
@@ -89,20 +89,25 @@ When its hours don't fit, the grid SHALL scroll sideways inside its own box, and
 - **THEN** it says "Set site hours in Season settings first." with a link to Season settings
 
 #### Scenario: A phone
-- **WHEN** a viewer opens a Saturday open 10 am to 4 pm at 390 px
-- **THEN** all seven days and all six hours are visible, and nothing scrolls sideways
+- **WHEN** an admin opens a Saturday open 10 am to 4 pm at 390 px, on which people checked in from 9:52 am and out by 4:08 pm
+- **THEN** all seven days and the eight hours from 9 am to 5 pm are visible, and nothing scrolls sideways
+
+#### Scenario: A shift outside site hours
+- **WHEN** Saturdays are open 10 am to 4 pm, and a viewer opens one with a shift from 7 to 8 am
+- **THEN** the hours start at 7 am, 7, 8 and 9 am are shaded as closed, and the shift is a bar in its volunteer's row like any other
 
 ### Requirement: Admins edit by drag or by buttons
 For a workspace admin, every drag on the Schedule SHALL have a button alternative.
 
 Dragging:
 - Dragging across empty cells of a row SHALL create a shift over those hours for that row's volunteer, with the role of their earliest shift that day, and SHALL save it at once.
-- Dragging a shift's start or end edge SHALL change its hours and save at once.
+- Dragging a shift's start or end edge SHALL change its hours and save at once. An edge SHALL be draggable only where moving it alone can leave the shift inside the open hours.
+- A drag into an hour the site is closed SHALL change nothing, SHALL highlight no cells, and SHALL say that the shift must stay inside site hours.
 - A refused save SHALL show the refusal and redraw the day from the database.
 
 Buttons:
 - **"+ Add shift"**, in the header of an open day, SHALL open the shift drawer. It holds a volunteer picker, a role choice limited to the chosen volunteer's current-season roles, and a start and an end limited to the day's open hours.
-- **Pressing a shift**, on the grid, by the name or in a closed day's list, SHALL open the same drawer with its role, start and end, Save and "Remove shift".
+- **Pressing a shift**, on the grid or in a closed day's list, SHALL open the same drawer with its role, start and end, Save and "Remove shift".
 - **Remove shift** SHALL ask first, in the shared confirmation dialog, "Remove <name>'s shift?".
 
 Every shift SHALL be a button that the keyboard reaches. No change SHALL need a pointer.
@@ -120,35 +125,43 @@ Every shift SHALL be a button that the keyboard reaches. No change SHALL need a 
 - **THEN** the shift is saved from its start to 3, as the drag would save it
 
 #### Scenario: A refused drag
-- **WHEN** an admin drags a shift's end past the close hour
-- **THEN** the refusal says the shift must stay inside site hours, and the shift is drawn at its saved hours
+- **WHEN** a day's hours are stretched past its close, and an admin drags a shift's end into a closed hour
+- **THEN** the refusal says the shift must stay inside site hours, nothing is saved, and the shift is drawn at its saved hours
+
+#### Scenario: Shortening a shift to the close
+- **WHEN** a shift runs 1 to 5 on a Saturday that closes at 4 pm, and an admin drags its end back to 4 pm
+- **THEN** the shift is saved from 1 to 4
 
 #### Scenario: Removing
 - **WHEN** an admin presses a shift, then Remove shift, then confirms
 - **THEN** the shift is removed and its row disappears if it was the volunteer's only shift that day
 
 ### Requirement: Admins see what is wrong with a shift
-On the admin's Schedule, each of these that holds for a shift SHALL show as a tag:
+For a workspace admin, a shift SHALL be tagged with each of these that holds:
 - "Not cleared": the volunteer is not cleared (capability `volunteer-clearance`);
 - "No sign-in": the volunteer has no sign-in;
 - "Role removed": its role is no longer one of the volunteer's current-season roles;
 - "Outside site hours": its hours no longer fit inside its weekday's site hours, or its weekday is now closed.
 
-A tag SHALL be under the volunteer's name, once per row, and in the tooltip and the screen-reader label of the shift it is about, whose bar SHALL have a dashed outline. In a closed day's list it SHALL be on the shift itself.
+A shift's tags SHALL be in its tooltip and its screen-reader label, and in its drawer, which SHALL also say what each one means. They SHALL NOT be written on the grid or in a closed day's list. A shift tagged "Not cleared", "No sign-in" or "Role removed" SHALL have a dashed outline there. One tagged only "Outside site hours" SHALL NOT.
 
 A shift that becomes "Role removed" or "Outside site hours" SHALL be kept, not changed or removed. A tag SHALL clear when its cause does.
 
 #### Scenario: A role taken away
 - **WHEN** a volunteer has a Reviewer shift on Saturday, and an admin removes their Reviewer role
-- **THEN** the shift stays, tagged "Role removed"
+- **THEN** the shift stays with a dashed outline, and its tooltip and drawer say "Role removed"
 
 #### Scenario: Hours shrink
 - **WHEN** a shift runs 2 to 5 on a Saturday, and a site coordinator changes Saturday's hours to close at 4 pm
-- **THEN** the shift stays from 2 to 5, tagged "Outside site hours", with its bar ending at 4 pm
+- **THEN** the shift stays from 2 to 5, tagged "Outside site hours", with its whole bar on the grid, the hour from 4 pm shaded as closed, and no outline
 
 #### Scenario: Two shifts, one flagged
 - **WHEN** a volunteer has a Preparer shift and a Reviewer shift on Saturday, and an admin removes their Reviewer role
-- **THEN** "Role removed" is under their name once, and only the Reviewer bar has the dashed outline
+- **THEN** only the Reviewer bar has the dashed outline, and no tag is written in the row
+
+#### Scenario: Why a shift is flagged
+- **WHEN** an admin opens a Reviewer shift from 1 to 5 of a volunteer who no longer has the Reviewer role, on a Saturday open 10 am to 4 pm
+- **THEN** the drawer says "Role removed. Reviewer is no longer one of this volunteer's roles." and "Outside site hours. The site is open 10 am – 4 pm this day."
 
 ### Requirement: Schedule screens follow changes live and on focus
 Shifts and the schedule settings SHALL be delivered by realtime to schedule viewers, and check-ins to workspace admins and to their own person, under the reading rules above. A change to shifts, the schedule settings or, for a workspace admin, check-ins SHALL make an open Schedule re-read the days of its week that changed: for a shift or a check-in its own date, and for the schedule settings the whole week. A change on a date outside the week SHALL read nothing. After a save or a removal the Schedule SHALL re-read that day only. A change to shifts SHALL make an open My profile re-read its shifts this week. A change to shifts, the schedule settings or check-ins SHALL make an open Workload re-read its hours (capability `volunteer-workload`).
@@ -189,34 +202,34 @@ For a workspace admin, the schedule day read SHALL also return the day's live ch
 
 The read SHALL return no check-in to anyone else.
 
-On an open weekday, each check-in SHALL be a bar under its volunteer's shifts. It SHALL run from its check-in to its end, placed by the minute across the hour columns and cut off at the grid's edges. Its label SHALL be:
+On an open weekday, each check-in SHALL be a thin bar under its volunteer's shifts, with no text on it. It SHALL run from its check-in to its end, placed by the minute across the hour columns. One that is open SHALL look different from one that is not, and not by colour alone. Pressing it SHALL take at least 24 px by 24 px, and 44 px by 44 px up to 800 px wide; check-ins of one person too close together for that SHALL be on lines of their own. Its times SHALL be:
 - "9:52 am – 1:10 pm" when it is out;
 - "9:52 am – now" when it is open;
 - "9:52 am – no check-out" when it is missed.
 
-A check-in SHALL carry a tag for each of these that holds:
+A check-in SHALL be tagged with each of these that holds:
 - "No check-out": it is missed;
 - "Not scheduled": its volunteer has no live shift that day;
 - "Corrected": an admin saved it;
 - "Outside site hours": part of it lies outside its weekday's site hours, or its weekday is closed.
 
-On a closed weekday, or when no weekday is open, the admin SHALL see the day's check-ins listed below the message, with the same labels and tags. Every check-in SHALL be a button that the keyboard reaches.
+On a closed weekday, or when no weekday is open, the admin SHALL see the day's check-ins listed below the message, with their names and times. A check-in's times and tags SHALL be in its tooltip, its screen-reader label and its drawer. No tag SHALL be written on the grid or in the list, and no check-in SHALL have an outline. Every check-in SHALL be a button that the keyboard reaches.
 
 #### Scenario: A check-in next to its shift
 - **WHEN** a volunteer has a Preparer shift 10 to 1 on Saturday, and checked in at 9:52 am and out at 1:10 pm
-- **THEN** their row shows the shift and, under it, a bar labelled "9:52 am – 1:10 pm" with no tags
+- **THEN** their row shows the shift and, under it, a thin bar with no text, whose tooltip says "9:52 am – 1:10 pm" and no tag
 
 #### Scenario: An unscheduled volunteer
 - **WHEN** a volunteer with no shift on Saturday checks in at 11:00 am
-- **THEN** the admin's Schedule has a row for them with a bar "11:00 am – now" tagged "Not scheduled"
+- **THEN** the admin's Schedule has a row for them with a thin bar that looks open, whose tooltip says "11:00 am – now" and "Not scheduled"
 
 #### Scenario: A missed check-out
 - **WHEN** an admin opens last Saturday, where a volunteer with a shift 10 to 1 checked in at 10:05 am and never checked out
-- **THEN** the bar runs to 1 pm, is labelled "10:05 am – no check-out", and is tagged "No check-out"
+- **THEN** the bar runs to 1 pm, and its tooltip says "10:05 am – no check-out" and "No check-out"
 
 #### Scenario: A closed day
 - **WHEN** Mondays are closed, and an admin opens a Monday on which a volunteer checked in
-- **THEN** the screen says "The site is closed on Mondays." and lists that check-in tagged "Not scheduled" and "Outside site hours"
+- **THEN** the screen says "The site is closed on Mondays." and lists that check-in with its name and times, and its tooltip and drawer say "Not scheduled" and "Outside site hours"
 
 #### Scenario: A non-admin viewer
 - **WHEN** a cleared preparer opens the Schedule on a day with check-ins
@@ -228,11 +241,11 @@ For a workspace admin, the day's header SHALL have "+ Add check-in", beside "+ A
 - "Checked in" and "Checked out" times in 5-minute steps;
 - Save.
 
-"Checked out" MAY be left empty. Pressing a check-in SHALL open the same drawer with its times, Save and "Remove check-in". A drawer for a corrected check-in SHALL say "Corrected by <name>". A drawer for a missed check-out SHALL say "No check-out. Counted to <end>.", for example "No check-out. Counted to 1 pm.". A saved time that is not on a 5-minute step SHALL stay as it is unless the admin changes it. Remove check-in SHALL ask first, in the shared confirmation dialog, "Remove <name>'s check-in?". A refused save SHALL show the refusal in the drawer. Check-ins SHALL NOT be dragged.
+"Checked out" MAY be left empty. Pressing a check-in SHALL open the same drawer with its times, Save and "Remove check-in". A drawer for a corrected check-in SHALL say "Corrected by <name>". A drawer for a missed check-out SHALL say "No check-out. Counted to <end>.", for example "No check-out. Counted to 1 pm.". A drawer SHALL also say when a check-in is not scheduled or outside site hours. A saved time that is not on a 5-minute step SHALL stay as it is unless the admin changes it. Remove check-in SHALL ask first, in the shared confirmation dialog, "Remove <name>'s check-in?". A refused save SHALL show the refusal in the drawer. Check-ins SHALL NOT be dragged.
 
 #### Scenario: Correcting a check-out
-- **WHEN** an admin presses a bar labelled "10:05 am – no check-out", sets Checked out to 12:30 pm and presses Save
-- **THEN** the bar reads "10:05 am – 12:30 pm" tagged "Corrected", and the drawer says "Corrected by <the admin's name>" when it is opened again
+- **WHEN** an admin presses a check-in "10:05 am – no check-out", sets Checked out to 12:30 pm and presses Save
+- **THEN** the bar runs to 12:30 pm, its tooltip says "10:05 am – 12:30 pm" and "Corrected", and the drawer says "Corrected by <the admin's name>" when it is opened again
 
 #### Scenario: Keeping an exact minute
 - **WHEN** an admin opens a check-in from 9:52 am to 1:10 pm, changes only Checked out to 1:30 pm and presses Save
@@ -240,7 +253,7 @@ For a workspace admin, the day's header SHALL have "+ Add check-in", beside "+ A
 
 #### Scenario: Adding for someone who forgot
 - **WHEN** an admin presses + Add check-in on yesterday, picks a volunteer, sets 10:00 am to 1:00 pm and presses Save
-- **THEN** a bar "10:00 am – 1:00 pm" tagged "Corrected" appears in that volunteer's row
+- **THEN** a bar from 10:00 am to 1:00 pm, tagged "Corrected", appears in that volunteer's row
 
 #### Scenario: A future day
 - **WHEN** an admin moves the Schedule to next Saturday

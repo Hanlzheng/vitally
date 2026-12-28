@@ -69,3 +69,14 @@ Taken from the code on `main` (8517623). Everything here is kept.
 - The Coverage row and "N of M hours have gaps".
 - The role and hours written inside each bar. Both are in the tooltip, the drawer and the screen-reader label; the axis and the colour key show them too.
 - ‹ Prev and Next › moving one day.
+
+## Amended after the build (2026-12-27)
+
+Hailey reviewed the built page in the pull request and asked for a cleaner grid. This replaces Q6, Q7 and items 8, 10, 18 and 19 above where they differ. Design D12 has the details.
+
+1. No tags on the grid or in a closed day's list. Each stays in the tooltip, the screen-reader label and the drawer, which says in words why.
+2. The dashed outline only for Not cleared, No sign-in and Role removed.
+3. No box beside a name. The hours stretch to shifts and check-ins outside site hours, and the closed ones are shaded. Dragging still can't put a shift there.
+4. A check-in is a thin bar with no text. An open one looks different. It opens its drawer, from 24 px on a computer and 44 px on a phone.
+5. A row without a check-in is one line high.
+6. A normal 10 am to 4 pm day with check-ins fits at 390 px.

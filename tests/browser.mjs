@@ -10736,8 +10736,8 @@ test(
       await preparer.screenshot({ path: path.join(SHOTS, `check-in-control-${MOBILE_WIDTH}.png`) });
 
       // 8. Today's Schedule in the Site Coordinator's window: the Preparer's
-      // check-in is a bar. The walk's day is today only on a weekend, and then
-      // the Preparer has a shift today, so "Not scheduled" is tagged only on
+      // check-in is a bar, and its tags are only in its label and tooltip. The walk's day is today only on a weekend, and then
+      // the Preparer has a shift today, so "Not scheduled" is said only on
       // other days. On a weekday the site is closed and the page opens on
       // Saturday, so Today is pressed first.
       const scheduledToday = stepsToDay === 0;
@@ -10755,6 +10755,8 @@ test(
         `the check-in bar is ${scheduledToday ? "" : "not "}tagged Not scheduled: ${await barTags()}`,
       );
       assert.ok(!(await barTags()).includes("Corrected"), "a fresh check-in is tagged Corrected");
+      assert.equal(await checkInBar.getAttribute("title"), await barTags(), "the check-in's tooltip is not its label");
+      assert.equal(await admin.locator(".schedule-panel .badge").count(), 0, "the Schedule shows a tag");
       // Checked in one 5-minute step earlier, then Save.
       await pressControl(admin, checkInBar, { selector: ".check-in-bar", what: "the Preparer's check-in bar" });
       await admin.locator("#check-in-form").waitFor({ timeout: ARRIVAL_MS });
@@ -10765,7 +10767,7 @@ test(
       await waitFor(admin, "the check-in drawer to close", () => !document.querySelector("#check-in-form"), undefined, ARRIVAL_MS);
       await waitFor(
         admin,
-        "the bar to be tagged Corrected",
+        "the check-in to be Corrected",
         (name) =>
           [...document.querySelectorAll("button.check-in-bar")].some((bar) => {
             const label = bar.getAttribute("aria-label") ?? "";

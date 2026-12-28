@@ -1,7 +1,7 @@
 // The Schedule: a week's strip and one of its days (change
 // show-schedule-by-week), a row per volunteer with a shift that day, a column
-// per open hour. A workspace admin (the read's own `canEdit`) gets the flag
-// tags, "+ Add shift" and a button on every shift, and (change
+// per hour. A workspace admin (the read's own `canEdit`) gets what is wrong
+// with a shift, "+ Add shift" and a button on every shift, and (change
 // add-volunteer-check-in, design D7) the day's check-ins as bars, "+ Add
 // check-in" and their drawer; anyone else reads names, roles and hours.
 // Staff text, English only. Pure: `state.schedule.days` holds the week's
@@ -20,7 +20,7 @@ import {
   nyToday,
 } from "./volunteer-schedule.mjs";
 import { pageHeader, checkInControl } from "./page-header.mjs";
-import { barLabel, barPlacement, checkInTags, timeOptions, missedNote } from "./volunteer-check-in.mjs";
+import { barLabel, barPlacement, checkInHours, checkInLines, checkInTags, timeOptions, missedNote } from "./volunteer-check-in.mjs";
 
 // What is wrong with a shift, in the order the database gives them.
 export const FLAG_TAGS = Object.freeze({
@@ -33,6 +33,10 @@ export const FLAG_TAGS = Object.freeze({
 const roleLabel = (role) => ROLE_LABELS[role] ?? String(role ?? "");
 const hoursText = (start, end) => `${hourLabel(start)} – ${hourLabel(end)}`;
 const disabled = (busy) => (busy ? " disabled" : "");
+
+// The ones about the volunteer outline the shift's bar; being outside site
+// hours shows by where the bar is.
+const OUTLINED = ["notCleared", "noSignIn", "roleRemoved"];
 
 const flagTags = (shift) => Object.keys(FLAG_TAGS).filter((flag) => (shift?.flags ?? []).includes(flag)).map((flag) => FLAG_TAGS[flag]);
 const tagList = (tags) =>
@@ -48,33 +52,32 @@ const column = (hour, hours) => hour - hours.open + 2;
 const SWATCH = `<span class="schedule-swatch"></span>`;
 
 // One shift: a button for an admin, text for anyone else. On the grid it spans
-// the part of its hours the day is open, and holds only its role's bar. One
-// drawn beside the name (none of its hours is open) or in a closed day's list
-// (`hours` null) is in words; the list also shows its name and tags
-// (`withName`), which a row has in its name cell.
-function shiftElement(shift, hours, admin, { placed = true, withName = false } = {}) {
-  const tags = admin ? flagTags(shift) : [];
-  const label = esc(shiftLabel(shift, tags));
-  let style = "";
-  if (placed) {
-    const from = Math.max(shift.startHour, hours.open);
-    const to = Math.min(shift.endHour, hours.close);
-    style = ` style="grid-column: ${column(from, hours)} / span ${to - from}"`;
-  }
-  const cls = `schedule-shift role-${esc(shift.role)}${tags.length ? " flagged" : ""}${placed ? "" : " off-hours"}`;
-  const name = withName ? `<span class="schedule-shift-name">${esc(shift.name)}</span>` : "";
-  const inner = placed
+// its hours and holds only its role's bar. In a closed day's list (`shown`, the
+// grid's hours, null) it is in words, with its name. What is wrong with it is
+// in its tooltip and spoken label only; the drawer says it in full.
+function shiftElement(shift, admin, { shown = null, hours = null } = {}) {
+  const label = esc(shiftLabel(shift, admin ? flagTags(shift) : []));
+  const style = shown ? ` style="grid-column: ${column(shift.startHour, shown)} / span ${shift.endHour - shift.startHour}"` : "";
+  const outlined = admin && OUTLINED.some((flag) => (shift.flags ?? []).includes(flag));
+  const cls = `schedule-shift role-${esc(shift.role)}${outlined ? " flagged" : ""}`;
+  const inner = shown
     ? `<span class="schedule-bar"></span>`
-    : `${SWATCH}${name}<span class="schedule-role">${esc(roleLabel(shift.role))}</span><span class="schedule-time">${esc(
-        hoursText(shift.startHour, shift.endHour),
-      )}</span>${withName ? tagList(tags) : ""}`;
-  if (!admin) return `<span class="${cls}"${style} title="${label}">${inner}${placed ? `<span class="sr-only">${label}</span>` : ""}</span>`;
+    : `${SWATCH}<span class="schedule-shift-name">${esc(shift.name)}</span><span class="schedule-role">${esc(
+        roleLabel(shift.role),
+      )}</span><span class="schedule-time">${esc(hoursText(shift.startHour, shift.endHour))}</span>`;
+  if (!admin) return `<span class="${cls}"${style} title="${label}">${inner}${shown ? `<span class="sr-only">${label}</span>` : ""}</span>`;
   // The edge zones a pointer drags to change the hours; keyboard users change
-  // them in the drawer. Only on a shift drawn on the grid, and an edge only
-  // where the shift's own end is on screen.
-  const edges = placed
-    ? `${shift.startHour >= hours.open ? `<span class="schedule-edge start" data-edge="start" aria-hidden="true"></span>` : ""}${
-        shift.endHour <= hours.close ? `<span class="schedule-edge end" data-edge="end" aria-hidden="true"></span>` : ""
+  // them in the drawer. An edge only where dragging it alone can leave the
+  // shift inside the open hours.
+  const edges = shown
+    ? `${
+        shift.endHour > hours.open && shift.endHour <= hours.close
+          ? `<span class="schedule-edge start" data-edge="start" aria-hidden="true"></span>`
+          : ""
+      }${
+        shift.startHour >= hours.open && shift.startHour < hours.close
+          ? `<span class="schedule-edge end" data-edge="end" aria-hidden="true"></span>`
+          : ""
       }`
     : "";
   return `<button type="button" class="${cls}" data-action="open-shift" data-shift-id="${esc(
@@ -90,68 +93,70 @@ export const checkInLabel = (checkIn, tags = checkInTags(checkIn?.flags ?? {})) 
 
 const percent = (n) => Number(n.toFixed(2));
 
-// One check-in: a button, an admin's only. Placed (left and width as
-// percentages of the open hours) in its row's track, or with no style beside
-// the name or in the closed day's list.
-function checkInBar(checkIn, placement = null, { withName = false } = {}) {
-  const tags = checkInTags(checkIn.flags ?? {});
-  const style = placement ? ` style="left: ${percent(placement.left)}%; width: ${percent(placement.width)}%"` : "";
-  const name = withName ? `<span class="check-in-name">${esc(checkIn.name)}</span>` : "";
-  return `<button type="button" class="check-in-bar${tags.length ? " flagged" : ""}" data-action="open-check-in" data-check-in-id="${esc(
+// One check-in: a button, an admin's only. On the grid (`placement`) it is a
+// thin bar with no text, on its line of the row's track; `--from` and `--long`
+// are percentages of the hours shown, for the stylesheet to place the bar and
+// its press area. In the closed day's list it is in words.
+function checkInBar(checkIn, placement = null, line = 1) {
+  const label = esc(checkInLabel(checkIn));
+  const style = placement ? ` style="grid-row: ${line}; --from: ${percent(placement.left)}; --long: ${percent(placement.width)}"` : "";
+  const inner = placement
+    ? `<span class="check-in-line"></span>`
+    : `<span class="check-in-name">${esc(checkIn.name)}</span><span class="check-in-time">${esc(barLabel(checkIn))}</span>`;
+  return `<button type="button" class="check-in-bar${checkIn.state === "open" ? " open" : ""}" data-action="open-check-in" data-check-in-id="${esc(
     checkIn.checkInId,
-  )}"${style} aria-label="${esc(checkInLabel(checkIn, tags))}">${name}<span class="check-in-time">${esc(barLabel(checkIn))}</span>${tagList(tags)}</button>`;
+  )}"${style} aria-label="${label}" title="${label}">${inner}</button>`;
 }
 
 // A closed day, or no open weekday: the admin's check-ins as a list, by name.
 function checkInList(day) {
   const checkIns = scheduleRows([], day.checkIns ?? []).flatMap((row) => row.checkIns);
   return checkIns.length
-    ? `<ul class="check-in-list">${checkIns.map((checkIn) => `<li>${checkInBar(checkIn, null, { withName: true })}</li>`).join("")}</ul>`
+    ? `<ul class="check-in-list">${checkIns.map((checkIn) => `<li>${checkInBar(checkIn)}</li>`).join("")}</ul>`
     : "";
 }
 
 // A closed day, or no open weekday: the shifts saved on it before it closed
 // (#275), by name then start, so they stay reachable. An admin's are buttons
-// with their tags that open the shift drawer; anyone else reads them.
+// that open the shift drawer; anyone else reads them.
 function closedShiftList(day, admin) {
   const shifts = scheduleRows(day.shifts ?? []).flatMap((row) => row.shifts);
   return shifts.length
     ? `<ul class="schedule-closed-shifts" aria-label="Shifts">${shifts
-        .map((shift) => `<li>${shiftElement(shift, null, admin, { placed: false, withName: true })}</li>`)
+        .map((shift) => `<li>${shiftElement(shift, admin)}</li>`)
         .join("")}</ul>`
     : "";
 }
 
-const fits = (shift, hours) => Math.min(shift.endHour, hours.close) > Math.max(shift.startHour, hours.open);
+// The hours the grid shows: the open ones, stretched to the day's shifts and,
+// for an admin, its check-ins, so nothing on the day is cut off or left out.
+function shownHours(day, admin) {
+  const spans = [
+    { from: day.hours.open, to: day.hours.close },
+    ...(day.shifts ?? []).map((shift) => ({ from: shift.startHour, to: shift.endHour })),
+    ...(admin ? (day.checkIns ?? []).map(checkInHours) : []),
+  ];
+  return { open: Math.min(...spans.map((span) => span.from)), close: Math.max(...spans.map((span) => span.to)) };
+}
 
-function volunteerRow(row, hours, admin) {
-  const open = row.shifts.filter((shift) => fits(shift, hours));
-  // A shift with no open hour left (the hours moved) stays reachable by the name.
-  const off = row.shifts.filter((shift) => !fits(shift, hours));
-  // An admin's check-ins: a bar each in a track under the shifts, or by the
-  // name when none of it is inside the open hours.
-  const checkIns = admin ? (row.checkIns ?? []).map((checkIn) => ({ checkIn, placement: barPlacement(checkIn, hours) })) : [];
-  const placed = checkIns.filter((entry) => entry.placement);
-  const offBars = checkIns.filter((entry) => !entry.placement).map((entry) => checkInBar(entry.checkIn));
+const closedClass = (hour, hours) => (hour < hours.open || hour >= hours.close ? " closed" : "");
+
+function volunteerRow(row, shown, hours, admin) {
   const cells = [];
-  for (let hour = hours.open; hour < hours.close; hour += 1)
-    cells.push(`<span class="schedule-cell" data-hour="${hour}" style="grid-column: ${column(hour, hours)}"></span>`);
-  // Each tag once, whichever of the row's shifts it is about.
-  const tags = admin ? flagTags({ flags: row.shifts.flatMap((shift) => shift.flags ?? []) }) : [];
-  const name = `<span class="schedule-name">${esc(row.name)}${tagList(tags)}${
-    off.length || offBars.length
-      ? `<span class="schedule-off">${off.map((shift) => shiftElement(shift, hours, admin, { placed: false })).join("")}${offBars.join("")}</span>`
-      : ""
-  }</span>`;
-  // Its own grid line under the cells, so it takes no part in a drag.
-  const track = placed.length
-    ? `<div class="check-in-track" style="grid-column: 2 / span ${hours.close - hours.open}">${placed
-        .map((entry) => checkInBar(entry.checkIn, entry.placement))
+  for (let hour = shown.open; hour < shown.close; hour += 1)
+    cells.push(`<span class="schedule-cell${closedClass(hour, hours)}" data-hour="${hour}" style="grid-column: ${column(hour, shown)}"></span>`);
+  // An admin's check-ins, on their own line under the shifts, so they take no
+  // part in a drag.
+  const checkIns = admin ? (row.checkIns ?? []) : [];
+  const lines = checkInLines(checkIns, shown);
+  const track = checkIns.length
+    ? `<div class="check-in-track" style="grid-column: 2 / span ${shown.close - shown.open}">${checkIns
+        .map((checkIn, at) => checkInBar(checkIn, barPlacement(checkIn, shown), lines[at]))
         .join("")}</div>`
     : "";
-  return `<div class="schedule-row${track ? " has-check-ins" : ""}" data-volunteer-id="${esc(row.volunteerId)}">${name}${cells.join("")}${open
-    .map((shift) => shiftElement(shift, hours, admin))
-    .join("")}${track}</div>`;
+  return `<div class="schedule-row${track ? " has-check-ins" : ""}" data-volunteer-id="${esc(row.volunteerId)}"><span class="schedule-name">${esc(
+    row.name,
+  )}</span>${cells.join("")}${row.shifts.map((shift) => shiftElement(shift, admin, { shown, hours })).join("")}${track}</div>`;
 }
 
 // The five roles and their colours, over a day with a shift.
@@ -162,17 +167,17 @@ const colorKey = () =>
 
 function openDay(day, admin) {
   const { hours } = day;
+  const shown = shownHours(day, admin);
   const shifts = day.shifts ?? [];
   const head = [];
-  for (let hour = hours.open; hour < hours.close; hour += 1)
-    head.push(`<span class="schedule-hour" data-hour="${hour}" style="grid-column: ${column(hour, hours)}">${esc(hourLabel(hour))}</span>`);
+  for (let hour = shown.open; hour < shown.close; hour += 1)
+    head.push(`<span class="schedule-hour${closedClass(hour, hours)}" data-hour="${hour}" style="grid-column: ${column(hour, shown)}">${esc(hourLabel(hour))}</span>`);
   // An admin also gets a row for a volunteer who checked in with no shift.
-  const rows = scheduleRows(shifts, admin ? (day.checkIns ?? []) : []).map((row) => volunteerRow(row, hours, admin));
-  const wide = admin && (day.checkIns ?? []).some((checkIn) => barPlacement(checkIn, hours));
+  const rows = scheduleRows(shifts, admin ? (day.checkIns ?? []) : []).map((row) => volunteerRow(row, shown, hours, admin));
   const grid = rows.length
-    ? `<div class="schedule-scroll" role="region" aria-label="Shifts" tabindex="0"><div class="schedule-grid${admin ? " can-drag" : ""}${
-        wide ? " with-check-ins" : ""
-      }" style="--schedule-hours: ${hours.close - hours.open}"><div class="schedule-row schedule-head"><span class="schedule-name"></span>${head.join(
+    ? `<div class="schedule-scroll" role="region" aria-label="Shifts" tabindex="0"><div class="schedule-grid${
+        admin ? " can-drag" : ""
+      }" style="--schedule-hours: ${shown.close - shown.open}"><div class="schedule-row schedule-head"><span class="schedule-name"></span>${head.join(
         "",
       )}</div>${rows.join("")}</div></div>`
     : "";
@@ -265,6 +270,37 @@ export function scheduleScreen(state) {
   })}<section class="panel schedule-panel" aria-labelledby="schedule-week">${week}${strip}${head}${body}</section></main>`;
 }
 
+// ---- why a shift or a check-in is flagged, in words ----------------------
+
+// The grid and the closed day's list show no tags, so a drawer says each one
+// and what it means.
+const flagNotes = (notes) =>
+  notes.length
+    ? `<ul class="schedule-notes">${notes.map(([tag, why]) => `<li><strong>${esc(tag)}</strong> ${esc(why)}</li>`).join("")}</ul>`
+    : "";
+
+const outsideNote = (day) =>
+  day.hours ? `The site is open ${hoursText(day.hours.open, day.hours.close)} this day.` : `The site is closed on ${weekdayPlural(day.weekday)}.`;
+
+const SHIFT_NOTES = {
+  notCleared: () => "This volunteer isn't cleared to work yet. The Roster says what is missing.",
+  noSignIn: () => "This volunteer has no sign-in, so they can't see this shift.",
+  roleRemoved: (shift) => `${roleLabel(shift.role)} is no longer one of this volunteer's roles.`,
+  outsideSiteHours: (shift, day) => outsideNote(day),
+};
+const shiftNotes = (shift, day) =>
+  Object.keys(FLAG_TAGS)
+    .filter((flag) => (shift?.flags ?? []).includes(flag))
+    .map((flag) => [`${FLAG_TAGS[flag]}.`, SHIFT_NOTES[flag](shift, day)]);
+
+const CHECK_IN_NOTES = {
+  "No check-out": (checkIn) => ["No check-out.", missedNote(checkIn)],
+  "Not scheduled": () => ["Not scheduled.", "This volunteer has no shift this day."],
+  Corrected: (checkIn) => ["Corrected", `by ${checkIn.correctedByName ?? "an admin"}.`],
+  "Outside site hours": (checkIn, day) => ["Outside site hours.", outsideNote(day)],
+};
+const checkInNotes = (checkIn, day) => checkInTags(checkIn?.flags ?? {}).map((tag) => CHECK_IN_NOTES[tag](checkIn, day));
+
 // ---- the shift drawer ----------------------------------------------------
 
 const range = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
@@ -315,7 +351,7 @@ export function shiftDrawer(state) {
   const intro = edit
     ? `<p class="shift-saved"><strong>${esc(drawer.name ?? saved?.name ?? "")}</strong> · ${esc(roleLabel(saved?.role ?? drawer.role))} · ${esc(
         hoursText(saved?.startHour ?? drawer.startHour, saved?.endHour ?? drawer.endHour),
-      )}${tagList(flagTags(saved))}</p>`
+      )}</p>${flagNotes(shiftNotes(saved, day))}`
     : `<fieldset class="shift-pick"><legend>Volunteer</legend>${
         candidates.length
           ? `<ul class="shift-candidates">${orderCandidates(candidates, day.weekday)
@@ -412,19 +448,10 @@ export function checkInDrawer(state) {
   const edit = drawer.mode === "edit";
   const candidates = Array.isArray(day.candidates) ? day.candidates : [];
   const saved = edit ? checkInOnScreen(state, drawer.checkInId) : null;
-  const notes = saved
-    ? [
-        saved.flags?.corrected && saved.correctedByName ? `Corrected by ${saved.correctedByName}` : null,
-        saved.state === "missed" ? missedNote(saved) : null,
-      ]
-        .filter(Boolean)
-        .map((note) => `<p class="check-in-note muted">${esc(note)}</p>`)
-        .join("")
-    : "";
   const intro = edit
     ? `<p class="shift-saved"><strong>${esc(drawer.name ?? saved?.name ?? "")}</strong>${
-        saved ? ` · ${esc(barLabel(saved))}${tagList(checkInTags(saved.flags ?? {}))}` : ""
-      }</p>${notes}`
+        saved ? ` · ${esc(barLabel(saved))}` : ""
+      }</p>${flagNotes(checkInNotes(saved, day))}`
     : `<fieldset class="shift-pick"><legend>Volunteer</legend>${
         candidates.length
           ? `<ul class="shift-candidates">${orderCandidates(candidates, day.weekday)

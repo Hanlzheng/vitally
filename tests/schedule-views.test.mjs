@@ -82,14 +82,15 @@ const dayHead = (html) => html.match(/<div class="schedule-day-head">[\s\S]*?<\/
 const pageHead = (html) => html.match(/<div class="page-intro page-header">[\s\S]*?<section/)?.[0] ?? "";
 const buttonOf = (html, id) => html.match(new RegExp(`<button[^>]*data-shift-id="${id}"[\\s\\S]*?</button>`))?.[0] ?? "";
 
-test("schedule: an admin day has its hours, one column per open hour, a bar per shift and Add shift", () => {
+test("schedule: an admin day has its hours, one column per hour, a bar per shift and Add shift", () => {
   const html = scheduleScreen(state(adminDay()));
   assert.match(html, /<h1>Schedule<\/h1>/);
   assert.doesNotMatch(html, /class="overline"/);
   assert.match(dayHead(html), /<h3 id="schedule-day">Saturday, February 6<\/h3><span[^>]*>Open 10 am – 4 pm<\/span>/);
   assert.match(dayHead(html), /<button type="button" class="btn primary" data-action="open-add-shift"[^>]*>\+ Add shift</);
-  const hours = [...html.matchAll(/class="schedule-hour" data-hour="(\d+)"/g)].map((m) => Number(m[1]));
-  assert.deepEqual(hours, [10, 11, 12, 13, 14, 15]);
+  const hours = [...html.matchAll(/class="schedule-hour[^"]*" data-hour="(\d+)"/g)].map((m) => Number(m[1]));
+  // Lia's shift runs to 5 pm, an hour after the close, so the grid does too.
+  assert.deepEqual(hours, [10, 11, 12, 13, 14, 15, 16]);
   assert.match(html, />10 am</);
   assert.match(html, />3 pm</);
   // Every shift is a button, by name order, with its spoken label.
@@ -110,8 +111,8 @@ test("schedule: an admin day has its hours, one column per open hour, a bar per 
   // Rows carry the volunteer, cells the hour, and a shift spans its hours.
   assert.match(html, /class="schedule-row" data-volunteer-id="p-hana"/);
   assert.match(html, /data-shift-id="s-hana"[^>]*style="grid-column: 2 \/ span 4"/);
-  // A shift past the close is drawn up to the close.
-  assert.match(html, /data-shift-id="s-lia"[^>]*style="grid-column: 6 \/ span 2"/);
+  // A shift past the close is drawn whole.
+  assert.match(html, /data-shift-id="s-lia"[^>]*style="grid-column: 6 \/ span 3"/);
   // The grid scrolls in its own box, a region named apart from the section.
   assert.match(html, /class="schedule-scroll" role="region" aria-label="Shifts"/);
   assert.match(html, /<section class="panel schedule-panel" aria-labelledby="schedule-week">/);
@@ -215,40 +216,59 @@ test("schedule: Add shift and Add check-in are in the day's header, not the page
   assert.match(busy, /data-action="add-check-in"  disabled>/);
 });
 
-test("schedule: a tag is under the name once per volunteer, and only the flagged shift is outlined", () => {
+test("schedule: no tag is in the grid; the outline is only for Not cleared, No sign-in and Role removed", () => {
   const html = scheduleScreen(
     state(
-      adminDay({
-        shifts: [
-          shift({ shiftId: "s-late", startHour: 14, endHour: 17, role: "reviewer", flags: ["outsideSiteHours", "roleRemoved", "notCleared"] }),
-          shift({ shiftId: "s-early", endHour: 12, flags: ["notCleared"] }),
-          shift({ shiftId: "s-hana", volunteerId: "p-hana", name: "Hana Lee", flags: [] }),
-          shift({ shiftId: "s-hana-2", volunteerId: "p-hana", name: "Hana Lee", role: "reviewer", startHour: 14, endHour: 15, flags: ["roleRemoved"] }),
-        ],
-      }),
+      checkInDay(
+        [checkIn({ state: "missed", checkedOutAt: null, flags: { noCheckOut: true, notScheduled: true, corrected: true, outsideSiteHours: true } })],
+        {
+          shifts: [
+            shift({ shiftId: "s-late", startHour: 14, endHour: 17, flags: ["outsideSiteHours"] }),
+            shift({ shiftId: "s-1", endHour: 11, flags: ["notCleared"] }),
+            shift({ shiftId: "s-2", startHour: 11, endHour: 12, flags: ["noSignIn"] }),
+            shift({ shiftId: "s-3", startHour: 12, endHour: 13, flags: ["roleRemoved", "outsideSiteHours"] }),
+            shift({ shiftId: "s-hana", volunteerId: "p-hana", name: "Hana Lee", flags: [] }),
+          ],
+        },
+      ),
     ),
   );
-  const nameCell = (id) => rowOf(html, id).match(/<span class="schedule-name">[\s\S]*?(?=<span class="schedule-cell")/)[0];
-  const tags = (cell) => [...cell.matchAll(/class="badge[^"]*">([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(tags(nameCell("p-rowan")), ["Not cleared", "Role removed", "Outside site hours"]);
-  assert.match(nameCell("p-rowan"), /<span class="schedule-name">Rowan Diaz<span class="schedule-tags">/);
-  assert.deepEqual(tags(nameCell("p-hana")), ["Role removed"]);
-  assert.equal(tags(html).length, 4, "no tag anywhere else");
-  assert.match(buttonOf(html, "s-hana-2"), /class="schedule-shift role-reviewer flagged"/);
-  assert.match(buttonOf(html, "s-hana"), /class="schedule-shift role-preparer"/);
-  assert.match(buttonOf(html, "s-hana-2"), /title="Hana Lee, Reviewer, 2 pm to 3 pm, Role removed"/);
+  assert.doesNotMatch(html, /class="badge|schedule-tags/);
+  // The name cell holds the name and nothing else.
+  assert.match(rowOf(html, "p-rowan"), /<span class="schedule-name">Rowan Diaz<\/span>/);
+  for (const id of ["s-1", "s-2", "s-3"]) assert.match(buttonOf(html, id), /class="schedule-shift role-preparer flagged"/, id);
+  for (const id of ["s-late", "s-hana"]) assert.match(buttonOf(html, id), /class="schedule-shift role-preparer"/, id);
+  // Each stays in the tooltip and the spoken label.
+  assert.match(buttonOf(html, "s-late"), /aria-label="Rowan Diaz, Preparer, 2 pm to 5 pm, Outside site hours" title="Rowan Diaz, Preparer, 2 pm to 5 pm, Outside site hours"/);
+  assert.match(buttonOf(html, "s-3"), /title="Rowan Diaz, Preparer, 12 pm to 1 pm, Role removed, Outside site hours"/);
+  const [bar] = barsIn(html);
+  assert.match(bar, /class="check-in-bar"/);
+  assert.match(bar, /title="Rowan Diaz, checked in 9:52 am – no check-out, No check-out, Not scheduled, Corrected, Outside site hours"/);
 });
 
-test("schedule: a shift wholly outside the open hours is by the name, with its role and hours in words", () => {
-  const early = shift({ startHour: 7, endHour: 8, flags: ["outsideSiteHours"] });
-  const admin = rowOf(scheduleScreen(state(adminDay({ shifts: [early] }))), "p-rowan");
-  assert.match(buttonOf(admin, "s-1"), /class="schedule-shift role-preparer flagged off-hours" data-action="open-shift"/);
-  assert.match(buttonOf(admin, "s-1"), />Preparer<[\s\S]*>7 am – 8 am</);
-  assert.doesNotMatch(buttonOf(admin, "s-1"), /style=|data-edge|badge/);
-  assert.match(admin, /class="badge[^"]*">Outside site hours</);
-  const viewer = rowOf(scheduleScreen(state(viewerDay({ shifts: [shift({ startHour: 7, endHour: 8 })] }))), "p-rowan");
-  assert.match(viewer, /<span class="schedule-shift role-preparer off-hours"[\s\S]*>Preparer<[\s\S]*>7 am – 8 am</);
-  assert.doesNotMatch(viewer, /<button/);
+// The grid's hours, and which of them are closed.
+const hoursOf = (html) => [...html.matchAll(/class="schedule-hour( closed)?" data-hour="(\d+)"/g)].map((m) => (m[1] ? "closed " : "") + m[2]);
+const cellsOf = (row) => [...row.matchAll(/class="schedule-cell( closed)?" data-hour="(\d+)"/g)].map((m) => (m[1] ? "closed " : "") + m[2]);
+
+test("schedule: the hours stretch to a shift outside the open ones, which are marked closed, with nothing beside the name", () => {
+  const early = { startHour: 7, endHour: 8 };
+  for (const day of [adminDay({ shifts: [shift({ ...early, flags: ["outsideSiteHours"] })] }), viewerDay({ shifts: [shift(early)] })]) {
+    const html = scheduleScreen(state(day));
+    const stretched = ["closed 7", "closed 8", "closed 9", "10", "11", "12", "13", "14", "15"];
+    assert.deepEqual(hoursOf(html), stretched);
+    const row = rowOf(html, "p-rowan");
+    assert.deepEqual(cellsOf(row), stretched);
+    assert.match(row, /<span class="schedule-name">Rowan Diaz<\/span>/);
+    assert.match(row, /class="schedule-shift role-preparer"[^>]*style="grid-column: 2 \/ span 1"/);
+    // The site's own hours stay in the day's header.
+    assert.match(html, /Open 10 am – 4 pm/);
+  }
+});
+
+test("schedule: a day inside its open hours has no closed hour", () => {
+  const html = scheduleScreen(state(checkInDay([checkIn({ checkedInAt: ny("10:00"), checkedOutAt: ny("16:00"), endsAt: ny("16:00") })])));
+  assert.deepEqual(hoursOf(html), ["10", "11", "12", "13", "14", "15"]);
+  assert.doesNotMatch(html, /class="schedule-(cell|hour) closed"/);
 });
 
 test("schedule: the colour key names the five roles when the day has a shift", () => {
@@ -271,10 +291,17 @@ test("schedule: a day with no shifts says so, with a grid only for its check-ins
   assert.match(checkedIn, /schedule-grid[\s\S]*check-in-bar/);
 });
 
-test("schedule: the hours are wide only on a day that shows check-ins", () => {
-  assert.match(scheduleScreen(state(checkInDay([checkIn()]))), /class="schedule-grid can-drag with-check-ins"/);
-  assert.doesNotMatch(scheduleScreen(state(checkInDay([]))), /with-check-ins/);
-  assert.doesNotMatch(scheduleScreen(state(viewerDay({ checkIns: [checkIn()] }))), /with-check-ins/);
+test("schedule: the hours stretch to an admin's check-ins, and never for a viewer", () => {
+  const at = (from, to) => hoursOf(scheduleScreen(state(checkInDay([checkIn({ checkedInAt: ny(from), checkedOutAt: ny(to), endsAt: ny(to) })]))));
+  const open = ["10", "11", "12", "13", "14", "15"];
+  assert.deepEqual(at("09:52", "16:05"), ["closed 9", ...open, "closed 16"]);
+  assert.deepEqual(at("08:00", "09:30"), ["closed 8", "closed 9", ...open]);
+  // One that has only just begun, with no length yet, at the close.
+  assert.deepEqual(at("16:00", "16:00"), [...open, "closed 16"]);
+  // Up to midnight, which ends the day.
+  const late = checkIn({ checkedInAt: ny("22:00"), checkedOutAt: null, state: "missed", endsAt: ny("00:00", "2027-02-07") });
+  assert.deepEqual(hoursOf(scheduleScreen(state(checkInDay([late])))).at(-1), "closed 23");
+  assert.deepEqual(hoursOf(scheduleScreen(state(viewerDay({ checkIns: [checkIn()] })))), open);
 });
 
 test("schedule: a non-admin day has names and bars only: no tags, no Add buttons, and shifts that open nothing", () => {
@@ -295,9 +322,13 @@ test("schedule: an admin's shift carries edge handles for drag; a viewer's carri
   const html = scheduleScreen(state(adminDay()));
   const button = (id) => html.split("<button").find((part) => part.includes(`data-action="open-shift" data-shift-id="${id}"`)).split("</button>")[0];
   assert.match(button("s-hana"), /data-edge="start"[\s\S]*data-edge="end"/);
-  // A shift running past the close has no end handle: its end is not on screen.
-  assert.match(button("s-lia"), /data-edge="start"/);
-  assert.doesNotMatch(button("s-lia"), /data-edge="end"/);
+  // A shift running past the close can be shortened to it. Its start has no
+  // handle: moving that alone would still leave it outside the open hours.
+  assert.match(button("s-lia"), /data-edge="end"/);
+  assert.doesNotMatch(button("s-lia"), /data-edge="start"/);
+  // One wholly outside them has neither: only the drawer can move it.
+  const early = scheduleScreen(state(adminDay({ shifts: [shift({ startHour: 7, endHour: 8, flags: ["outsideSiteHours"] })] })));
+  assert.doesNotMatch(early, /data-edge/);
   assert.match(html, /class="schedule-cell" data-hour="10"/);
   assert.doesNotMatch(scheduleScreen(state(viewerDay())), /data-edge/);
   assert.match(html, /class="schedule-grid can-drag"/);
@@ -326,7 +357,7 @@ const closedMonday = (over = {}) =>
     ...over,
   });
 
-test("schedule: a closed day lists its shifts for an admin, as buttons with their tags, by name then start", () => {
+test("schedule: a closed day lists its shifts for an admin, as buttons with no tags on them, by name then start", () => {
   const html = scheduleScreen(state(closedMonday()));
   assert.match(html, /The site is closed on Mondays\.<\/p>[\s\S]*<ul class="schedule-closed-shifts"/);
   assert.doesNotMatch(html, /schedule-grid/);
@@ -337,16 +368,18 @@ test("schedule: a closed day lists its shifts for an admin, as buttons with thei
   assert.match(ari, /data-action="open-shift"/);
   assert.match(ari, /aria-label="Ari Shah, Reviewer, 10 am to 12 pm, Not cleared, Outside site hours"/);
   assert.match(ari, /<span class="schedule-shift-name">Ari Shah<\/span>[\s\S]*>Reviewer<[\s\S]*>10 am – 12 pm</);
-  assert.match(ari, /class="badge[^"]*">Not cleared</);
-  assert.match(ari, /class="badge[^"]*">Outside site hours</);
-  assert.doesNotMatch(list, /style=|data-edge/);
+  assert.match(ari, /title="Ari Shah, Reviewer, 10 am to 12 pm, Not cleared, Outside site hours"/);
+  assert.doesNotMatch(list, /style=|data-edge|badge/);
+  // The outline is for Not cleared, not for being outside the site's hours.
+  assert.match(ari, /class="schedule-shift role-reviewer flagged"/);
+  assert.match(list, /class="schedule-shift role-greeter"/);
 });
 
 test("schedule: a closed day shows its shifts to a viewer as text, with no tags", () => {
   const html = scheduleScreen(state(closedMonday({ canEdit: false })));
   assert.match(html, /The site is closed on Mondays\./);
   const list = html.match(/<ul class="schedule-closed-shifts"[\s\S]*?<\/ul>/)?.[0] ?? "";
-  assert.match(list, /<span class="schedule-shift role-greeter off-hours"[^>]*><span class="schedule-swatch"><\/span><span class="schedule-shift-name">Wen Zhou<\/span>/);
+  assert.match(list, /<span class="schedule-shift role-greeter"[^>]*><span class="schedule-swatch"><\/span><span class="schedule-shift-name">Wen Zhou<\/span>/);
   assert.match(list, /5 pm – 8 pm/);
   assert.doesNotMatch(list, /<button|badge/);
 });
@@ -486,6 +519,22 @@ test("shift drawer: editing a shift past the close still shows its saved hours (
   assert.doesNotMatch(html, /name="volunteerId"/);
 });
 
+test("shift drawer: it says in words why a shift is flagged", () => {
+  const notes = (over, day = {}) => {
+    const flagged = shift({ role: "reviewer", ...over });
+    const html = shiftDrawer(drawerState({ mode: "edit", shiftId: "s-1", revision: 1, volunteerId: "p-rowan", name: "Rowan Diaz", role: "reviewer", startHour: 10, endHour: 13 }, adminDay({ shifts: [flagged], ...day })));
+    return [...html.matchAll(/<li><strong>([^<]*)<\/strong> ([^<]*)<\/li>/g)].map((m) => m[1] + " " + m[2]);
+  };
+  assert.deepEqual(notes({ flags: ["outsideSiteHours", "roleRemoved", "noSignIn", "notCleared"] }), [
+    "Not cleared. This volunteer isn&#39;t cleared to work yet. The Roster says what is missing.",
+    "No sign-in. This volunteer has no sign-in, so they can&#39;t see this shift.",
+    "Role removed. Reviewer is no longer one of this volunteer&#39;s roles.",
+    "Outside site hours. The site is open 10 am – 4 pm this day.",
+  ]);
+  assert.deepEqual(notes({ flags: ["outsideSiteHours"] }, { weekday: 1, hours: null }), ["Outside site hours. The site is closed on Mondays."]);
+  assert.deepEqual(notes({ flags: [] }), []);
+});
+
 test("remove shift: the shared confirmation names the volunteer", () => {
   const day = adminDay();
   const html = dialog(
@@ -566,10 +615,10 @@ test("schedule: admin bar under its shift", () => {
   const row = rowOf(html, "p-rowan");
   const bars = barsIn(row);
   assert.equal(bars.length, 1);
-  assert.match(bars[0], />9:52 am – 1:10 pm</);
-  assert.doesNotMatch(bars[0], /class="badge/);
-  // Cut off at the 10 am opening.
-  assert.match(bars[0], /style="left: 0%; width: [\d.]+%"/);
+  // A thin bar with no text, from 9:52 am in hours that start at 9 am.
+  assert.equal(bars[0].replace(/<[^>]*>/g, ""), "");
+  assert.match(bars[0], /<span class="check-in-line"><\/span>/);
+  assert.match(bars[0], /style="grid-row: 1; --from: 12\.38; --long: 47\.14"/);
   // Under the shift, in the same row.
   assert.ok(row.indexOf("schedule-shift") < row.indexOf("check-in-bar"));
 });
@@ -594,8 +643,9 @@ test("schedule: unscheduled row", () => {
   const row = rowOf(html, "p-ari");
   assert.match(row, /Ari Moss/);
   const [bar] = barsIn(row);
-  assert.match(bar, />11:00 am – now</);
-  assert.match(bar, /class="badge[^"]*">Not scheduled</);
+  // Still open, which looks different from a finished one.
+  assert.match(bar, /class="check-in-bar open"/);
+  assert.match(bar, /aria-label="Ari Moss, checked in 11:00 am – now, Not scheduled" title="Ari Moss, checked in 11:00 am – now, Not scheduled"/);
   // Rows stay ordered by name: Ari Moss before Rowan Diaz.
   assert.ok(html.indexOf('data-volunteer-id="p-ari"') < html.indexOf('data-volunteer-id="p-rowan"'));
 });
@@ -615,8 +665,7 @@ test("schedule: missed", () => {
     ),
   );
   const [bar] = barsIn(html);
-  assert.match(bar, />10:05 am – no check-out</);
-  assert.match(bar, /class="badge[^"]*">No check-out</);
+  assert.match(bar, /aria-label="Rowan Diaz, checked in 10:05 am – no check-out, No check-out" title="Rowan Diaz, checked in 10:05 am – no check-out, No check-out"/);
 });
 
 test("schedule: closed day lists check-ins for admins", () => {
@@ -636,8 +685,8 @@ test("schedule: closed day lists check-ins for admins", () => {
   assert.match(list, /<li>/);
   assert.match(list, /Ari Moss/);
   assert.match(list, /11:00 am – 12:00 pm/);
-  assert.match(list, /class="badge[^"]*">Not scheduled</);
-  assert.match(list, /class="badge[^"]*">Outside site hours</);
+  assert.match(list, /title="Ari Moss, checked in 11:00 am – 12:00 pm, Not scheduled, Outside site hours"/);
+  assert.doesNotMatch(list, /badge/);
   assert.match(list, /data-action="open-check-in"/);
   // No site hours at all: the list stays below that message too.
   const none = scheduleScreen(state(adminDay({ hours: null, anyOpen: false, shifts: [], checkIns: [monday] })));
@@ -650,15 +699,17 @@ test('schedule: each bar is a button with data-action="open-check-in"', () => {
   assert.match(bar, /^<button type="button" class="check-in-bar"/);
   assert.match(bar, /data-action="open-check-in"/);
   assert.match(bar, /data-check-in-id="ci-rowan"/);
-  assert.match(bar, /aria-label="Rowan Diaz, checked in 9:52 am – 1:10 pm"/);
+  assert.match(bar, /aria-label="Rowan Diaz, checked in 9:52 am – 1:10 pm" title="Rowan Diaz, checked in 9:52 am – 1:10 pm"/);
 });
 
-test("schedule: a check-in wholly outside the open hours stays reachable by the name", () => {
-  const early = checkIn({ checkedInAt: ny("08:00"), checkedOutAt: ny("09:30"), endsAt: ny("09:30") });
-  const row = rowOf(scheduleScreen(state(checkInDay([early]))), "p-rowan");
-  const [bar] = barsIn(row);
-  assert.match(bar, />8:00 am – 9:30 am</);
-  assert.doesNotMatch(bar, /style=/);
+test("schedule: a row with no check-in has no second line, and check-ins close together take a line each", () => {
+  const at = (id, from, to) => checkIn({ checkInId: id, checkedInAt: ny(from), checkedOutAt: ny(to), endsAt: ny(to) });
+  const lines = (...checkIns) => barsIn(scheduleScreen(state(checkInDay(checkIns)))).map((bar) => Number(bar.match(/grid-row: (\d+)/)[1]));
+  assert.deepEqual(lines(at("a", "10:00", "12:00"), at("b", "13:00", "15:00")), [1, 1]);
+  assert.deepEqual(lines(at("a", "10:00", "10:05"), at("b", "10:10", "12:00")), [1, 2]);
+  const none = scheduleScreen(state(checkInDay([])));
+  assert.doesNotMatch(none, /check-in-track|has-check-ins/);
+  assert.match(scheduleScreen(state(checkInDay([checkIn()]))), /class="schedule-row has-check-ins" data-volunteer-id="p-rowan"/);
 });
 
 test("schedule: Add check-in on today and past, not future", () => {
@@ -713,17 +764,26 @@ test("drawer: corrected and missed notes", () => {
       checkInDay([missed]),
     ),
   );
-  assert.match(html, /Corrected by Sam Lee/);
-  assert.match(html, /No check-out\. Counted to 1 pm\./);
+  assert.match(html, /<li><strong>Corrected<\/strong> by Sam Lee\.<\/li>/);
+  assert.match(html, /<li><strong>No check-out\.<\/strong> Counted to 1 pm\.<\/li>/);
   assert.match(html, /data-action="remove-check-in"[^>]*>Remove check-in</);
   assert.match(html, /data-action="save-check-in"/);
   // Checked out is empty.
   assert.match(html, /<select id="check-in-out"[\s\S]*?<option value="" selected>/);
+  // The other two, on a closed day.
+  const stray = checkInDrawer(
+    checkInDrawerState(
+      { mode: "edit", checkInId: "ci-rowan", revision: 1, volunteerId: "p-rowan", name: "Rowan Diaz", checkedIn: "09:52", checkedOut: "13:10" },
+      checkInDay([checkIn({ flags: { noCheckOut: false, notScheduled: true, corrected: false, outsideSiteHours: true } })], { weekday: 1, hours: null }),
+    ),
+  );
+  assert.match(stray, /<strong>Not scheduled\.<\/strong> This volunteer has no shift this day\./);
+  assert.match(stray, /<strong>Outside site hours\.<\/strong> The site is closed on Mondays\./);
   // Neither note on a plain one.
   const plain = checkInDrawer(
     checkInDrawerState({ mode: "edit", checkInId: "ci-rowan", revision: 1, volunteerId: "p-rowan", name: "Rowan Diaz", checkedIn: "09:52", checkedOut: "13:10" }),
   );
-  assert.doesNotMatch(plain, /Corrected by|No check-out\./);
+  assert.doesNotMatch(plain, /schedule-notes|Corrected|No check-out\./);
 });
 
 test("drawer: an off-step saved time stays selected, in 5-minute steps", () => {

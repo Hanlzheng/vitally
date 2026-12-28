@@ -1374,12 +1374,17 @@ which a cleared staff member opens from the sidebar account row. The database si
   keeps what it shows when a later read fails. Try again reads only the days whose last read failed, and
   pressing a day that never loaded reads that day. Choosing a loaded day reads nothing.
 - **What an admin sees.** Whether the screen edits is the read's own `canEdit`, not the sidebar's
-  guess about the person. An admin gets the flag tags (under the name, once per row), "+ Add shift", and
+  guess about the person. An admin gets "+ Add shift" and
   a button on every shift. A shift on the grid is a bar with no words: its `title` says "Rowan Diaz,
   Preparer, 10 am to 1 pm" and then its tags, and so does its `aria-label`.
   Anyone else gets names, roles and hours: the same bar as a `span`, with that text for screen readers.
-  The grid scrolls sideways in its own region when
-  it doesn't fit, with the name column held at the left.
+  No tag is written on the grid or in a closed day's list. The shift drawer says each one and what it
+  means (`shiftNotes`), and "Not cleared", "No sign-in" and "Role removed" give the bar a dashed
+  outline (`OUTLINED`).
+- **The hours.** `shownHours` stretches the grid from the open hours to every shift of the day and, for
+  an admin, every check-in, so nothing is cut off. The hours the site is closed have the class
+  `closed` and a light shade. Eight hours fit at 390 px; when they don't fit, the grid scrolls sideways
+  in its own region, with the name column held at the left.
 - **Role colors** are the `--vt-role-*` tokens in `styles.css`, used by the bars, the lists and the key
   above the grid. `tests/schedule-views.test.mjs` checks that every pair can be told apart, also with
   protan, deutan and tritan color blindness, and that each has 3:1 contrast on white. The
@@ -1389,7 +1394,9 @@ which a cleared staff member opens from the sidebar account row. The database si
 - **Two ways to change a shift.** The drawer (a volunteer picker for a new shift, the role, the
   start and end selects, Save, Remove shift) is the keyboard route. A pointer can do the same on the
   grid (`.can-drag`, admins only): press and drag across empty cells of a row to make a shift, or drag
-  the `data-edge` handle at either end of a shift to change its hours. `schedule-drag.mjs` decides
+  the `data-edge` handle at either end of a shift to change its hours. An edge has a handle only where
+  moving it alone can leave the shift inside the open hours, and a drag into a closed hour sends nothing
+  and says so (`dragLeavesHours`). `schedule-drag.mjs` decides
   what a gesture means (`dragResult`) and is pure; `app.mjs` wires the pointer events. Both routes save
   through the controller's one shared write (`saveShiftDrag` for a drag), so they have the same refusals,
   conflicts and replays. A gesture is made at pointer down with its own action id and answers once.
@@ -1434,11 +1441,13 @@ which a cleared staff member opens from the sidebar account row. The database si
   answer was lost resends the same id. `ALREADY_CHECKED_IN` and `NOT_CHECKED_IN` mean another device
   did it, so the control re-reads quietly.
 - **Check-ins on the Schedule** are an admin's only. Each one in `day.checkIns` is a
-  `.check-in-bar` button (`data-action="open-check-in"`) in a track under the row's shifts, placed
-  from its instants by `barPlacement` and labelled by `barLabel` ("9:52 am – 1:10 pm", "9:52 am –
-  now", "9:52 am – no check-out"), with the tags "No check-out", "Not scheduled", "Corrected" and
-  "Outside site hours". One with no part in the open hours sits beside the name, and a closed day
-  lists them by name. A drag never starts on a bar (`dragIgnores`). Pure helpers are in
+  `.check-in-bar` button (`data-action="open-check-in"`) in a track under the row's shifts: a thin bar
+  (`.check-in-line`) with no text, placed from its instants by `barPlacement`, and hollow while it is
+  open. The button is never smaller than its press area, 24 px or, up to 800 px, 44 px, and
+  `checkInLines` gives check-ins too close together for that a line each. Its times (`barLabel`: "9:52 am –
+  1:10 pm", "9:52 am – now", "9:52 am – no check-out") and its tags ("No check-out", "Not scheduled",
+  "Corrected", "Outside site hours") are in its tooltip and label, and the drawer says them in words. A
+  closed day lists check-ins by name, with their times. A drag never starts on a bar (`dragIgnores`). Pure helpers are in
   [`volunteer-check-in.mjs`](../../src/volunteer-check-in.mjs).
 - **The check-in drawer** (`checkInDrawer` in [`schedule-views.mjs`](../../src/schedule-views.mjs);
   the draft is `state.schedule.checkInDrawer`) opens from a bar, or from "+ Add check-in" (today and

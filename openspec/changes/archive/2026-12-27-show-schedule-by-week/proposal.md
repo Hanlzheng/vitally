@@ -11,8 +11,8 @@ The Schedule shows one day at a time, so nobody can see a week without pressing 
 
 **Shifts**
 - From: a box with the role, the hours and the tags inside
-- To: a bar in the role's colour, with one colour key. The role and hours are in the tooltip, the drawer and the screen-reader label; tags are under the name
-- Impact: non-breaking; dragging, both drawers and the check-in bars stay
+- To: a bar in the role's colour, with one colour key. The role and hours are in the tooltip, the drawer and the screen-reader label, and so are its tags. The grid stretches to shifts outside site hours
+- Impact: non-breaking; dragging and both drawers stay, and a check-in is a thin bar with no text
 
 **Coverage**
 - From: a Coverage row and "N of M hours have gaps"

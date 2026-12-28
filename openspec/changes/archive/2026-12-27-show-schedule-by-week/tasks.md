@@ -18,3 +18,10 @@
 - [x] 3.1 Browser and database suites follow the new screen
 - [x] 3.2 Developer docs
 - [x] 3.3 Before and after screenshots; sweep at 360, 390, 720, 1024, 1280 and 1920 px, side menu open and closed
+
+## 4. A cleaner grid (amended after review, design D12)
+
+- [x] 4.1 No tags on the grid or in the lists; the drawers say each one in words; the outline for three of them only
+- [x] 4.2 The hours stretch to shifts and check-ins outside site hours; closed ones shaded; drags into them refused
+- [x] 4.3 Check-ins as thin bars with a 24 px or 44 px press area
+- [x] 4.4 Specs, docs and tests follow; a 10 am to 4 pm day with check-ins fits at 390 px

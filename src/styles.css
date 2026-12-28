@@ -8517,7 +8517,7 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 }
 
 /* Volunteers: the Schedule (change show-schedule-by-week). A strip of the
-   week's days, then the chosen one: a column per open hour after the names, a
+   week's days, then the chosen one: a column per hour after the names, a
    row per volunteer. The grid scrolls sideways inside .schedule-scroll, never
    the page. Each row is its own grid on the same columns; its hour cells
    (data-hour) and its shifts share the row's one track, the shifts drawn over
@@ -8689,10 +8689,6 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
      narrow window scrolls inside the box. */
   min-width: calc(var(--schedule-name) + var(--schedule-hours) * var(--schedule-hour));
 }
-/* A check-in bar carries its times, so its hours stay wide. */
-.schedule-grid.with-check-ins {
-  --schedule-hour: max(5.5rem, 7.3em);
-}
 .schedule-row {
   display: grid;
   grid-template-columns: var(--schedule-name) repeat(var(--schedule-hours), minmax(var(--schedule-hour), 1fr));
@@ -8708,10 +8704,8 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 .schedule-name {
   grid-column: 1;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  padding: 6px 10px 6px 0;
+  align-items: center;
+  padding: 4px 10px 4px 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
@@ -8729,6 +8723,11 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 .schedule-cell {
   min-height: 46px;
   border-left: 1px solid var(--vt-line);
+}
+/* An hour the site is closed, shown only for a shift or a check-in in it. */
+.schedule-hour.closed,
+.schedule-cell.closed {
+  background: color-mix(in srgb, var(--vt-line) 60%, var(--vt-surface));
 }
 /* A shift on the grid fills its row's height, so it is easy to press; its bar
    is lower. */
@@ -8773,26 +8772,11 @@ button.schedule-shift:focus-visible {
   outline: 2px dashed var(--vt-office);
   outline-offset: 2px;
 }
-/* A shift in words: by the name, or in a closed day's list. */
-.schedule-shift.off-hours {
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--vt-line);
-  background: var(--vt-surface);
-  font-weight: 400;
-}
-.schedule-shift.off-hours.flagged {
-  border: 2px dashed var(--vt-office);
-}
-button.schedule-shift.off-hours:hover {
-  background: var(--vt-primary-soft);
-}
-/* Drag (change add-volunteer-schedule, design D7): empty cells and a shift's
+/* Drag (change add-volunteer-schedule, design D7): empty open cells and a shift's
    edge handles take the pointer and stop the page scrolling under it; the page
    still scrolls everywhere else. The edges are small zones; keyboard users
    change hours in the drawer. */
-.schedule-grid.can-drag .schedule-cell,
+.schedule-grid.can-drag .schedule-cell:not(.closed),
 .schedule-edge {
   touch-action: none;
 }
@@ -8835,101 +8819,108 @@ button.schedule-shift:hover .schedule-edge::after {
   flex-wrap: wrap;
   gap: 4px;
 }
-/* A tag as wide as its words, on two lines where the names are narrow. */
-.schedule-name > .schedule-tags .badge {
-  padding: 2px 6px;
-  white-space: normal;
-}
-.schedule-off {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
 /* Check-ins on an admin's Schedule (change add-volunteer-check-in, design
-   D7). A row with check-ins gains a second line under its cells: the track,
-   across every hour column, where each bar is placed by the minute (left and
-   width are percentages of the open hours). The track is not a cell, so a
-   bar takes no part in a drag. On a closed day they are a list instead. */
-.schedule-row.has-check-ins > .schedule-name {
+   D7). A row with check-ins gains a second line, the track, across every hour
+   column. The hour cells run behind it, but it is not a cell, so a check-in
+   takes no part in a drag. On a closed day they are a list instead. */
+.schedule-row.has-check-ins {
+  grid-template-rows: minmax(46px, auto) auto;
+}
+.schedule-row.has-check-ins > :is(.schedule-name, .schedule-cell) {
   grid-row: 1 / span 2;
 }
 .schedule-row > .check-in-track {
+  --check-in-target: 24px;
   grid-row: 2;
-  position: relative;
-  /* One grid cell that every bar shares (issue 147): a bar's left and width
-     still place it along the open hours, and the track grows when a short
-     bar's tags take two lines instead of cutting them off. */
   display: grid;
-  align-items: start;
-  padding: 4px 0;
-  min-height: var(--vt-tap);
-  box-sizing: border-box;
-  border-top: 1px dashed var(--vt-line);
+  container-type: inline-size;
 }
 .check-in-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--vt-line);
-  border-left: 3px solid var(--vt-progress);
-  border-radius: var(--vt-radius-sm);
-  background: var(--vt-background);
+  border: 0;
+  background: none;
   color: var(--vt-ink);
   font: inherit;
-  font-size: 12px;
   text-align: left;
   cursor: pointer;
-  overflow: hidden;
 }
+/* Each check-in is a thin bar at the top of its button, which is never
+   narrower than the press area. 1cqi is a hundredth of the track, so --from
+   and --long (percentages) place both. Near the last hour the button is moved
+   in, and the bar inside it stays where it was. */
 .check-in-track > .check-in-bar {
+  --from-start: calc(var(--from) * 1cqi);
+  --moved-in: calc(100cqi - var(--check-in-target));
   position: relative;
-  grid-area: 1 / 1;
-  min-height: var(--vt-tap);
+  left: min(var(--from-start), var(--moved-in));
+  grid-column: 1;
+  display: flex;
+  align-items: flex-start;
+  width: max(calc(var(--long) * 1cqi), var(--check-in-target));
+  height: var(--check-in-target);
+  padding: 0;
+  border-radius: var(--vt-radius-sm);
+}
+.check-in-line {
   box-sizing: border-box;
-  flex-wrap: wrap;
+  width: max(calc(var(--long) * 1cqi), 6px);
+  height: 8px;
+  margin-left: clamp(0px, calc(var(--from-start) - var(--moved-in)), calc(var(--check-in-target) - 6px));
+  border-radius: 4px;
+  background: var(--vt-muted);
 }
-/* In a bar narrower than its time or a tag (one hour on a phone), they break
-   at their spaces rather than run out of the bar. */
-.check-in-track .check-in-time,
-.check-in-track .check-in-bar .badge {
-  white-space: normal;
+/* Still open: hollow, with no end. */
+.check-in-bar.open > .check-in-line {
+  border: 2px solid var(--vt-progress);
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+  background: var(--vt-surface);
 }
-.check-in-bar.flagged {
-  border-left-color: var(--vt-office);
+.check-in-track > .check-in-bar:hover > .check-in-line {
+  box-shadow: 0 0 0 2px var(--vt-primary);
 }
-.check-in-bar:hover {
-  border-color: var(--vt-primary);
-}
-.check-in-bar:focus-visible {
+/* Inside the button, so the scroll box doesn't cut it off. */
+.check-in-track > .check-in-bar:focus-visible {
   outline: 2px solid var(--vt-primary);
-  outline-offset: 2px;
+  outline-offset: -1px;
   z-index: 1;
 }
-.check-in-bar .schedule-tags {
-  flex-wrap: wrap;
+@media (max-width: 800px) {
+  .schedule-row > .check-in-track {
+    --check-in-target: var(--vt-tap);
+  }
 }
-.schedule-off > .check-in-bar,
+/* A closed day's shifts (#275) and check-ins, in words: one line each, name
+   first. */
+.schedule-closed-shifts .schedule-shift,
 .check-in-list .check-in-bar {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: fit-content;
+  max-width: 100%;
   min-height: var(--vt-tap);
-  font-weight: 400;
+  padding: 6px 8px;
+  border: 1px solid var(--vt-line);
+  border-radius: var(--vt-radius-sm);
+  background: var(--vt-surface);
+  font-size: 13px;
+}
+.schedule-closed-shifts .schedule-shift.flagged {
+  border: 2px dashed var(--vt-office);
+}
+:is(.schedule-closed-shifts button.schedule-shift, .check-in-list .check-in-bar):hover {
+  background: var(--vt-primary-soft);
+}
+.check-in-list .check-in-bar:focus-visible {
+  outline: 2px solid var(--vt-primary);
+  outline-offset: -2px;
 }
 .check-in-name {
   font-weight: 600;
 }
 .check-in-time {
   white-space: nowrap;
-}
-/* A closed day's shifts (#275): one line each, name first, like the check-in
-   list below them. */
-.schedule-closed-shifts .schedule-shift {
-  gap: 4px 8px;
-  min-height: var(--vt-tap);
-  width: fit-content;
-  max-width: 100%;
 }
 .schedule-shift-name {
   font-weight: 600;
@@ -8943,9 +8934,17 @@ button.schedule-shift:hover .schedule-edge::after {
   padding: 0;
   list-style: none;
 }
-.check-in-note,
 .shift-note {
   margin: 0 0 8px;
+}
+/* Why it is flagged, under a drawer's first line. */
+.schedule-notes {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.schedule-notes li + li {
+  margin-top: 4px;
 }
 /* The shift drawer: the volunteer picker, then role, start and end. */
 .shift-pick {
@@ -9024,16 +9023,20 @@ button.schedule-shift:hover .schedule-edge::after {
   }
   .schedule-grid {
     --schedule-name: max(92px, 6em);
+    /* Eight hours fit at 390 px: a six-hour day with an hour on either side for
+       someone who checks in early or leaves late. */
+    --schedule-hour: max(1.875rem, 2.7em);
     font-size: 11px;
   }
   .schedule-name {
     padding-right: 8px;
     font-size: 14px;
   }
-  .schedule-off > .schedule-shift {
-    padding: 6px 4px;
-    gap: 2px 4px;
-    font-size: 12px;
+  /* "10" over "am": side by side they run into the next hour's. */
+  .schedule-hour {
+    line-height: 1.2;
+    white-space: normal;
+    word-spacing: 20em;
   }
 }
 /* On its own line, so the arrows stay put when a week spans two months. */
@@ -9053,10 +9056,24 @@ button.schedule-shift:hover .schedule-edge::after {
   .schedule-shift.flagged .schedule-bar {
     outline-color: CanvasText;
   }
-  button.schedule-shift:hover .schedule-bar {
+  .check-in-line {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .check-in-bar.open > .check-in-line {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  /* Closed hours: stripes in place of the light shade. */
+  .schedule-cell.closed {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: repeating-linear-gradient(135deg, GrayText 0 1px, Canvas 1px 6px);
+  }
+  :is(button.schedule-shift:hover .schedule-bar, .check-in-bar:hover > .check-in-line) {
     box-shadow: 0 0 0 2px Highlight;
   }
-  button.schedule-shift:focus-visible {
+  :is(button.schedule-shift, .check-in-bar):focus-visible {
     outline-color: Highlight;
   }
   /* Above the box the browser paints behind the next line, which hid the

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dragResult, createGesture, gestureLive, dragIgnores } from "../src/schedule-drag.mjs";
+import { dragResult, dragLeavesHours, createGesture, gestureLive, dragIgnores } from "../src/schedule-drag.mjs";
 
 const hours = { open: 9, close: 17 };
 const rowan = (extra = {}) => ({ shiftId: "s1", revision: 3, volunteerId: "v1", role: "preparer", startHour: 10, endHour: 13, ...extra });
@@ -74,6 +74,15 @@ test("a no-op gesture gives null", () => {
 test("a resize stays inside the open hours", () => {
   assert.equal(dragResult({ kind: "start", volunteerId: "v1", shift: rowan(), fromHour: 10, toHour: 8, hours, shifts }), null);
   assert.equal(dragResult({ kind: "end", volunteerId: "v1", shift: rowan(), fromHour: 12, toHour: 17, hours, shifts }), null);
+});
+
+test("dragLeavesHours: only a drag refused because the site is closed then", () => {
+  const at = (over) => dragLeavesHours({ kind: "create", volunteerId: "v1", hours, shifts, ...over });
+  assert.equal(at({ fromHour: 8, toHour: 9 }), true, "starts in a closed hour");
+  assert.equal(at({ kind: "end", shift: rowan(), fromHour: 12, toHour: 17, shifts: [rowan()] }), true, "ends in one");
+  assert.equal(at({ kind: "end", shift: rowan({ endHour: 18 }), fromHour: 17, toHour: 16, shifts: [] }), false, "back inside");
+  assert.equal(at({ kind: "end", shift: rowan(), fromHour: 12, toHour: 12 }), false, "no change");
+  assert.equal(at({ fromHour: 12, toHour: 14 }), false, "over another shift");
 });
 
 test("one actionId per gesture, and a second pointerup sends nothing (Review Focus 3)", () => {

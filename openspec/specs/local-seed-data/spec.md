@@ -223,7 +223,7 @@ The ids of the shifts and check-ins it adds SHALL be written to the run file. A 
 
 #### Scenario: Seeded check-ins
 - **WHEN** the seed has run and an admin opens the most recent open day before today
-- **THEN** the Schedule shows check-in bars tagged "Corrected", including one tagged "No check-out" or, on another seeded day, one tagged "Not scheduled"
+- **THEN** the Schedule shows check-in bars whose tooltips say "Corrected", including one that says "No check-out" or, on another seeded day, one that says "Not scheduled"
 
 #### Scenario: The browser story
 - **WHEN** the browser story seeds its workspace

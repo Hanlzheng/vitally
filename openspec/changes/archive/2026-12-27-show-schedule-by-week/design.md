@@ -6,7 +6,7 @@
 
 **Goals:** the approved week strip and bars; every function of today's Schedule; seven reads that don't wait for each other; no needless re-reads.
 
-**Non-Goals:** any database change; removing the stored coverage numbers; changing the drawers, what a drag means, or who may do what.
+**Non-Goals:** any database change; removing the stored coverage numbers; changing the drawers beyond the sentences of D12, what a drag means, or who may do what.
 
 ## Decisions
 
@@ -23,7 +23,7 @@ Alternative: compute the day at every use. More correct on paper, but it touches
 
 **D6. A failed day doesn't fail the page.** The read rejects with the first error after all seven settle, so today's banner and Try again work; Try again reads only the missing days. The first load of a window goes on to its other reads before it reports the error.
 
-**D7. The grid keeps its markup.** Rows, hour cells, edge handles and grid columns stay, so `schedule-drag.mjs` and the pointer wiring don't change. The shift button fills the row's height (a 44 px target), and the coloured bar inside it is lower. Hour columns shrink to 2.25rem, so six hours fit at 390 px. A day that shows check-ins keeps today's 5.5rem minimum and scrolls in its box, because a check-in bar carries its times.
+**D7. The grid keeps its markup.** Rows, hour cells, edge handles and grid columns stay, so `schedule-drag.mjs` and the pointer wiring don't change. The shift button fills the row's height (a 44 px target), and the coloured bar inside it is lower. Hour columns shrink to 2.25rem, and to 1.875rem on a phone (D12).
 
 **D8. Role colours are tokens** (`--vt-role-*`): greeter #d08400, intaker #a8174f, preparer #5b4bc4, reviewer #1f9ed1, admin #111827. A unit test reads them from the stylesheet, simulates protan, deutan and tritan vision, and fails when a pair is closer than 15 (OKLab x 100) or a colour is under 3:1 on white. The role is also in the tooltip and the label, so colour is never the only way to learn it.
 
@@ -32,6 +32,14 @@ Alternative: compute the day at every use. More correct on paper, but it touches
 **D10. Focus.** Strip buttons have ids by date. "Go to Saturday, December 26" is gone once pressed, so the keyboard moves to that day on the strip.
 
 **D11. The coverage code goes, the numbers stay.** `coverageRows`, `gapHeader` and their styles are removed. The database suite's check that the seeded Saturday has a gap keeps its strength with its own few lines over the answer's `counts` and `targets`.
+
+**D12. A cleaner grid (amended 2026-12-27).** Hailey reviewed the built page and asked for no tags on it, no box beside a name and check-ins as thin bars. This replaces the parts of the brainstorm's Q6 and Q7 about tags, times and off-hours shifts.
+- What is wrong with a shift or a check-in is in its tooltip, its label and its drawer, which now says each one in a sentence. The dashed outline is only for Not cleared, No sign-in and Role removed.
+- `shownHours` stretches the grid to the day's shifts and, for an admin, its check-ins. A viewer's grid stretches to their shifts too: without the box, a shift outside the open hours would have no other place. Closed hours are shaded, and striped in forced colours.
+- Someone who checks in at 9:52 adds a 9 am column to a day that opens at 10, so on a phone the narrowest hour is 1.875rem: eight hours fit at 390 px.
+- The drag rules don't change; `dragResult` still gets the open hours. A drag into a closed hour now has a cell to land on, so it says why nothing happened. An edge handle is drawn only where moving that edge alone can give hours the site is open.
+- A check-in is an 8 px bar inside a button of 24 px, or 44 px up to 800 px. Container units place both, so near the grid's end the button moves in and the bar stays at its time. Check-ins less than about 90 minutes apart that would share a press area take a line each.
+- An open check-in is hollow and has no end; a finished one is solid. A missed one is solid up to the time it is counted to.
 
 ## Risks / Trade-offs
 
