@@ -235,7 +235,7 @@ To report unethical behavior by a volunteer: ts.voltax@irs.gov / 如果志愿者
 - `none` Did not work (for example, retired or out of work) / 没有工作（比如退休或失业了）
 - `not_sure` I'm not sure / 我不确定
 > Tip: Choose every state where you worked, even for a few days. Working for yourself and gig work count. If you worked from home and your employer is in another state, choose both states: the one you lived in and the one where your employer is. / 在几个州工作过，就选几个，只做了几天也算。自己做生意、打零工也算。如果您在家上班，公司在别的州，请把两个州都选上：您住的州，和公司在的州。
-> Tip (show if rule `joint_possible`): Include the states where you and your spouse worked. If neither of you worked, choose "Did not work." / 请把您和您爱人工作过的州都选上。如果两个人都没有工作，请选“没有工作”。
+> Tip (show if rule `joint_possible`): Include the states where you and your spouse worked. If neither of you worked, choose "Did not work." / 请把您和您爱人工作过的州都选上。如果两个人都没有工作，请选「没有工作」。
 > Note for developers: Q5.1a–Q5.1b are PCDC's own questions (#334), not on the paper form. They never print on the 13614-C.
 
 **Q5.1b** Please tell us which states / 请告诉我们是哪些州

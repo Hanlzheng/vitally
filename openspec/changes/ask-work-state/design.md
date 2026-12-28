@@ -84,8 +84,8 @@
 | `not_sure`, senior | I'm not sure | 我不确定 | 我不確定 |
 | Tip, standard | Choose every state where you worked, even for a short time. Self-employment and gig work count. If you worked from home for an employer in another state, choose both states: the one you worked from and the one where your employer is. | 请选择所有工作过的州，工作时间很短也要选。自雇和零工也算工作。如果您在家为外州的公司工作，两个州都要选：您在家工作的州，和公司所在的州。 | 請選擇所有工作過的州，工作時間很短也要選。自僱和零工也算工作。如果您在家為外州的公司工作，兩個州都要選：您在家工作的州，和公司所在的州。 |
 | Tip, senior | Choose every state where you worked, even for a few days. Working for yourself and gig work count. If you worked from home and your employer is in another state, choose both states: the one you lived in and the one where your employer is. | 在几个州工作过，就选几个，只做了几天也算。自己做生意、打零工也算。如果您在家上班，公司在别的州，请把两个州都选上：您住的州，和公司在的州。 | 在幾個州工作過，就選幾個，只做了幾天也算。自己做生意、打零工也算。如果您在家上班，公司在別的州，請把兩個州都選上：您住的州，和公司在的州。 |
-| Joint tip, standard | Include the states where you and your spouse worked. If neither of you worked, choose "Did not work." | 请把您和配偶工作过的州都选上。如果两人都没有工作，请选择“没有工作”。 | 請把您和配偶工作過的州都選上。如果兩人都沒有工作，請選擇“沒有工作”。 |
-| Joint tip, senior | Include the states where you and your spouse worked. If neither of you worked, choose "Did not work." | 请把您和您爱人工作过的州都选上。如果两个人都没有工作，请选“没有工作”。 | 請把您和您愛人工作過的州都選上。如果兩個人都沒有工作，請選“沒有工作”。 |
+| Joint tip, standard | Include the states where you and your spouse worked. If neither of you worked, choose "Did not work." | 请把您和配偶工作过的州都选上。如果两人都没有工作，请选择「没有工作」。 | 請把您和配偶工作過的州都選上。如果兩人都沒有工作，請選擇「沒有工作」。 |
+| Joint tip, senior | Include the states where you and your spouse worked. If neither of you worked, choose "Did not work." | 请把您和您爱人工作过的州都选上。如果两个人都没有工作，请选「没有工作」。 | 請把您和您愛人工作過的州都選上。如果兩個人都沒有工作，請選「沒有工作」。 |
 | Follow-up, standard | Please specify which states | 请说明是哪些州 | 請說明是哪些州 |
 | Follow-up, senior | Please tell us which states | 请告诉我们是哪些州 | 請告訴我們是哪些州 |
 
@@ -125,4 +125,5 @@
 ## Open Questions
 
 1. **The state list** (PA, NJ, DE, NY). Owner: PCDC, through Hailey. Affects options and wording only.
-2. **Chinese wording review** of everything except the bank question and the remote-work sentence, which are Hailey's. Owner: Hailey. Affects text only.
+
+Settled: Hailey approved all the Chinese wording on 2026-12-27, with 「没有工作」 in the joint tips, as the rest of the site quotes.

@@ -1728,7 +1728,7 @@ export default {
                       }
                     ],
                     "en": "Include the states where you and your spouse worked. If neither of you worked, choose \"Did not work.\"",
-                    "zh": "请把您和配偶工作过的州都选上。如果两人都没有工作，请选择“没有工作”。"
+                    "zh": "请把您和配偶工作过的州都选上。如果两人都没有工作，请选择「没有工作」。"
                   }
                 ],
                 "senior": [
@@ -1773,7 +1773,7 @@ export default {
                       }
                     ],
                     "en": "Include the states where you and your spouse worked. If neither of you worked, choose \"Did not work.\"",
-                    "zh": "请把您和您爱人工作过的州都选上。如果两个人都没有工作，请选“没有工作”。"
+                    "zh": "请把您和您爱人工作过的州都选上。如果两个人都没有工作，请选「没有工作」。"
                   }
                 ]
               },
