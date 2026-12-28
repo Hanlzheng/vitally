@@ -1520,6 +1520,7 @@ test("a subscription watches only the tables its principal may read", async () =
     "case_labels",
     "case_label_links",
     "posted_updates",
+    "update_deletions",
     "shifts",
     "schedule_settings",
     "check_ins",
@@ -1529,7 +1530,7 @@ test("a subscription watches only the tables its principal may read", async () =
     assert.ok(!SUBSCRIBED_TABLES.applicant.includes(staffTable), staffTable);
 });
 
-test("a check_ins change also names whose check-in it is, and nothing else", async () => {
+test("a check_ins change also names whose check-in it is and its date, and nothing else", async () => {
   const seen = [];
   const client = fakeClient({ access: "staff" });
   const stop = createStore(client).subscribe({ onChange: (change) => seen.push(change) });
@@ -1540,12 +1541,33 @@ test("a check_ins change also names whose check-in it is, and nothing else", asy
     .forEach((binding) =>
       binding.handler({
         eventType: "INSERT",
-        new: { id: "ci-1", person_id: "person-riley", checked_in_at: "2027-02-06T14:52:00Z" },
+        new: { id: "ci-1", person_id: "person-riley", check_in_date: "2027-02-06", checked_in_at: "2027-02-06T14:52:00Z" },
         old: {},
       }),
     );
   assert.deepEqual(seen, [
-    { table: "check_ins", eventType: "INSERT", id: "ci-1", caseId: null, personId: "person-riley" },
+    { table: "check_ins", eventType: "INSERT", id: "ci-1", caseId: null, personId: "person-riley", date: "2027-02-06" },
+  ]);
+  stop();
+});
+
+test("a shifts change also carries its date, and nothing else of the shift", async () => {
+  const seen = [];
+  const client = fakeClient({ access: "staff" });
+  const stop = createStore(client).subscribe({ onChange: (change) => seen.push(change) });
+  await settle();
+  const [channel] = client.channels;
+  const fire = (table, row) =>
+    channel.bindings
+      .filter((binding) => binding.filter.table === table && binding.filter.event === "UPDATE")
+      .forEach((binding) => binding.handler({ eventType: "UPDATE", new: row, old: {} }));
+  fire("shifts", { id: "s-1", shift_date: "2027-02-06", role: "preparer", volunteer_id: "v-1" });
+  fire("shifts", { id: "s-2" });
+  fire("schedule_settings", { id: "w1" });
+  assert.deepEqual(seen, [
+    { table: "shifts", eventType: "UPDATE", id: "s-1", caseId: null, date: "2027-02-06" },
+    { table: "shifts", eventType: "UPDATE", id: "s-2", caseId: null, date: null },
+    { table: "schedule_settings", eventType: "UPDATE", id: "w1", caseId: null },
   ]);
   stop();
 });
@@ -2573,6 +2595,11 @@ test("updateAction sends the RPC parameters and reuses its action id", async () 
     args: { p_action_id: request.actionId, p_update_id: "u-1", p_expected_revision: 3, p_type: "unpublish" },
   });
   assert.equal(client.rpcCalls[1].args.p_action_id, request.actionId);
+});
+
+test("update_deletions is watched for staff and never for applicants", () => {
+  assert.ok(SUBSCRIBED_TABLES.staff.includes("update_deletions"));
+  assert.ok(!SUBSCRIBED_TABLES.applicant.includes("update_deletions"));
 });
 
 test("posted_updates is watched for staff and never for applicants", () => {

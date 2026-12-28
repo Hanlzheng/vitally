@@ -99,8 +99,8 @@ function seasonCard(view, canEdit, ui) {
 // the same hours as text. `view.schedule` is `{siteHours: {"1".."7": {open,
 // close}}, targets: {preparersNeeded, reviewersNeeded, onSiteNeeded}, revision}`.
 //
-// The targets are the Schedule's coverage numbers. The page never shows them,
-// but a save sends the settings whole, so the form carries them as hidden
+// The targets are stored coverage numbers that no page uses. This one never
+// shows them, but a save sends the settings whole, so the form carries them as hidden
 // inputs. Those have no id on purpose: app.mjs puts typed text back by id after
 // a redraw, and these must always be the numbers the form was drawn from. The
 // form also carries the revision they were read at (data-revision), and its

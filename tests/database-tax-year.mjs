@@ -255,7 +255,7 @@ test("the database resolves year rules with the case's tax year", async (t) => {
       }
     });
 
-    // Change ask-work-state (#334), migration 074: work_states and
+    // Change ask-work-state (#334), migration 075: work_states and
     // same_bank_account are PCDC's own questions, not the 13614-C's.
     const stageOf = async (caseId) =>
       (await f.sql("select stage from public.cases where id=$1 and workspace_id=$2", [caseId, f.workspaceId])).rows[0].stage;
@@ -353,7 +353,7 @@ test("the database resolves year rules with the case's tax year", async (t) => {
         const caseId = await emptyDraft();
         await save(caseId, completeAnswers({}, { taxYear: 2026 }));
         await f.act(f.applicantA, caseId, "SUBMIT", { confirmed: true });
-        // As a case submitted before 074 is stored.
+        // As a case submitted before 075 is stored.
         const removed = await f.sql(
           `update public.cases set answers = answers - 'work_states' - 'same_bank_account'
              where id=$1 and workspace_id=$2 and answers ?& array['work_states','same_bank_account']`,

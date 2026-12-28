@@ -76,7 +76,8 @@ import { staffPausedScreen, clientPausedScreen } from "./paused-views.mjs";
 import { createSidebarPeek, peekZone, toggleLabel } from "./sidebar-peek.mjs";
 import { createRedrawHold } from "./redraw-hold.mjs";
 import { findItem, nextItem } from "./menu.mjs";
-import { createGesture, dragIgnores, dragResult, gestureLive } from "./schedule-drag.mjs";
+import { createGesture, dragIgnores, dragLeavesHours, dragResult, gestureLive } from "./schedule-drag.mjs";
+import { SHIFT_REFUSALS } from "./volunteer-schedule.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
@@ -2607,6 +2608,18 @@ if (!config?.configured) {
       case "schedule-today":
         await controller.scheduleGo(action.slice("schedule-".length));
         break;
+      case "schedule-select":
+        await controller.scheduleSelect(target.dataset.date);
+        break;
+      case "schedule-next-open": {
+        const { date } = target.dataset;
+        const chosen = controller.scheduleSelect(date);
+        // The button is gone: the keyboard goes to the day on the strip, drawn
+        // before the reads answer.
+        root.querySelector(`#schedule-date-${date}`)?.focus();
+        await chosen;
+        break;
+      }
       case "open-add-shift":
       case "open-shift":
         openDialog("shift", { shiftId: target.dataset.shiftId || null }, describeFocus(target));
@@ -2727,7 +2740,9 @@ if (!config?.configured) {
         root.querySelector("#update-title")?.focus();
         break;
       case "post-draft": {
-        const text = actionToast("POST", await controller.updateAction(target.dataset.id, "POST"));
+        // The revision on the button: the row can be newer than the table on screen.
+        const receipt = await controller.updateAction(target.dataset.id, "POST", { shownRevision: target.dataset.revision });
+        const text = actionToast("POST", receipt);
         if (text) {
           root.querySelector("#posted-updates-title")?.focus();
           notify("success", text, by);
@@ -2735,21 +2750,33 @@ if (!config?.configured) {
         break;
       }
       case "open-unpublish-update":
-      case "open-delete-update":
-        // A fresh confirmation: no earlier refusal in it.
+      case "open-publish-update":
+      case "open-delete-update": {
+        // A fresh confirmation: no earlier refusal in it. It remembers the
+        // revision it opened with, so it stops offering anything if the
+        // update changes meanwhile.
+        const row = controller.getState().postedUpdates.find((entry) => entry?.id === target.dataset.id);
         controller.dismissError();
         openDialog(
-          action === "open-unpublish-update" ? "unpublish-update" : "delete-update",
-          { updateId: target.dataset.id },
+          { "open-unpublish-update": "unpublish-update", "open-publish-update": "publish-update", "open-delete-update": "delete-update" }[action],
+          { updateId: target.dataset.id, revision: row?.revision },
           describeFocus(target),
         );
+        // Its counts as they are now; a failed read shows in the dialog.
+        if (action === "open-delete-update") void controller.loadPostedUpdates();
         break;
+      }
       case "confirm-unpublish-update":
+      case "confirm-publish-update":
       case "confirm-delete-update": {
         // Only the confirm sends. A refusal stays in the dialog, with the
         // table read again behind it.
-        const type = action === "confirm-unpublish-update" ? "UNPUBLISH" : "DELETE";
-        const text = actionToast(type, await controller.updateAction(target.dataset.id, type));
+        const type = { "confirm-unpublish-update": "UNPUBLISH", "confirm-publish-update": "POST", "confirm-delete-update": "DELETE" }[action];
+        const from = controller.getState().postedUpdates.find((entry) => entry?.id === target.dataset.id)?.status;
+        // Checked again now: the row can be newer than the dialog on screen.
+        const shownRevision = controller.getState().dialogContext?.revision ?? null;
+        const receipt = await controller.updateAction(target.dataset.id, type, { shownRevision });
+        const text = actionToast(type, receipt, from);
         if (text) {
           closeDialog("#posted-updates-title");
           notify("success", text, by);
@@ -3541,8 +3568,13 @@ if (!config?.configured) {
       drag.moved || drag.gesture.kind !== "create"
         ? drag.gesture.finish({ toHour: drag.toHour, hours: day?.hours, shifts: day?.shifts ?? [], date: schedule?.date })
         : null;
-    if (!draft) return;
     const by = signedInUserId();
+    if (!draft) {
+      // Into hours the grid shows but the site is closed: nothing is sent.
+      if (drag.moved && schedule?.date === drag.gesture.date && dragLeavesHours(dragInput(drag)))
+        notify("warning", SHIFT_REFUSALS.OUTSIDE_SITE_HOURS, by);
+      return;
+    }
     const shown = controller.getState().errorCount;
     try {
       const result = await controller.saveShiftDrag(draft);

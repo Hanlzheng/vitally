@@ -715,7 +715,7 @@ export async function seedSchedule(
     const person = find(spec.who);
     if (!person || !person.roles.includes(spec.role) || !open.length) continue;
     const day = open.find((d) => d.weekday === spec.weekday) ?? open[placed.length % open.length];
-    // Saturday keeps its later hours open, so the coverage row shows a gap.
+    // Saturday's later hours keep fewer people than the default targets.
     const end =
       day.weekday === 6 && day.close - day.open > 1
         ? day.open + Math.max(1, Math.floor((day.close - day.open) / 2))
