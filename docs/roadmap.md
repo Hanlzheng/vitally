@@ -32,8 +32,8 @@ the program manager. The next stage is about three things:
   season; Roster CSV; removing someone from this season's roster; Season settings and site
   coordinators; Start next season; Workload with Assign and Reassign; account invitations by email;
   a site coordinator exports this season's data as a ZIP of CSVs.
-- **Schedule:** hourly shifts with a role each, site hours and coverage targets, volunteer check-in
-  and check-out, and hours this week on the Workload.
+- **Schedule:** hourly shifts with a role each, a week at a time, site hours, volunteer check-in and
+  check-out, and hours this week on the Workload.
 - **For every volunteer:** My profile with their details, this season's roles and certificates, and
   their shifts this week. Staff with both office and volunteer work switch between Office and Cases.
 - **Updates:** admins post updates to the team, with notifications.

@@ -253,7 +253,7 @@ erDiagram
 | `update_reads` | Who has read and confirmed each update (049) | Primary key `(update_id, person_id)`; `read_at` (the first read), `confirmed_at` (the first confirmation). Written only by `vitally_mark_updates`; Ask everyone to read it again and Publish again delete the update's rows, and Delete removes them with the update. No policy, so browsers read none of it directly; not published |
 | `update_deletions` | The record of a deleted posted or unpublished update (074), so that Realtime can announce the delete | Primary key `update_id` (no key to `posted_updates`: the update is gone); `audience`, `audience_roles`, `deleted_by_person_id`, `deleted_at`. No title, message, link or counts. Written only by `vitally_update_action`; readable for 10 minutes; published to Realtime |
 | `shifts` | One planned stretch of one person on one date (058) | `season`, `person_id`, `shift_date`, `start_hour` < `end_hour` (0 to 24), `role` (one of the five roster roles), `revision`, `created_by_person_id`, `updated_by_person_id`, `removed_at` (a soft delete, so Realtime announces a removal as an UPDATE). Index `shifts_day` on `(workspace_id, season, shift_date)`. Not written by clients; published to Realtime |
-| `schedule_settings` | The site hours and coverage targets, one row per workspace (058) | `site_hours` (jsonb keyed `"1"` to `"7"`, ISO weekday, each `{open, close}`; checked by `vitally_private.valid_site_hours`), `preparers_needed`, `reviewers_needed`, `on_site_needed` (0 to 9; defaults 2, 1, 1), `revision`, `updated_by_person_id`. A missing row means every day is closed. Published to Realtime |
+| `schedule_settings` | The site hours and coverage targets, one row per workspace (058) | `site_hours` (jsonb keyed `"1"` to `"7"`, ISO weekday, each `{open, close}`; checked by `vitally_private.valid_site_hours`), `preparers_needed`, `reviewers_needed`, `on_site_needed` (0 to 9; defaults 2, 1, 1; no page uses these three), `revision`, `updated_by_person_id`. A missing row means every day is closed. Published to Realtime |
 | `check_ins` | One check-in of one person on one New York date (060) | `season`, `person_id`, `check_in_date` (the New York date of `checked_in_at`), `checked_in_at`, `checked_out_at` (null until checked out; after the check-in and no later than the midnight that ends the date), `revision`, `created_by_person_id`, `updated_by_person_id`, `corrected_by_person_id` (set by an admin's save), `removed_at` (a soft delete, as on `shifts`). Index `check_ins_day` on `(workspace_id, season, check_in_date)`. Not written by clients; published to Realtime |
 | `case_labels` | A workspace's case labels (051) | Primary key `id`, unique `(workspace_id, id)`; `name` (stored trimmed of spaces, tabs and line breaks, 1 to 24 characters, no line break inside, unique per workspace ignoring case), `color` (`sky`, `amber`, `pink`, `green`, `violet` or `slate`), `revision` (a stale edit gets `CONFLICT`), `created_by_person_id`, `updated_by_person_id`. Three starters per workspace. Staff-only; written only by `vitally_save_label`; never deleted; published to Realtime |
 | `case_label_links` | Which labels a case carries (051) | Primary key `(case_id, label_id)`; `active`, `changed_by_person_id`, `changed_at`. Removing a label sets `active` to false and adding it again sets it to true, so the row keeps who and when. Staff-only; written only by `vitally_set_case_label`; published to Realtime |
@@ -838,30 +838,16 @@ behaviour is in the change's `volunteer-schedule` spec, and in `openspec/specs/`
   `VALIDATION` details: `NOT_ON_ROSTER`, `DEACTIVATED`, `ROLE_NOT_HELD`, `SITE_CLOSED`,
   `OUTSIDE_SITE_HOURS` and `OVERLAP`. Nobody but an admin writes a shift; a volunteer's usual days are
   saved on My profile (057), not here.
-- **Changing the coverage numbers by hand.** No page shows or changes them (Season settings sends the
-  stored ones back with the site hours). They are `preparers_needed`, `reviewers_needed` and
-  `on_site_needed` in `schedule_settings`: whole numbers from 0 to 9, and 0 never makes a gap. With no
-  row, the defaults 2, 1 and 1 hold. To change them, run this in the project's SQL editor with all three
-  numbers and the workspace's id (`select id, current_season from public.workspaces`):
-
-  ```sql
-  insert into public.schedule_settings as s (workspace_id, preparers_needed, reviewers_needed, on_site_needed)
-  select w.id, 3, 1, 1 from public.workspaces w where w.id = '<workspace-id>'
-  on conflict (workspace_id) do update
-    set preparers_needed = excluded.preparers_needed,
-        reviewers_needed = excluded.reviewers_needed,
-        on_site_needed = excluded.on_site_needed,
-        revision = s.revision + 1, updated_at = now(), updated_by_person_id = null
-  returning *;
-  ```
-
-  Keep the revision line: without it, a Season settings page already open could save the old numbers
-  back. The site hours stay as they are, and open Schedules read the change by themselves.
+- **The coverage numbers are stored, and no page uses them.** They are `preparers_needed`,
+  `reviewers_needed` and `on_site_needed` in `schedule_settings` (0 to 9; with no row, the defaults 2, 1
+  and 1). Season settings sends the stored ones back with the site hours, and the Schedule shows no
+  coverage (change `show-schedule-by-week`), so changing them has no effect on any screen. Removing them
+  needs a migration.
 - **The day read.** `vitally_schedule_day` answers one date. For a workspace admin each shift
   carries `flags` (`notCleared`, `noSignIn`, `roleRemoved`, `outsideSiteHours`) and `counts` (what
   it counts toward: `preparer`, `reviewer` or `onSite`, or nothing when it is flagged), and the
-  answer lists the candidates for Add shift. The coverage row is computed in the browser from
-  `counts` and the targets (`src/volunteer-schedule.mjs`). Anyone else gets names, roles and hours.
+  answer lists the candidates for Add shift. No page uses `counts` or the targets.
+  Anyone else gets names, roles and hours. The Schedule asks for the seven days of a week, one call each.
 - **My profile.** `vitally_my_shifts` answers the caller's own live current-season shifts of the New York
   week that holds now (`vitally_private.ny_week`), Monday to Sunday, for "Your shifts this week" on
   main's My profile page. It is gated like `vitally_my_profile` (057): `FORBIDDEN` for a client, for a
@@ -871,8 +857,9 @@ behaviour is in the change's `volunteer-schedule` spec, and in `openspec/specs/`
 - **Replaced functions.** `vitally_season_settings` (from 052) gains a `schedule` answer and
   `vitally_my_clearance` (from 057) gains `scheduleViewer`. Everything else in them is unchanged.
 - **Realtime.** `shifts` and `schedule_settings` are in the publication and in `STAFF_TABLES`. A
-  schedule viewer's window reads the day again on a change, and an uncleared viewer's channel follows only
-  these two tables, and only while the window is on the Schedule or My profile ([frontend](frontend.md)).
+  schedule viewer's window reads a changed shift's date again, and the whole week after a change to the
+  site hours. An uncleared viewer's channel follows only these two tables, and only while the window is
+  on the Schedule ([frontend](frontend.md)).
 
 ### Volunteer check-in
 

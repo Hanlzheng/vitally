@@ -53,7 +53,7 @@ flowchart TD
   app --> caseOpening
   views --> roster["volunteer-roster.mjs<br/>Roster lists, search, form checks"]
   views --> workload["volunteer-workload.mjs<br/>Workload counts, Unassigned, candidates"]
-  views --> schedule["volunteer-schedule.mjs<br/>hours, coverage, shift wording"]
+  views --> schedule["volunteer-schedule.mjs<br/>dates, hours, shift wording"]
   app --> drag["schedule-drag.mjs<br/>what a pointer gesture means"]
   views --> postedUpdates["posted-updates.mjs<br/>update form checks, audience text"]
   views --> intakeForm["intake-form.mjs<br/>version-2 renderer, draft rules"]
@@ -1107,8 +1107,9 @@ information.
 
 After sign-in the controller calls `store.subscribe`, which opens one Realtime channel for the
 tables the principal may read (`SUBSCRIBED_TABLES`). Each event is reduced to
-`{table, eventType, id, caseId}`. `handleChange` in the controller decides what may be stale and
-re-reads it:
+`{table, eventType, id, caseId}`, and for a shift or a check-in its `date` (`shift_date`,
+`check_in_date`), which says what to re-read and is never shown. `handleChange` in the controller
+decides what may be stale and re-reads it:
 
 - a `cases` event: the list;
 - a `contact_log` event: the list too, since a new entry moves the case's `lastContactAt` (the
@@ -1118,8 +1119,8 @@ re-reads it:
 - an `assistance_items` event: the assistance list;
 - a `workspaces` event (a change to the workspace row, such as its intake
   version): everything, with a notice if the open case vanished;
-- a `shifts` or `schedule_settings` event: the Schedule's open day, My profile's "Your shifts this week" (a `shifts` event) and, on Season settings, the site hours card (an uncleared viewer's window follows only these two tables, and only while it is on the Schedule);
-- a `check_ins` event: an admin's open Schedule day, the Workload's Hours this week (a `shifts` or `schedule_settings` event re-reads it too), and the check-in control when the row is the window's own person's (the event carries `personId` for this);
+- a `shifts` or `schedule_settings` event: an open Schedule (a shift's own date, or the whole week for `schedule_settings`; [below](#the-schedule-and-my-profile)), My profile's "Your shifts this week" (a `shifts` event) and, on Season settings, the site hours card (an uncleared viewer's window follows only these two tables, and only while it is on the Schedule);
+- a `check_ins` event: that date on an admin's open Schedule, the Workload's Hours this week (a `shifts` or `schedule_settings` event re-reads it too), and the check-in control when the row is the window's own person's (the event carries `personId` for this);
 - a `posted_updates` or `update_deletions` event (the second is how a deleted posted
   or unpublished update is heard of; a deleted draft leaves no record):
   the Notifications feed, and the admin's table when Post an update is open. `update_reads` is not published, so the table re-reads on opening and on focus instead.
@@ -1355,32 +1356,64 @@ them. The database side is in [Database: posted updates](database.md#posted-upda
 
 ## The Schedule and My profile
 
-The Schedule is who works when, one day at a time, and for an admin who checked in. It is for a schedule viewer, cleared or not (a
-workspace admin, or anyone on the current roster with an active staff account). A volunteer's own
-shifts are a section, "Your shifts this week", on main's My profile page (change `add-my-profile`),
+The Schedule is who works when, a week at a time with one of its days in full, and for an admin who
+checked in. It is for a schedule viewer, cleared or not (a workspace admin, or anyone on the current
+roster with an active staff account). A volunteer's own shifts are a section, "Your shifts this week", on main's My profile page (change `add-my-profile`),
 which a cleared staff member opens from the sidebar account row. The database side is in
 [Database: the volunteer schedule](database.md#the-volunteer-schedule). Staff screens, so English only.
 
 - **Modules.** [`volunteer-schedule.mjs`](../../src/volunteer-schedule.mjs) is pure: the role and
-  weekday words, hour labels ("10 am"), the New York date arithmetic, the coverage row
-  (`coverageRows`, `gapHeader`), the order of the Add shift candidates and the sentences for the
-  database's shift refusals. [`schedule-views.mjs`](../../src/schedule-views.mjs) draws the day
-  picker, the grid and the shift drawer. [`profile-views.mjs`](../../src/profile-views.mjs) draws the My
+  weekday words, hour labels ("10 am"), the New York date arithmetic, the week's
+  dates and label (`weekDates`, `weekLabel`), the next open day (`nextOpenDate`), the order of the Add
+  shift candidates and the sentences for the database's shift refusals.
+  [`schedule-views.mjs`](../../src/schedule-views.mjs) draws the week's strip, the chosen day and the two drawers. [`profile-views.mjs`](../../src/profile-views.mjs) draws the My
   profile page, including the shifts section (`shiftsSection`). The site hours card is in
   [`season-settings-views.mjs`](../../src/season-settings-views.mjs), and its form is read whole by
   `scheduleSettingsFromForm`, because the save sends every day and target. The page shows no targets:
   the form carries the ones it read as hidden inputs, with no id so a redraw never restores old ones.
-- **The day.** `state.schedule` is `{date, day, drawer}`: the day on screen (today in New York when
-  it opens; Prev, Next and Today move it), the `vitally_schedule_day` answer as last read, and the open
-  shift drawer's draft. Whether the screen edits is the read's own `canEdit`, not the sidebar's guess
-  about the person. An admin gets the flag tags, the coverage row, the "N of M hours have gaps" line,
-  "+ Add shift" and a button on every shift (`aria-label` like "Rowan Diaz, Preparer, 10 am to 1 pm");
-  anyone else reads names, roles and hours. The grid is wider than a narrow window, so its region scrolls
-  sideways with the name column held at the left.
+- **The week and its chosen day.** `state.schedule` is
+  `{date, day, days, failed, seeking, drawer, checkInDrawer}`. `days` holds the week's
+  `vitally_schedule_day` answers by date (Monday to Sunday), `failed` the dates that never loaded, and
+  `day` is always `days[date] ?? null` (`setSchedule`). The drag code, the drawers and the writes read
+  `day`. The strip has a button per date with its number of shifts or "Closed"
+  (`#schedule-date-<date>`, `schedule-select`); ‹ and › (Previous week, Next week) keep the weekday, and
+  Today goes to today. The page opens on today in New York, or on the next open day when today is
+  closed (`seeking`, `seekOpenDay`): site hours repeat weekly, so the week's own answers say which day
+  that is, and it can be in the next week. When a nearer day couldn't be read, the page stays on today,
+  whose week has that day's Try again. A closed day has "Go to" the next open day once every nearer day
+  has loaded (`nextOpenDate` decides both).
+- **Reading the week.** `readScheduleDays` starts the reads it is asked for together, outside the
+  six-at-a-time limit of `read-together.mjs`, and keeps each answer as it arrives. On opening, a press
+  or Try again the page is drawn at each arrival; on focus and live changes once, at the end. Two guards
+  drop a late answer: `scheduleWeek` is a new object for every week opened or left, so an answer for the
+  old one changes nothing, and each date counts its reads, so an older answer never replaces a newer
+  one. A day that never loaded says "Not loaded", the others still show, and a day that loaded once
+  keeps what it shows when a later read fails. Try again reads only the days whose last read failed, and
+  pressing a day that never loaded reads that day. Choosing a loaded day reads nothing.
+- **What an admin sees.** Whether the screen edits is the read's own `canEdit`, not the sidebar's
+  guess about the person. An admin gets "+ Add shift" and
+  a button on every shift. A shift on the grid is a bar with no words: its `title` says "Rowan Diaz,
+  Preparer, 10 am to 1 pm" and then its tags, and so does its `aria-label`.
+  Anyone else gets names, roles and hours: the same bar as a `span`, with that text for screen readers.
+  No tag is written on the grid or in a closed day's list. The shift drawer says each one and what it
+  means (`shiftNotes`), and "Not cleared", "No sign-in" and "Role removed" give the bar a dashed
+  outline (`OUTLINED`).
+- **The hours.** `shownHours` stretches the grid from the open hours to every shift of the day and, for
+  an admin, every check-in, so nothing is cut off. The hours the site is closed have the class
+  `closed` and a light shade. Eight hours fit at 390 px; when they don't fit, the grid scrolls sideways
+  in its own region, with the name column held at the left.
+- **Role colors** are the `--vt-role-*` tokens in `styles.css`, used by the bars, the lists and the key
+  above the grid. `tests/schedule-views.test.mjs` checks that every pair can be told apart, also with
+  protan, deutan and tritan color blindness, and that each has 3:1 contrast on white. The
+  role is also in the label, so color is never the only way to learn it.
+- **No coverage.** The coverage numbers are still stored, and an admin's day read still returns them
+  with what each shift counts toward, but no page uses them ([Database](database.md#the-volunteer-schedule)).
 - **Two ways to change a shift.** The drawer (a volunteer picker for a new shift, the role, the
   start and end selects, Save, Remove shift) is the keyboard route. A pointer can do the same on the
   grid (`.can-drag`, admins only): press and drag across empty cells of a row to make a shift, or drag
-  the `data-edge` handle at either end of a shift to change its hours. `schedule-drag.mjs` decides
+  the `data-edge` handle at either end of a shift to change its hours. An edge has a handle only where
+  moving it alone can leave the shift inside the open hours, and a drag into a closed hour sends nothing
+  and says so (`dragLeavesHours`). `schedule-drag.mjs` decides
   what a gesture means (`dragResult`) and is pure; `app.mjs` wires the pointer events. Both routes save
   through the controller's one shared write (`saveShiftDrag` for a drag), so they have the same refusals,
   conflicts and replays. A gesture is made at pointer down with its own action id and answers once.
@@ -1393,9 +1426,11 @@ which a cleared staff member opens from the sidebar account row. The database si
   change from another window therefore ends in
   `CONFLICT` and a re-read that says so, instead of silently overwriting. A save that lost its answer
   is kept and sent again with the same action id.
-- **Live.** A change to `shifts` or `schedule_settings` re-reads the open day, and a `shifts` change
-  re-reads My profile's shifts there. A cleared window's channel is `loadWork`'s. An uncleared schedule
-  viewer has no case access and no My profile, so the controller holds a channel for them only while
+- **Live.** A change to a shift, or for an admin to a check-in, re-reads its own date and any loaded
+  day that still shows it (`scheduleDatesOf`); a date outside the week reads nothing. `schedule_settings`,
+  `workspaces`, a change with no date, focus and `online` re-read the whole week. A save or a removal
+  re-reads the date it was sent for. A `shifts` change re-reads My profile's shifts there. A cleared
+  window's channel is `loadWork`'s. An uncleared schedule viewer has no case access and no My profile, so the controller holds a channel for them only while
   they are on the Schedule (`syncScheduleChannel`), and `handleChange` ignores every table but those
   two for them: their channel is Schedule-only. Anywhere else, and on focus or `online`, they re-read
   as before.
@@ -1423,11 +1458,13 @@ which a cleared staff member opens from the sidebar account row. The database si
   answer was lost resends the same id. `ALREADY_CHECKED_IN` and `NOT_CHECKED_IN` mean another device
   did it, so the control re-reads quietly.
 - **Check-ins on the Schedule** are an admin's only. Each one in `day.checkIns` is a
-  `.check-in-bar` button (`data-action="open-check-in"`) in a track under the row's shifts, placed
-  from its instants by `barPlacement` and labelled by `barLabel` ("9:52 am – 1:10 pm", "9:52 am –
-  now", "9:52 am – no check-out"), with the tags "No check-out", "Not scheduled", "Corrected" and
-  "Outside site hours". One with no part in the open hours sits beside the name, and a closed day
-  lists them by name. A drag never starts on a bar (`dragIgnores`). Pure helpers are in
+  `.check-in-bar` button (`data-action="open-check-in"`) in a track under the row's shifts: a thin bar
+  (`.check-in-line`) with no text, placed from its instants by `barPlacement`, and hollow while it is
+  open. The button is never smaller than its press area, 24 px or, up to 800 px, 44 px, and
+  `checkInLines` gives check-ins too close together for that a line each. Its times (`barLabel`: "9:52 am –
+  1:10 pm", "9:52 am – now", "9:52 am – no check-out") and its tags ("No check-out", "Not scheduled",
+  "Corrected", "Outside site hours") are in its tooltip and label, and the drawer says them in words. A
+  closed day lists check-ins by name, with their times. A drag never starts on a bar (`dragIgnores`). Pure helpers are in
   [`volunteer-check-in.mjs`](../../src/volunteer-check-in.mjs).
 - **The check-in drawer** (`checkInDrawer` in [`schedule-views.mjs`](../../src/schedule-views.mjs);
   the draft is `state.schedule.checkInDrawer`) opens from a bar, or from "+ Add check-in" (today and

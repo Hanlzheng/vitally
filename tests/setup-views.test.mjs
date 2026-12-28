@@ -281,7 +281,7 @@ test("an uncleared schedule viewer opens the Schedule read-only from the setup s
   const html = staffScreen(
     staffState(
       { scheduleViewer: true },
-      { screen: "schedule", schedule: { date: "2027-02-06", day: scheduleDay(false), drawer: null }, lists: { schedule: "ready" } },
+      { screen: "schedule", schedule: { date: "2027-02-06", day: scheduleDay(false), drawer: null } },
     ),
   );
   assert.doesNotMatch(html, /Finish your setup for this season/);
@@ -307,7 +307,7 @@ test("an uncleared workspace admin's setup sidebar orders Volunteers, Schedule, 
   const schedule = staffScreen(
     staffState(
       { isAdmin: true, scheduleViewer: true },
-      { screen: "schedule", schedule: { date: "2027-02-06", day: scheduleDay(true), drawer: null }, lists: { schedule: "ready" } },
+      { screen: "schedule", schedule: { date: "2027-02-06", day: scheduleDay(true), drawer: null } },
     ),
   );
   assert.match(schedule, /data-action="open-shift"/);

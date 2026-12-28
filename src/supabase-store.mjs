@@ -1296,6 +1296,10 @@ export function createStore(client) {
           // Whose check-in moved, so a window re-reads its check-in control only
           // for its own (design D9).
           ...(table === "check_ins" ? { personId: row.person_id ?? null } : {}),
+          // The day it belongs to, so an open Schedule re-reads that day alone
+          // (change show-schedule-by-week, design D4).
+          ...(table === "shifts" ? { date: row.shift_date ?? null } : {}),
+          ...(table === "check_ins" ? { date: row.check_in_date ?? null } : {}),
           // Whether the workspace is paused, so a window switches at once or
           // reloads on resume (change add-pause-service, design D6).
           ...(table === "workspaces" && "paused_at" in row ? { pausedAt: row.paused_at } : {}),

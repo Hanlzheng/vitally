@@ -76,7 +76,8 @@ import { staffPausedScreen, clientPausedScreen } from "./paused-views.mjs";
 import { createSidebarPeek, peekZone, toggleLabel } from "./sidebar-peek.mjs";
 import { createRedrawHold } from "./redraw-hold.mjs";
 import { findItem, nextItem } from "./menu.mjs";
-import { createGesture, dragIgnores, dragResult, gestureLive } from "./schedule-drag.mjs";
+import { createGesture, dragIgnores, dragLeavesHours, dragResult, gestureLive } from "./schedule-drag.mjs";
+import { SHIFT_REFUSALS } from "./volunteer-schedule.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
@@ -2607,6 +2608,18 @@ if (!config?.configured) {
       case "schedule-today":
         await controller.scheduleGo(action.slice("schedule-".length));
         break;
+      case "schedule-select":
+        await controller.scheduleSelect(target.dataset.date);
+        break;
+      case "schedule-next-open": {
+        const { date } = target.dataset;
+        const chosen = controller.scheduleSelect(date);
+        // The button is gone: the keyboard goes to the day on the strip, drawn
+        // before the reads answer.
+        root.querySelector(`#schedule-date-${date}`)?.focus();
+        await chosen;
+        break;
+      }
       case "open-add-shift":
       case "open-shift":
         openDialog("shift", { shiftId: target.dataset.shiftId || null }, describeFocus(target));
@@ -3555,8 +3568,13 @@ if (!config?.configured) {
       drag.moved || drag.gesture.kind !== "create"
         ? drag.gesture.finish({ toHour: drag.toHour, hours: day?.hours, shifts: day?.shifts ?? [], date: schedule?.date })
         : null;
-    if (!draft) return;
     const by = signedInUserId();
+    if (!draft) {
+      // Into hours the grid shows but the site is closed: nothing is sent.
+      if (drag.moved && schedule?.date === drag.gesture.date && dragLeavesHours(dragInput(drag)))
+        notify("warning", SHIFT_REFUSALS.OUTSIDE_SITE_HOURS, by);
+      return;
+    }
     const shown = controller.getState().errorCount;
     try {
       const result = await controller.saveShiftDrag(draft);

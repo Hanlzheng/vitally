@@ -16,6 +16,7 @@ import { emptyUpdateForm } from "../src/posted-updates.mjs";
 import { scheduleSettingsFromForm } from "../src/season-settings-views.mjs";
 import { CONSENT_14446 } from "./support/consent-14446.mjs";
 import { drawnFormData } from "./support/drawn-form.mjs";
+import { addDays, isoWeekday, weekDates } from "../src/volunteer-schedule.mjs";
 
 // Doubles, not mocks: every test asserts the envelopes that reach the store and
 // the state the controller ends in, never "this function was called".
@@ -5810,8 +5811,8 @@ test("an applicant's help-request list counts as loaded, and sign-out starts ove
   await controller.start();
   // The Roster's list is a staff admin's, read only on its screen: an
   // applicant never reads it. Nor the posted-update feed and table, which
-  // are staff's, nor Season settings, a workspace admin's, nor the Schedule,
-  // a schedule viewer's, nor My profile, a cleared staff window's.
+  // are staff's, nor Season settings, a workspace admin's, nor My profile, a
+  // cleared staff window's.
   assert.deepEqual(controller.getState().lists, {
     cases: "ready",
     assistance: "ready",
@@ -5819,7 +5820,6 @@ test("an applicant's help-request list counts as loaded, and sign-out starts ove
     updates: "loading",
     postedUpdates: "loading",
     seasonSettings: "loading",
-    schedule: "loading",
     myProfile: "loading",
     myShifts: "loading",
   });
@@ -5831,7 +5831,6 @@ test("an applicant's help-request list counts as loaded, and sign-out starts ove
     updates: "loading",
     postedUpdates: "loading",
     seasonSettings: "loading",
-    schedule: "loading",
     myProfile: "loading",
     myShifts: "loading",
   });
@@ -12365,11 +12364,11 @@ const UNCLEARED_VIEWER = Object.freeze({
   siteCoordinatorName: "Sam",
   scheduleViewer: true,
 });
-const scheduleAnswer = (date, canEdit = true) => ({
+const scheduleAnswer = (date, canEdit = true, open = null) => ({
   date,
-  weekday: 6,
-  hours: { open: 10, close: 16 },
-  anyOpen: true,
+  weekday: isoWeekday(date),
+  hours: !open || open.includes(isoWeekday(date)) ? { open: 10, close: 16 } : null,
+  anyOpen: !open || open.length > 0,
   targets: { preparersNeeded: 2, reviewersNeeded: 1, onSiteNeeded: 1 },
   settingsRevision: 1,
   canEdit,
@@ -12394,8 +12393,11 @@ const scheduleAnswer = (date, canEdit = true) => ({
       }
     : {}),
 });
-// A staff store with the schedule calls. `failNextShift` makes the next write reject.
-const scheduleStore = ({ clearance = ADMIN_VIEWER, ...overrides } = {}) => {
+// A staff store with the schedule calls. `failNextShift` makes the next write
+// reject. `open` lists the open weekdays (ISO; all when left out), `failDays`
+// holds the dates whose reads reject, and `holdDay(date)` keeps that date's
+// next read out until its `answer(changes)` or `fail(error)`.
+const scheduleStore = ({ clearance = ADMIN_VIEWER, open = null, ...overrides } = {}) => {
   const admin = clearance.isAdmin === true;
   const store = fakeStore({
     principal: { userId: "p1", workspaceId: "w1", access: "staff", personId: admin ? "person-sam" : "person-rowan" },
@@ -12413,10 +12415,23 @@ const scheduleStore = ({ clearance = ADMIN_VIEWER, ...overrides } = {}) => {
     store.failNextShift = null;
     if (error) throw error;
   };
+  store.failDays = new Set();
+  const held = new Map();
+  store.holdDay = (date) => {
+    const gate = {};
+    gate.wait = new Promise((resolve, reject) => {
+      gate.answer = (changes = {}) => resolve(changes);
+      gate.fail = reject;
+    });
+    held.set(date, [...(held.get(date) ?? []), gate]);
+    return gate;
+  };
   store.scheduleDay = async (date) => {
     store.calls.push("scheduleDay");
     store.days.push(date);
-    return scheduleAnswer(date, admin);
+    const changes = await held.get(date)?.shift()?.wait;
+    if (store.failDays.has(date)) throw shiftRefusal("OFFLINE");
+    return { ...scheduleAnswer(date, admin, open), ...changes };
   };
   store.saveShift = async (request) => {
     store.calls.push("saveShift");
@@ -12458,27 +12473,756 @@ async function onSchedule(options = {}) {
   return { store, ...built };
 }
 
-test("schedule: opening reads today in New York and shows the day", async () => {
-  const { store, controller } = await onSchedule();
+// The week of SCHEDULE_NOW, Monday to Sunday, and the one after it.
+const THIS_WEEK = weekDates("2027-02-06");
+const NEXT_WEEK = weekDates("2027-02-13");
+// The dates read since `from` reads, in order.
+const readsSince = (store, from) => store.days.slice(from).sort();
+const isShowing = (state, pattern) => assert.match(staffScreen(state), pattern);
+
+test("schedule: opening reads the week of today in New York together and shows today", async () => {
+  const store = scheduleStore();
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const gates = THIS_WEEK.map((date) => store.holdDay(date));
+  const opening = controller.openSchedule();
+  await tick();
+  assert.deepEqual(store.days, ["2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06", "2027-02-07"]);
+  assert.equal(controller.getState().schedule.date, "2027-02-06");
+  assert.deepEqual(controller.getState().schedule.days, {});
+  for (const gate of gates) gate.answer();
+  await opening;
   const state = controller.getState();
   assert.equal(state.screen, "schedule");
-  assert.equal(state.schedule.date, "2027-02-06");
-  assert.deepEqual(store.days, ["2027-02-06"]);
-  assert.equal(state.lists.schedule, "ready");
-  assert.match(staffScreen(state), /<h1>Schedule<\/h1>[\s\S]*Saturday, February 6/);
+  assert.deepEqual(Object.keys(state.schedule.days).sort(), THIS_WEEK);
+  assert.equal(state.schedule.day, state.schedule.days["2027-02-06"]);
+  assert.equal(state.schedule.seeking, false);
+  assert.equal("schedule" in state.lists, false);
+  isShowing(state, /<h1>Schedule<\/h1>[\s\S]*Saturday, February 6/);
   controller.stop();
 });
 
-test("schedule: Prev, Next and Today move the day and read it", async () => {
+test("schedule: a day shows as soon as it answers, whatever the others do", async () => {
+  const store = scheduleStore();
+  const { controller, renders } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const gates = THIS_WEEK.filter((date) => date !== "2027-02-06").map((date) => store.holdDay(date));
+  const saturday = store.holdDay("2027-02-06");
+  const opening = controller.openSchedule();
+  await tick();
+  const drawn = renders.count;
+  saturday.answer();
+  await tick();
+  const state = controller.getState();
+  assert.deepEqual(Object.keys(state.schedule.days), ["2027-02-06"]);
+  assert.equal(renders.count, drawn + 1);
+  isShowing(state, /Rowan Diaz/);
+  for (const gate of gates) gate.answer();
+  await opening;
+  controller.stop();
+});
+
+test("schedule: one day that fails keeps the other six, and Try again reads only that day", async () => {
+  const store = scheduleStore();
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  store.failDays.add("2027-02-03");
+  await controller.openSchedule();
+  let state = controller.getState();
+  assert.deepEqual(state.schedule.failed, ["2027-02-03"]);
+  assert.deepEqual(Object.keys(state.schedule.days).sort(), THIS_WEEK.filter((date) => date !== "2027-02-03"));
+  assert.equal(state.error.code, "OFFLINE");
+  assert.equal(state.retryable, true);
+  isShowing(state, /Rowan Diaz/);
+  store.failDays.clear();
+  const from = store.days.length;
+  await controller.retryLast();
+  assert.deepEqual(readsSince(store, from), ["2027-02-03"]);
+  state = controller.getState();
+  assert.deepEqual(state.schedule.failed, []);
+  assert.deepEqual(Object.keys(state.schedule.days).sort(), THIS_WEEK);
+  assert.equal(state.error, null);
+  controller.stop();
+});
+
+test("schedule: today closed opens the next open day of the week", async () => {
+  const { store, controller } = await onSchedule({ open: [7] });
+  assert.equal(controller.getState().schedule.date, "2027-02-07");
+  assert.equal(controller.getState().schedule.day.date, "2027-02-07");
+  assert.equal(store.days.length, 7);
+  controller.stop();
+});
+
+test("schedule: a week with no open day left opens the next one, on its first open day", async () => {
+  const { store, controller } = await onSchedule({ open: [2] });
+  const { schedule } = controller.getState();
+  assert.equal(schedule.date, "2027-02-09");
+  assert.equal(schedule.day.date, "2027-02-09");
+  assert.equal(schedule.seeking, false);
+  assert.deepEqual(Object.keys(schedule.days).sort(), NEXT_WEEK);
+  assert.deepEqual(store.days, [...THIS_WEEK, ...NEXT_WEEK]);
+  controller.stop();
+});
+
+test("schedule: a day of the next week that fails after the move has its own Try again", async () => {
+  const store = scheduleStore({ open: [2] });
+  store.failDays.add("2027-02-10");
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  assert.deepEqual(controller.getState().schedule.failed, ["2027-02-10"]);
+  assert.equal(controller.getState().retryable, true);
+  store.failDays.clear();
+  const from = store.days.length;
+  await controller.retryLast();
+  assert.deepEqual(readsSince(store, from), ["2027-02-10"]);
+  controller.stop();
+});
+
+test("schedule: with no open weekday it stays on today", async () => {
+  const { store, controller } = await onSchedule({ open: [] });
+  const { schedule } = controller.getState();
+  assert.equal(schedule.date, "2027-02-06");
+  assert.equal(schedule.seeking, false);
+  assert.equal(store.days.length, 7);
+  controller.stop();
+});
+
+test("schedule: a nearer day that failed keeps a closed today, and Try again reads that day", async () => {
+  // Friday, with Tuesdays, Thursdays and Saturdays open; then with no open day found at all.
+  for (const open of [[2, 4, 6], [6]]) {
+    const store = scheduleStore({ open });
+    store.failDays.add("2027-02-06");
+    const { controller } = build({ store, clock: () => Date.parse("2027-02-05T18:00:00Z") });
+    await controller.start();
+    await controller.openSchedule();
+    let state = controller.getState();
+    assert.equal(state.schedule.date, "2027-02-05");
+    assert.equal(state.schedule.seeking, false);
+    assert.deepEqual(state.schedule.failed, ["2027-02-06"]);
+    assert.equal(state.error.code, "OFFLINE");
+    assert.equal(state.retryable, true);
+    isShowing(state, /Not loaded/);
+    isShowing(state, /The site is closed on Fridays\./);
+    assert.doesNotMatch(staffScreen(state), /schedule-next-open/);
+    assert.equal(store.days.length, 7);
+    store.failDays.clear();
+    await controller.retryLast();
+    assert.deepEqual(store.days.slice(7), ["2027-02-06"]);
+    state = controller.getState();
+    assert.equal(state.error, null);
+    assert.equal(state.schedule.date, "2027-02-05");
+    isShowing(state, /Go to Saturday, February 6/);
+    controller.stop();
+  }
+});
+
+test("schedule: when today's read fails it stays on today and says so", async () => {
+  const store = scheduleStore({ open: [7] });
+  store.failDays.add("2027-02-06");
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  const state = controller.getState();
+  assert.equal(state.schedule.date, "2027-02-06");
+  assert.equal(state.schedule.seeking, false);
+  isShowing(state, /This day couldn&#39;t load\./);
+  controller.stop();
+});
+
+test("schedule: a closed today shows the loading line until the week has answered", async () => {
+  const store = scheduleStore({ open: [7] });
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const monday = store.holdDay("2027-02-01");
+  const opening = controller.openSchedule();
+  await tick();
+  const state = controller.getState();
+  assert.equal(state.schedule.seeking, true);
+  assert.equal(state.schedule.day.date, "2027-02-06");
+  isShowing(state, /Loading the schedule/);
+  assert.doesNotMatch(staffScreen(state), /The site is closed/);
+  monday.answer();
+  await opening;
+  assert.equal(controller.getState().schedule.date, "2027-02-07");
+  controller.stop();
+});
+
+test("schedule: a day pressed while it looks for the next open day stays chosen", async () => {
+  const store = scheduleStore({ open: [7] });
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const monday = store.holdDay("2027-02-01");
+  const opening = controller.openSchedule();
+  await tick();
+  await controller.scheduleSelect("2027-02-04");
+  assert.equal(controller.getState().schedule.seeking, false);
+  monday.answer();
+  await opening;
+  assert.equal(controller.getState().schedule.date, "2027-02-04");
+  assert.equal(store.days.length, 7);
+  controller.stop();
+});
+
+test("schedule: a drawer opened while it looks for the next open day keeps its day", async () => {
+  const store = scheduleStore({ open: [7] });
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const monday = store.holdDay("2027-02-01");
+  const opening = controller.openSchedule();
+  await tick();
+  controller.openAddCheckIn();
+  assert.equal(controller.getState().dialog, "check-in");
+  monday.answer();
+  await opening;
+  assert.equal(controller.getState().schedule.date, "2027-02-06");
+  assert.equal(controller.getState().dialog, "check-in");
+  controller.stop();
+});
+
+test("schedule: choosing a loaded day reads nothing", async () => {
+  const { store, controller } = await onSchedule();
+  await controller.scheduleSelect("2027-02-04");
+  const { schedule } = controller.getState();
+  assert.equal(schedule.date, "2027-02-04");
+  assert.equal(schedule.day, schedule.days["2027-02-04"]);
+  assert.equal(store.days.length, 7);
+  controller.stop();
+});
+
+// "Go to Tuesday, February 9" on a closed day whose week has no open day left.
+test("schedule: choosing a day of another week opens that week at once, with one read a day", async () => {
+  const store = scheduleStore();
+  let drawn = "";
+  const built = build({ store, clock: SCHEDULE_NOW, onRender: () => (drawn = staffScreen(built.controller.getState())) });
+  const { controller } = built;
+  await controller.start();
+  await controller.openSchedule();
+  const choosing = controller.scheduleSelect("2027-02-09");
+  // Drawn within the press: app.mjs then moves the keyboard to that day.
+  assert.match(drawn, /id="schedule-date-2027-02-09"[^>]*aria-pressed="true"/);
+  await choosing;
+  const { schedule } = controller.getState();
+  assert.equal(schedule.date, "2027-02-09");
+  assert.equal(schedule.day.date, "2027-02-09");
+  assert.deepEqual(Object.keys(schedule.days).sort(), NEXT_WEEK);
+  assert.deepEqual(store.days.slice(7), NEXT_WEEK);
+  controller.stop();
+});
+
+test("schedule: choosing a failed day reads that day only, and its answer ends the banner", async () => {
+  const store = scheduleStore();
+  store.failDays.add("2027-02-03");
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  await controller.scheduleSelect("2027-02-04");
+  assert.equal(controller.getState().retryable, true, "another day keeps the failed one's Try again");
+  store.failDays.clear();
+  const from = store.days.length;
+  await controller.scheduleSelect("2027-02-03");
+  assert.deepEqual(readsSince(store, from), ["2027-02-03"]);
+  const state = controller.getState();
+  assert.equal(state.schedule.day.date, "2027-02-03");
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+test("schedule: choosing a day that is still being read starts nothing", async () => {
+  const store = scheduleStore();
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const thursday = store.holdDay("2027-02-04");
+  const opening = controller.openSchedule();
+  await tick();
+  await controller.scheduleSelect("2027-02-04");
+  assert.equal(store.days.length, 7);
+  assert.equal(controller.getState().schedule.day, null);
+  thursday.answer();
+  await opening;
+  assert.equal(controller.getState().schedule.day.date, "2027-02-04");
+  controller.stop();
+});
+
+test("schedule: ‹ and › move a week and keep the weekday; Today comes back", async () => {
   const { store, controller } = await onSchedule();
   await controller.scheduleGo("next");
-  assert.equal(controller.getState().schedule.date, "2027-02-07");
+  assert.equal(controller.getState().schedule.date, "2027-02-13");
+  assert.deepEqual(store.days.slice(7), NEXT_WEEK);
   await controller.scheduleGo("prev");
   await controller.scheduleGo("prev");
-  assert.equal(controller.getState().schedule.date, "2027-02-05");
+  assert.equal(controller.getState().schedule.date, "2027-01-30");
   await controller.scheduleGo("today");
   assert.equal(controller.getState().schedule.date, "2027-02-06");
-  assert.deepEqual(store.days, ["2027-02-06", "2027-02-07", "2027-02-06", "2027-02-05", "2027-02-06"]);
+  assert.equal(store.days.length, 35);
+  // Within the week, Today reads nothing.
+  await controller.scheduleSelect("2027-02-02");
+  await controller.scheduleGo("today");
+  assert.equal(controller.getState().schedule.date, "2027-02-06");
+  assert.equal(store.days.length, 35);
+  controller.stop();
+});
+
+test("schedule: Today shows a closed today", async () => {
+  const { controller } = await onSchedule({ open: [2] });
+  await controller.scheduleGo("today");
+  const { schedule } = controller.getState();
+  assert.equal(schedule.date, "2027-02-06");
+  assert.equal(schedule.day.hours, null);
+  controller.stop();
+});
+
+test("schedule: answers and failures of a week left behind change nothing", async () => {
+  const { store, controller } = await onSchedule();
+  const late = store.holdDay("2027-02-13");
+  const lateFailure = store.holdDay("2027-02-10");
+  const left = controller.scheduleGo("next");
+  await tick();
+  await controller.scheduleGo("prev");
+  const before = controller.getState().schedule;
+  late.answer();
+  lateFailure.fail(shiftRefusal("OFFLINE"));
+  await left;
+  const state = controller.getState();
+  assert.equal(state.schedule, before);
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+test("schedule: leaving the page drops a failure that comes later", async () => {
+  const store = scheduleStore();
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const gate = store.holdDay("2027-02-03");
+  const opening = controller.openSchedule();
+  await tick();
+  controller.navigate("staff");
+  gate.fail(shiftRefusal("OFFLINE"));
+  await opening;
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("schedule: two reads of one day that answer in the wrong order keep the newer answer", async () => {
+  const { store, controller } = await onSchedule();
+  const older = store.holdDay("2027-02-06");
+  const newer = store.holdDay("2027-02-06");
+  const change = { table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-06" };
+  const first = store.handlers.onChange(change);
+  const second = store.handlers.onChange(change);
+  await tick();
+  newer.answer({ settingsRevision: 3 });
+  await second;
+  older.answer({ settingsRevision: 2 });
+  await first;
+  assert.equal(controller.getState().schedule.day.settingsRevision, 3);
+  // An older read that fails after a newer answer says nothing.
+  const failing = store.holdDay("2027-02-06");
+  const third = store.handlers.onChange(change);
+  await tick();
+  await store.handlers.onChange(change);
+  failing.fail(shiftRefusal("OFFLINE"));
+  await third;
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("schedule: a save whose week was left reads and replaces nothing of the new week", async () => {
+  const { store, controller } = await onSchedule();
+  let land;
+  store.saveShift = () => new Promise((resolve) => (land = resolve));
+  controller.openShiftDrawer("shift-rowan");
+  const saving = controller.saveShift({ role: "preparer", startHour: "10", endHour: "15" });
+  await tick();
+  await controller.scheduleGo("next");
+  const { days } = controller.getState().schedule;
+  const from = store.days.length;
+  land({ shiftId: "shift-rowan", revision: 4 });
+  await saving;
+  assert.deepEqual(store.days.slice(from), []);
+  assert.equal(controller.getState().schedule.days, days);
+  controller.stop();
+});
+
+test("schedule: a save reads the day it was sent for, not the one chosen since", async () => {
+  const { store, controller } = await onSchedule();
+  let land;
+  store.saveShift = () => new Promise((resolve) => (land = resolve));
+  controller.openShiftDrawer("shift-rowan");
+  const saving = controller.saveShift({ role: "preparer", startHour: "10", endHour: "15" });
+  await tick();
+  await controller.scheduleSelect("2027-02-02");
+  land({ shiftId: "shift-rowan", revision: 4 });
+  await saving;
+  assert.deepEqual(store.days.slice(7), ["2027-02-06"]);
+  assert.equal(controller.getState().schedule.date, "2027-02-02");
+  controller.stop();
+});
+
+test("schedule: signing out while the reads are out leaves nothing of the week", async () => {
+  const store = scheduleStore();
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  const answered = store.holdDay("2027-02-06");
+  const failed = store.holdDay("2027-02-03");
+  const opening = controller.openSchedule();
+  await tick();
+  await controller.signOut();
+  answered.answer();
+  failed.fail(shiftRefusal("OFFLINE"));
+  await opening;
+  const state = controller.getState();
+  assert.deepEqual(state.schedule, { date: null, day: null, days: {}, failed: [], seeking: false, drawer: null, checkInDrawer: null });
+  assert.equal(state.error, null);
+  controller.stop();
+});
+
+test("schedule: a failure on focus is not said once its week was left", async () => {
+  const { store, controller, events } = await onSchedule();
+  let answerCheckIn;
+  store.myCheckIn = () => new Promise((resolve) => (answerCheckIn = resolve));
+  store.failDays.add("2027-02-03");
+  const focusing = events.emit("focus");
+  await until(() => answerCheckIn);
+  await controller.scheduleGo("next");
+  answerCheckIn({ today: "2027-02-06", canCheckIn: true, open: null });
+  await focusing;
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+// Saturday's drawer open, and a day of the week whose read is out and will
+// fail: from the opening, a focus or a live change.
+async function drawerWithLateDay(from) {
+  const store = scheduleStore();
+  const { controller, events } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  let late = from === "opening" ? store.holdDay("2027-02-03") : null;
+  let reading = controller.openSchedule();
+  if (from !== "opening") {
+    await reading;
+    late = store.holdDay("2027-02-03");
+    reading = from === "focus" ? events.emit("focus") : store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-03" });
+    await until(() => store.days.length === (from === "focus" ? 14 : 8));
+  }
+  await tick();
+  controller.openShiftDrawer("shift-rowan");
+  const fail = async () => {
+    late.fail(shiftRefusal("OFFLINE"));
+    await reading;
+  };
+  return { store, controller, fail };
+}
+
+for (const from of ["opening", "focus", "change"]) {
+  test(`schedule: a day that fails (${from}) leaves an open drawer's refusal alone, and is said once the drawer is closed`, async () => {
+    const { store, controller, fail } = await drawerWithLateDay(from);
+    store.failNextShift = shiftRefusal("VALIDATION", "OUTSIDE_SITE_HOURS");
+    await controller.saveShift({ role: "preparer", startHour: "10", endHour: "17" });
+    await fail();
+    let state = controller.getState();
+    assert.equal(state.error.message, "The shift must stay inside site hours.");
+    assert.equal(state.retryable, false);
+    assert.match(dialog(state), /The shift must stay inside site hours\./);
+    controller.closeDialog();
+    state = controller.getState();
+    assert.equal(state.error.code, "OFFLINE");
+    assert.equal(state.retryable, true);
+    const reads = store.days.length;
+    await controller.retryLast();
+    assert.deepEqual(store.days.slice(reads), ["2027-02-03"]);
+    assert.equal(controller.getState().error, null);
+    controller.stop();
+  });
+
+  test(`schedule: a day that fails (${from}) says nothing in an open drawer or its remove question`, async () => {
+    const { store, controller, fail } = await drawerWithLateDay(from);
+    controller.openDialog("remove-shift", { shiftId: "shift-rowan" });
+    await fail();
+    assert.equal(controller.getState().error, null);
+    assert.equal(controller.getState().retryable, false);
+    if (from === "opening") assert.deepEqual(controller.getState().schedule.failed, ["2027-02-03"]);
+    // Back to the drawer: still not its error.
+    controller.closeDialog();
+    assert.equal(controller.getState().dialog, "shift");
+    assert.equal(controller.getState().error, null);
+    // A save that lands closes the drawer, and the banner comes.
+    await controller.saveShift({ role: "preparer", startHour: "10", endHour: "15" });
+    assert.equal(controller.getState().dialog, null);
+    assert.equal(controller.getState().error.code, "OFFLINE");
+    assert.equal(controller.getState().retryable, true);
+    // Dismissed, it stays away.
+    controller.dismissError();
+    controller.openAddCheckIn();
+    controller.closeDialog();
+    assert.equal(controller.getState().error, null);
+    controller.stop();
+  });
+}
+
+test("schedule: a failure said after the drawer sets only the banner, not the connection or a clearance check", async () => {
+  const { store, controller, fail } = await drawerWithLateDay("opening");
+  await fail();
+  assert.equal(controller.getState().connection, "offline");
+  await controller.saveShift({ role: "preparer", startHour: "10", endHour: "15" });
+  let state = controller.getState();
+  assert.equal(state.error.code, "OFFLINE");
+  assert.equal(state.retryable, true);
+  assert.equal(state.connection, "online");
+  store.failDays.add("2027-02-03");
+  const forbidden = store.holdDay("2027-02-03");
+  const reading = store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-03" });
+  await tick();
+  controller.openShiftDrawer("shift-rowan");
+  forbidden.fail(shiftRefusal("FORBIDDEN"));
+  await reading;
+  await settled();
+  const checks = store.calls.filter((entry) => entry === "getClearance").length;
+  controller.closeDialog();
+  await settled();
+  state = controller.getState();
+  assert.equal(state.error.code, "FORBIDDEN");
+  assert.equal(store.calls.filter((entry) => entry === "getClearance").length, checks);
+  controller.stop();
+});
+
+test("schedule: closing a drawer keeps another read's error and its Try again", async () => {
+  const { store, controller, fail } = await drawerWithLateDay("opening");
+  await fail();
+  store.nextClearance = Object.assign(new Error("The clearance check failed."), { code: "SERVER_ERROR" });
+  await controller.checkClearance();
+  assert.equal(controller.getState().error.message, "The clearance check failed.");
+  controller.closeDialog();
+  assert.equal(controller.getState().error.message, "The clearance check failed.");
+  assert.equal(controller.getState().retryable, true);
+  const calls = store.calls.length;
+  store.nextClearance = undefined;
+  await controller.retryLast();
+  assert.ok(store.calls.slice(calls).includes("getClearance"));
+  assert.equal(store.calls.slice(calls).includes("scheduleDay"), false);
+  controller.stop();
+});
+
+// The Saturday on screen can't be read again after a refused write.
+const saturdayFails = async () => {
+  const built = await onSchedule();
+  built.store.failDays.add("2027-02-06");
+  return built;
+};
+const triesSaturdayAgain = async ({ store, controller }) => {
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().retryable, true);
+  store.failDays.clear();
+  const from = store.days.length;
+  await controller.retryLast();
+  assert.deepEqual(store.days.slice(from), ["2027-02-06"]);
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+};
+
+test("schedule: a CONFLICT whose re-read fails shows the failure, and Try again reads the day", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  controller.openShiftDrawer("shift-rowan");
+  store.failNextShift = shiftRefusal("CONFLICT");
+  const result = await controller.saveShift({ role: "preparer", startHour: "10", endHour: "14" });
+  assert.equal(result.done, true);
+  await triesSaturdayAgain(built);
+});
+
+test("schedule: a refused save whose re-read fails keeps its refusal in the drawer, then says the failure", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  controller.openShiftDrawer("shift-rowan");
+  store.failNextShift = shiftRefusal("VALIDATION", "OUTSIDE_SITE_HOURS");
+  await controller.saveShift({ role: "preparer", startHour: "10", endHour: "17" });
+  assert.equal(controller.getState().error.message, "The shift must stay inside site hours.");
+  controller.closeDialog();
+  await triesSaturdayAgain(built);
+});
+
+test("schedule: a refused drag whose re-read fails keeps its refusal until it is dismissed, then says the failure", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  store.failNextShift = shiftRefusal("VALIDATION", "OUTSIDE_SITE_HOURS");
+  await controller.saveShiftDrag({ volunteerId: "person-rowan", shiftId: "shift-rowan", revision: 3, startHour: 10, endHour: 17, role: "preparer", date: "2027-02-06", actionId: "g" });
+  assert.equal(controller.getState().error.message, "The shift must stay inside site hours.");
+  controller.dismissError();
+  await triesSaturdayAgain(built);
+});
+
+test("schedule: an offline drag and its failed re-read are one banner, whose Try again reads the day", async () => {
+  const built = await saturdayFails();
+  const { store, controller } = built;
+  store.failNextShift = shiftRefusal("OFFLINE");
+  const drag = { volunteerId: "person-rowan", shiftId: "shift-rowan", revision: 3, startHour: 10, endHour: 15, role: "preparer", date: "2027-02-06", actionId: "g" };
+  await controller.saveShiftDrag(drag);
+  assert.equal(controller.getState().retryable, true);
+  controller.dismissError();
+  assert.equal(controller.getState().error, null);
+  store.failNextShift = shiftRefusal("OFFLINE");
+  await controller.saveShiftDrag(drag);
+  await triesSaturdayAgain(built);
+});
+
+for (const outcome of ["lands", "CONFLICT"])
+  test(`schedule: two failed reads round one write (${outcome}) are one banner`, async () => {
+    const { store, controller } = await saturdayFails();
+    let answer;
+    store.saveShift = () => new Promise((resolve, reject) => (answer = outcome === "lands" ? () => resolve({}) : () => reject(shiftRefusal(outcome))));
+    const saving = controller.saveShiftDrag({ volunteerId: "person-rowan", shiftId: "shift-rowan", revision: 3, startHour: 10, endHour: 15, role: "preparer", date: "2027-02-06", actionId: "g" });
+    await tick();
+    store.failDays.add("2027-02-03");
+    await store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-03" });
+    assert.equal(controller.getState().error.code, "OFFLINE");
+    answer();
+    await saving;
+    assert.equal(controller.getState().retryable, true);
+    controller.dismissError();
+    assert.equal(controller.getState().error, null);
+    controller.stop();
+  });
+
+test("schedule: the old banner stays away while Try again reads", async () => {
+  const store = scheduleStore();
+  store.failDays.add("2027-02-03");
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  const gate = store.holdDay("2027-02-03");
+  const again = controller.retryLast();
+  await tick();
+  await controller.scheduleSelect("2027-02-04");
+  assert.equal(controller.getState().error, null);
+  // It fails again: a new banner.
+  gate.answer();
+  await again;
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().retryable, true);
+  controller.stop();
+});
+
+test("schedule: a banner that a drawer covered comes back, unless its day has loaded", async () => {
+  const store = scheduleStore();
+  store.failDays.add("2027-02-03");
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  controller.openAddCheckIn();
+  assert.equal(controller.getState().error, null);
+  controller.closeDialog();
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().retryable, true);
+  controller.openAddCheckIn();
+  store.failDays.clear();
+  await store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-03" });
+  controller.closeDialog();
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("schedule: the end of the first load keeps the banner of a newer week and a refusal in a drawer", async () => {
+  const sessionStorage = fakeSession();
+  const seed = build({ store: scheduleStore(), sessionStorage, clock: SCHEDULE_NOW });
+  await seed.controller.start();
+  await seed.controller.openSchedule();
+  seed.controller.stop();
+  const restored = () => {
+    const store = scheduleStore();
+    const { controller } = build({ store, sessionStorage, clock: SCHEDULE_NOW });
+    const first = store.holdDay("2027-02-03");
+    return { store, controller, first, starting: controller.start() };
+  };
+  const moved = restored();
+  await until(() => moved.store.days.length === 7);
+  moved.store.failDays.add("2027-02-10");
+  await moved.controller.scheduleGo("next");
+  assert.equal(moved.controller.getState().error.code, "OFFLINE");
+  moved.first.answer();
+  await moved.starting;
+  assert.deepEqual(moved.controller.getState().schedule.failed, ["2027-02-10"]);
+  assert.equal(moved.controller.getState().error?.code, "OFFLINE");
+  assert.equal(moved.controller.getState().retryable, true);
+  moved.controller.stop();
+  const refused = restored();
+  await until(() => refused.store.days.length === 7);
+  await tick();
+  refused.controller.openShiftDrawer("shift-rowan");
+  refused.store.failNextShift = shiftRefusal("VALIDATION", "OUTSIDE_SITE_HOURS");
+  await refused.controller.saveShift({ role: "preparer", startHour: "10", endHour: "17" });
+  refused.first.answer();
+  await refused.starting;
+  assert.equal(refused.controller.getState().error?.message, "The shift must stay inside site hours.");
+  refused.controller.stop();
+});
+
+test("schedule: another read's error doesn't get the Schedule's Try again", async () => {
+  const store = scheduleStore();
+  store.failDays.add("2027-02-03");
+  const { controller, events } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  store.listCases = async () => {
+    throw Object.assign(new Error("The case list failed."), { code: "SERVER_ERROR" });
+  };
+  await events.emit("focus");
+  const state = controller.getState();
+  assert.equal(state.error.message, "The case list failed.");
+  assert.deepEqual(state.schedule.failed, ["2027-02-03"]);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+test("schedule: a failed day pressed, or tried again, shows the loading line while it is read", async () => {
+  const store = scheduleStore();
+  store.failDays.add("2027-02-06");
+  const seen = [];
+  const built = build({ store, clock: SCHEDULE_NOW, onRender: () => seen.push(staffScreen(built.controller.getState())) });
+  const { controller } = built;
+  await controller.start();
+  await controller.openSchedule();
+  assert.match(seen.at(-1), /This day couldn&#39;t load\./);
+  for (const again of [() => controller.scheduleSelect("2027-02-06"), () => controller.retryLast()]) {
+    const gate = store.holdDay("2027-02-06");
+    const reading = again();
+    await tick();
+    assert.match(seen.at(-1), /Loading the schedule/);
+    assert.doesNotMatch(seen.at(-1), /This day couldn&#39;t load\./);
+    gate.answer();
+    await reading;
+    assert.match(seen.at(-1), /This day couldn&#39;t load\./);
+  }
+  controller.stop();
+});
+
+test("schedule: a restored window whose Wednesday fails still reads the check-in control", async () => {
+  const sessionStorage = fakeSession();
+  const seed = build({ store: scheduleStore(), sessionStorage, clock: SCHEDULE_NOW });
+  await seed.controller.start();
+  await seed.controller.openSchedule();
+  seed.controller.stop();
+  const store = scheduleStore();
+  store.failDays.add("2027-02-03");
+  store.myCheckIn = async () => {
+    store.calls.push("myCheckIn");
+    return { today: "2027-02-06", canCheckIn: true, open: null };
+  };
+  const { controller } = build({ store, sessionStorage, clock: SCHEDULE_NOW });
+  await controller.start();
+  const state = controller.getState();
+  assert.ok(store.calls.includes("myCheckIn"));
+  assert.equal(state.checkIn.canCheckIn, true);
+  assert.deepEqual(state.schedule.failed, ["2027-02-03"]);
+  assert.equal(state.error.code, "OFFLINE");
+  // Everything else loaded: Try again reads the missing day and nothing more.
+  store.failDays.clear();
+  const calls = store.calls.length;
+  await controller.retryLast();
+  assert.deepEqual(store.calls.slice(calls), ["scheduleDay"]);
+  assert.equal(store.days.at(-1), "2027-02-03");
+  assert.equal(controller.getState().error, null);
   controller.stop();
 });
 
@@ -12511,7 +13255,7 @@ test("schedule: a viewer's window restored on the Schedule reads it", async () =
   const { controller } = build({ store, sessionStorage, clock: SCHEDULE_NOW });
   await controller.start();
   assert.equal(controller.getState().screen, "schedule");
-  assert.deepEqual(store.days, ["2027-02-06"]);
+  assert.deepEqual(store.days, THIS_WEEK);
   controller.stop();
 });
 
@@ -12529,7 +13273,7 @@ test("schedule: the uncleared viewer's setup sidebar has Schedule, and the Sched
   const reads = dayReads(store);
   await events.emit("focus");
   assert.equal(controller.getState().screen, "schedule");
-  assert.equal(dayReads(store), reads + 1);
+  assert.equal(dayReads(store), reads + 7);
   // Losing the roster entry sends the window back to the setup screen.
   store.nextClearance = { ...UNCLEARED_VIEWER, scheduleViewer: false };
   await events.emit("focus");
@@ -12596,7 +13340,7 @@ test("schedule: Add shift saves the drawer's values for the day on screen and cl
   assert.ok(write.actionId);
   assert.equal(controller.getState().dialog, null);
   assert.equal(controller.getState().schedule.drawer, null);
-  assert.equal(dayReads(store), 2);
+  assert.deepEqual(store.days.slice(7), ["2027-02-06"]);
   controller.stop();
 });
 
@@ -12632,7 +13376,7 @@ test("schedule: a CONFLICT on save re-reads the day and says the schedule was re
   const reads = dayReads(store);
   const result = await controller.saveShift({ role: "preparer", startHour: "10", endHour: "14" });
   assert.deepEqual(result, { done: true, toast: "Someone changed this shift. The schedule has been refreshed." });
-  assert.equal(dayReads(store), reads + 1);
+  assert.deepEqual(store.days.slice(reads), ["2027-02-06"]);
   assert.equal(controller.getState().dialog, null);
   assert.equal(controller.getState().error, null);
   controller.stop();
@@ -12671,7 +13415,7 @@ test("schedule: a drag-made shift saves like the drawer's, with the gesture's ac
   assert.equal(write.actionId, "gesture-1");
   assert.equal(write.shiftId, null);
   assert.deepEqual(write.shift, { volunteerId: "person-rowan", date: "2027-02-06", startHour: 14, endHour: 16, role: "preparer" });
-  assert.equal(dayReads(store), reads + 1);
+  assert.deepEqual(store.days.slice(reads), ["2027-02-06"]);
   controller.stop();
 });
 
@@ -12692,7 +13436,7 @@ test("schedule: a refused drag shows the refusal and reads the day again; a CONF
   const reads = dayReads(store);
   assert.equal(await controller.saveShiftDrag(draft), null);
   assert.equal(controller.getState().error.message, "The shift must stay inside site hours.");
-  assert.equal(dayReads(store), reads + 1);
+  assert.deepEqual(store.days.slice(reads), ["2027-02-06"]);
   store.failNextShift = shiftRefusal("CONFLICT");
   const result = await controller.saveShiftDrag({ ...draft, endHour: 14, actionId: "gesture-4" });
   assert.deepEqual(result, { done: true, toast: "Someone changed this shift. The schedule has been refreshed." });
@@ -12763,6 +13507,7 @@ test("schedule: Remove shift asks first, then removes at the shift's revision", 
   assert.equal(write.type, "removeShift");
   assert.equal(write.shiftId, "shift-rowan");
   assert.equal(write.revision, 3);
+  assert.deepEqual(store.days.slice(7), ["2027-02-06"]);
   assert.equal(controller.getState().dialog, null);
   assert.equal(controller.getState().schedule.drawer, null);
   controller.stop();
@@ -12776,7 +13521,7 @@ test("schedule: a CONFLICT on remove re-reads and says so", async () => {
   const reads = dayReads(store);
   const result = await controller.removeShift("shift-rowan");
   assert.equal(result.toast, "Someone changed this shift. The schedule has been refreshed.");
-  assert.equal(dayReads(store), reads + 1);
+  assert.deepEqual(store.days.slice(reads), ["2027-02-06"]);
   assert.equal(controller.getState().dialog, null);
   controller.stop();
 });
@@ -12788,27 +13533,101 @@ test("schedule: a preparer cannot open the drawer", async () => {
   controller.stop();
 });
 
-test("schedule: a shifts or schedule_settings change re-reads the open day", async () => {
+test("schedule: a shift change reads its own day, and new site hours the week", async () => {
   const { store, controller } = await onSchedule();
-  for (const table of ["shifts", "schedule_settings"]) {
-    const reads = dayReads(store);
-    await store.handlers.onChange({ table, eventType: "UPDATE", id: "x" });
-    assert.equal(dayReads(store), reads + 1, table);
-  }
+  const changed = async (change) => {
+    const from = store.days.length;
+    await store.handlers.onChange({ eventType: "UPDATE", id: "x", ...change });
+    return store.days.slice(from);
+  };
+  assert.deepEqual(await changed({ table: "shifts", date: "2027-02-04" }), ["2027-02-04"]);
+  assert.equal(controller.getState().schedule.date, "2027-02-06");
+  assert.deepEqual(await changed({ table: "shifts", date: "2027-02-09" }), [], "outside the week");
+  assert.deepEqual(await changed({ table: "shifts", date: null }), THIS_WEEK);
+  assert.deepEqual(await changed({ table: "shifts" }), THIS_WEEK);
+  assert.deepEqual(await changed({ table: "schedule_settings" }), THIS_WEEK);
+  assert.deepEqual(await changed({ table: "workspaces" }), THIS_WEEK);
   // Not on the Schedule: nothing is read.
   controller.navigate("staff");
-  const reads = dayReads(store);
-  await store.handlers.onChange({ table: "shifts", eventType: "INSERT", id: "y" });
-  assert.equal(dayReads(store), reads);
+  assert.deepEqual(await changed({ table: "shifts", date: "2027-02-06" }), []);
   controller.stop();
 });
 
-test("schedule: focus re-reads the open day", async () => {
-  const { store, controller, events } = await onSchedule();
-  const reads = dayReads(store);
-  await events.emit("focus");
-  assert.equal(dayReads(store), reads + 1);
-  assert.equal(controller.getState().schedule.date, "2027-02-06");
+// Both meet in one handler: an update never costs the seven day reads, and a
+// shift never costs a feed read.
+test("schedule: a posted, edited or deleted update reaches the badge on the Schedule and reads no day", async () => {
+  const { store, controller } = await onSchedule();
+  for (const [table, feed] of [
+    ["posted_updates", [feedItem("f-1")]],
+    ["update_deletions", []],
+  ]) {
+    const reads = callCount(store, "getUpdates");
+    const days = store.days.length;
+    store.feed = feed;
+    await store.handlers.onChange({ table, eventType: "INSERT", id: "f-1" });
+    assert.equal(callCount(store, "getUpdates"), reads + 1, table);
+    assert.equal(controller.getState().updatesUnread, feed.length, table);
+    assert.deepEqual(readsSince(store, days), [], table);
+  }
+  const reads = callCount(store, "getUpdates");
+  const days = store.days.length;
+  await store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-04" });
+  assert.deepEqual(readsSince(store, days), ["2027-02-04"]);
+  assert.equal(callCount(store, "getUpdates"), reads);
+  controller.stop();
+});
+
+test("schedule: a shift moved to another date reads its old day too", async () => {
+  const store = scheduleStore();
+  const read = store.scheduleDay;
+  store.scheduleDay = async (date) => {
+    const day = await read(date);
+    return { ...day, shifts: day.shifts.map((shift) => ({ ...shift, shiftId: `shift-${date}` })) };
+  };
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  await store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "shift-2027-02-02", date: "2027-02-05" });
+  assert.deepEqual(readsSince(store, 7), ["2027-02-02", "2027-02-05"]);
+  // Moved out of the week: only the old day is on screen.
+  await store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "shift-2027-02-02", date: "2027-02-19" });
+  assert.deepEqual(readsSince(store, 9), ["2027-02-02"]);
+  controller.stop();
+});
+
+test("schedule: a change that can't be read keeps the week, and a failed day keeps its Try again", async () => {
+  const store = scheduleStore();
+  store.failDays.add("2027-02-03");
+  const { controller } = build({ store, clock: SCHEDULE_NOW });
+  await controller.start();
+  await controller.openSchedule();
+  store.failDays.add("2027-02-06");
+  await store.handlers.onChange({ table: "shifts", eventType: "UPDATE", id: "x", date: "2027-02-06" });
+  let state = controller.getState();
+  assert.equal(state.schedule.day.date, "2027-02-06");
+  assert.deepEqual(state.schedule.failed, ["2027-02-03"]);
+  assert.equal(state.retryable, true);
+  store.failDays.clear();
+  const from = store.days.length;
+  await controller.retryLast();
+  assert.deepEqual(readsSince(store, from), ["2027-02-03", "2027-02-06"]);
+  controller.stop();
+});
+
+test("schedule: focus re-reads the week, keeps the chosen day and draws no half-read week", async () => {
+  const { store, controller, events, renders } = await onSchedule();
+  await controller.scheduleSelect("2027-02-04");
+  const drawn = [];
+  const first = store.holdDay("2027-02-01");
+  const focusing = events.emit("focus");
+  await until(() => store.days.length === 14);
+  await tick();
+  drawn.push(renders.count);
+  assert.deepEqual(store.days.slice(7), THIS_WEEK);
+  first.answer();
+  await focusing;
+  assert.equal(controller.getState().schedule.date, "2027-02-04");
+  assert.equal(renders.count, drawn[0] + 1);
   controller.stop();
 });
 
@@ -12821,8 +13640,8 @@ test("schedule: a failed first read says so", async () => {
   const { controller } = build({ store, clock: SCHEDULE_NOW });
   await controller.start();
   await controller.openSchedule();
-  assert.equal(controller.getState().lists.schedule, "failed");
-  assert.match(staffScreen(controller.getState()), /The schedule couldn&#39;t load\./);
+  assert.deepEqual([...controller.getState().schedule.failed].sort(), THIS_WEEK);
+  assert.match(staffScreen(controller.getState()), /This day couldn&#39;t load\./);
   controller.stop();
 });
 
@@ -12836,10 +13655,10 @@ test("schedule: an uncleared viewer on the Schedule follows shift changes live a
   await controller.openSchedule();
   assert.equal(store.subscriptions, 1);
   const reads = dayReads(store);
-  await store.handlers.onChange({ table: "shifts", eventType: "INSERT", id: "s-new" });
+  await store.handlers.onChange({ table: "shifts", eventType: "INSERT", id: "s-new", date: "2027-02-06" });
   assert.equal(dayReads(store), reads + 1);
   await store.handlers.onChange({ table: "schedule_settings", eventType: "UPDATE", id: "w1" });
-  assert.equal(dayReads(store), reads + 2);
+  assert.equal(dayReads(store), reads + 8);
   // Anything else does nothing: no list, no case, no workspace.
   const calls = store.calls.length;
   for (const table of ["cases", "workspaces", "assistance_items", "posted_updates", "case_labels"])
@@ -13134,7 +13953,7 @@ test("my shifts: an uncleared viewer has no My profile and no shifts read, and h
   await controller.openSchedule();
   assert.equal(store.subscriptions, 1);
   const days = dayReads(store);
-  await store.handlers.onChange({ table: "shifts", eventType: "INSERT", id: "s-new" });
+  await store.handlers.onChange({ table: "shifts", eventType: "INSERT", id: "s-new", date: "2027-02-06" });
   assert.equal(dayReads(store), days + 1);
   await events.emit("focus");
   assert.equal(shiftsReads(store), 0);
@@ -14106,7 +14925,7 @@ test("drawer keeps 9:52 when only out changes", async () => {
   assert.ok(write.actionId);
   assert.equal(controller.getState().dialog, null);
   assert.equal(controller.getState().schedule.checkInDrawer, null);
-  assert.equal(dayReads(store), reads + 1);
+  assert.deepEqual(store.days.slice(reads), ["2027-02-06"]);
   // Values left out keep what the drawer holds.
   controller.openCheckIn("ci-ari");
   await controller.saveCheckIn({ checkedOut: "13:30" });
@@ -14181,6 +15000,7 @@ test("remove check-in asks first", async () => {
   assert.equal(write.type, "removeCheckIn");
   assert.equal(write.checkInId, "ci-ari");
   assert.equal(write.revision, 4);
+  assert.deepEqual(store.days.slice(7), ["2027-02-06"]);
   assert.equal(controller.getState().dialog, null);
   assert.equal(controller.getState().schedule.checkInDrawer, null);
   controller.stop();
@@ -14193,7 +15013,7 @@ test("conflict re-reads and says the check-in message", async () => {
   const reads = dayReads(store);
   const result = await controller.saveCheckIn({ checkedIn: "09:52", checkedOut: "13:30" });
   assert.deepEqual(result, { done: true, toast: "Someone changed this check-in. The schedule has been refreshed." });
-  assert.equal(dayReads(store), reads + 1);
+  assert.deepEqual(store.days.slice(reads), ["2027-02-06"]);
   assert.equal(controller.getState().dialog, null);
   assert.equal(controller.getState().error, null);
   controller.stop();
@@ -14216,12 +15036,12 @@ test("check-in drawer: a refusal is said in the drawer, which stays open", async
 test("a check_ins change re-reads an admin's day, not a read-only one", async () => {
   const admin = await onCheckInSchedule();
   let reads = dayReads(admin.store);
-  await admin.store.handlers.onChange({ table: "check_ins", eventType: "INSERT", id: "ci-9", personId: "person-ari" });
-  assert.equal(dayReads(admin.store), reads + 1);
+  await admin.store.handlers.onChange({ table: "check_ins", eventType: "INSERT", id: "ci-9", personId: "person-ari", date: "2027-02-04" });
+  assert.deepEqual(admin.store.days.slice(reads), ["2027-02-04"]);
   admin.controller.stop();
   const viewer = await onCheckInSchedule({ clearance: PREPARER_VIEWER });
   reads = dayReads(viewer.store);
-  await viewer.store.handlers.onChange({ table: "check_ins", eventType: "INSERT", id: "ci-9", personId: "person-ari" });
+  await viewer.store.handlers.onChange({ table: "check_ins", eventType: "INSERT", id: "ci-9", personId: "person-ari", date: "2027-02-04" });
   assert.equal(dayReads(viewer.store), reads);
   viewer.controller.stop();
 });
