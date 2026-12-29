@@ -1187,6 +1187,11 @@ function answerRows(question, value, options) {
     : { rows: [answerRow(wording(question, options), text)], notSure: 0 };
 }
 
+// A group whose own title repeats its section's shows no sub-heading. Where
+// other groups follow it, it gets a heading of its own here, so every section
+// with sub-headings starts with one.
+const ANSWERS_SUB_TITLE = Object.freeze({ "before.ready": "Form version", "about.you": "Name and contact" });
+
 // One step of the answers: its body is hidden, so nothing in it takes the
 // keyboard, until `answers:<step id>` is in openPanels.
 function answersSection({ id: stepId, title, notSure, body, open }) {
@@ -1231,7 +1236,7 @@ export function answersPanelV2(record, { showContact = false, openPanels = [] } 
               return read.rows;
             });
           if (!rows.length) return "";
-          const title = substepTitleOf(substep, { answers });
+          const title = ANSWERS_SUB_TITLE[substep.id] ?? substepTitleOf(substep, { answers });
           return `<div class="answers-sub">${when(title !== stepTitle, `<h4>${esc(title)}</h4>`)}${rows.join("")}</div>`;
         })
         .join("");
@@ -1742,7 +1747,12 @@ export function nextStep(record, rights, ui = {}) {
         "preparationVersion",
       );
       body = rights.reviewDecision.allowed
-        ? `${when(version > 1, submissionComparison(previous, current, version))}<form class="staff-form q-form">${demoFillButton(ui.demoTools === true)}${reviewerForm(
+        ? `${when(version > 1, submissionComparison(previous, current, version))}<div class="next-step-actions next-step-corrections">${button(
+            `${icon("back")} Ask the preparer for corrections`,
+            "open-request-corrections",
+            "secondary",
+            busy,
+          )}</div><form class="staff-form q-form">${demoFillButton(ui.demoTools === true)}${reviewerForm(
             record,
             ui,
           )}<div class="next-step-actions">${caseSubmit(
@@ -1750,11 +1760,6 @@ export function nextStep(record, rights, ui = {}) {
             "APPROVE_REVIEW",
             "primary",
             `data-service="${esc(record.answers?.service ?? "")}" ${busy}`,
-          )}${button(
-            `${icon("back")} Ask the preparer for corrections`,
-            "open-request-corrections",
-            "secondary",
-            busy,
           )}</div></form><p class="field-note">Approving records the result of the external review; it is not signing or filing, and it is not an acceptance by any tax authority.</p>`
         : explain(rights.reviewDecision);
       break;
@@ -1842,14 +1847,14 @@ const radios = (legend, scope, name, options, chosen) =>
 function preparerForm(record, previous, ui = {}) {
   const scope = "prep";
   const was = previous ?? {};
-  return `${radios("Who confirmed the intake information with the preparer?", scope, "confirmedBy", CONFIRMED_BY, was.confirmedBy)}${input(
+  return `${radios("Who confirmed the intake information with the preparer?", scope, "confirmedBy", CONFIRMED_BY, was.confirmedBy)}<div class="q-when-other">${input(
     "Name, if someone else confirmed it",
     "confirmedByName",
     was.confirmedBy === "other" ? (was.confirmedByName ?? "") : "",
     "text",
     'maxlength="120"',
     scope,
-  )}${radios("How did they confirm it?", scope, "confirmedMethod", CONFIRMED_METHODS, was.confirmedMethod)}${tickBox({
+  )}</div>${radios("How did they confirm it?", scope, "confirmedMethod", CONFIRMED_METHODS, was.confirmedMethod)}${tickBox({
     id: fieldId("shadedPartsCompleted", scope),
     name: "shadedPartsCompleted",
     value: "yes",
@@ -1968,9 +1973,9 @@ function reviewerForm(record, ui = {}) {
     "signMethod",
     SIGN_METHODS,
     signDefault(service),
-  )}${appointment}<h4>Exit Form (optional)</h4>${exitGroup("Federal", "federal")}${exitGroup("State", "state")}${LOCAL_TYPES.map(
+  )}${appointment}<section class="q-exit-form" aria-labelledby="q-exit-form-title"><h4 id="q-exit-form-title">Exit Form</h4><p class="hint">Open and fill in only the parts that apply to this return.</p><div class="q-exit-groups">${exitGroup("Federal", "federal")}${exitGroup("State", "state")}${LOCAL_TYPES.map(
     ([type, label]) => exitGroup(`Local: ${label}`, `local.${type}`),
-  ).join("")}${textarea("Remarks (optional)", "remarks", "", 'maxlength="2000" rows="3"', scope)}${remarksPreview()}`;
+  ).join("")}</div>${textarea("Remarks (optional)", "remarks", "", 'maxlength="2000" rows="3"', scope)}${remarksPreview()}</section>`;
 }
 
 const yesNo = (value) => (value ? "Yes" : "No");
