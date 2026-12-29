@@ -486,14 +486,14 @@ test("the catalog after the sample-case tools and presenter access are removed",
       const MINE = /IN \( ?SELECT vitally_policy\.my_case_ids\(\)/;
       for (const { tablename, qual } of rows.map((row) => ({ ...row, qual: row.qual.replace(/\s+/g, " ") }))) {
         assert.match(qual, SEES_ALL, tablename);
-        assert.equal(qual.match(/sees_all_cases/g).length, 1, tablename);
+        assert.equal(qual.match(/vitally_policy\.sees_all_cases/g).length, 1, tablename);
         if (tablename === "assistance_items") {
           assert.match(qual, /status = 'assigned'::text/);
           assert.match(qual, /assignee_person_id = \( ?SELECT vitally_policy\.my_person_id\(\)/);
           continue;
         }
         assert.match(qual, MINE, tablename);
-        assert.equal(qual.match(/my_case_ids/g).length, 1, tablename);
+        assert.equal(qual.match(/vitally_policy\.my_case_ids/g).length, 1, tablename);
       }
     });
 
