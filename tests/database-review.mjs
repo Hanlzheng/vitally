@@ -1138,7 +1138,8 @@ test("review submission waits for documents, not for office contact", async (t) 
           "REQUEST_DOCUMENT",
           f.sampleRequest,
         );
-        // The Intaker reads this case through its help request (078).
+        // The Intaker can't read the case (078), until they hold a help
+        // request on it.
         await assert.rejects(
           () => f.act(f.intaker, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER }),
           rejected("NOT_FOUND"),

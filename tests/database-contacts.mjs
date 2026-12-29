@@ -104,11 +104,14 @@ test("the contact log", async (t) => {
       await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
       return caseId;
     };
-    await t.test("each staff member logs a contact on their own case", async () => {
+    await t.test("each staff member logs a contact on a case they see, at any stage", async () => {
       for (const [caseId, account] of [
         [await preparersCase(f), f.roleAccounts.preparer],
         [await reviewed(), f.roleAccounts.reviewer],
         [await f.assistedCase(), f.roleAccounts.siteCoordinator],
+        // Unclaimed at two more stages, where only the office sees it.
+        [await f.readyCase(), f.roleAccounts.siteCoordinator],
+        [await f.preparedCase(), f.roleAccounts.siteCoordinator],
       ]) {
         const before = await caseCounts(f, caseId);
         const entry = SAMPLE_CONTACT();
