@@ -1062,9 +1062,10 @@ The Return to signing… confirmation SHALL offer, after "The fix is done.", opt
 
 Each group SHALL be collapsible, closed and empty when the dialog opens, and SHALL have "Clear this section". Nothing SHALL be filled in from the review's questionnaire. A group the admin typed in SHALL stay open when the dialog is shown again after a refusal.
 
-A group SHALL ask the same fields, under the same rules, as the reviewer questionnaire's Exit Form groups. That includes the rule that no account number, routing number or other banking detail is ever stored. Two things differ:
+A group SHALL ask the same fields, under the same rules, as the reviewer questionnaire's Exit Form groups. That includes the rule that no account number, routing number or other banking detail is ever stored. Three things differ:
 - a settled return's group (its method set and its result not `rejected`) SHALL show that method as fixed, with no choice;
-- the rejected return's group SHALL let the admin choose E-file or Paper.
+- the rejected return's group SHALL let the admin choose E-file or Paper;
+- a group's debit date SHALL start empty, and "Clear this section" SHALL empty it.
 
 `RETURN_TO_SIGNING` SHALL accept, besides `confirmed`, an optional `exitForm` in the reviewer questionnaire's shape and an optional `remarks` of up to 2000 characters. The database SHALL refuse the action with `VALIDATION`, changing nothing, when:
 - `exitForm` breaks the reviewer questionnaire's Exit Form rules;
@@ -1084,7 +1085,7 @@ When at least one group or Remarks is given, the values SHALL be stored once for
 
 #### Scenario: The groups start empty and closed
 - **WHEN** an admin opens Return to signing… on a case whose approved review has Exit Form values
-- **THEN** every group in the dialog is closed and empty, and the Remarks box is empty
+- **THEN** every group in the dialog is closed and empty, its debit date included, and the Remarks box is empty
 
 #### Scenario: A settled return's method is fixed
 - **WHEN** an admin opens Return to signing… on a case whose state return was e-filed and accepted

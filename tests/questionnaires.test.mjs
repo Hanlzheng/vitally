@@ -11,6 +11,7 @@ import {
   LOCAL_TYPES,
   SIGN_METHODS,
   todayIso,
+  debitDateDefault,
 } from "../src/questionnaires.mjs";
 
 const invalid = (error) => error.code === "VALIDATION";
@@ -272,4 +273,29 @@ test("goOverPrefill counts an incoming email as other", () => {
 test("goOverPrefill uses the New York date", () => {
   const got = goOverPrefill([entry({ contactedAt: "2026-10-15T02:30:00Z" })]);
   assert.equal(got.wentOverOn, "2026-10-14");
+});
+
+test("the debit date starts a week after New York's today", () => {
+  assert.equal(debitDateDefault(Date.parse("2026-10-20T02:30:00Z")), "2026-10-26"); // still 10/19 in New York
+  assert.equal(debitDateDefault(Date.parse("2026-10-20T04:30:00Z")), "2026-10-27");
+  assert.equal(debitDateDefault(Date.parse("2026-10-28T16:00:00Z")), "2026-11-04"); // the clocks change on 11/1
+  assert.equal(debitDateDefault(Date.parse("2026-12-29T15:00:00Z")), "2027-01-05");
+});
+
+test("a debit date alone is an empty Exit Form group", () => {
+  assert.deepEqual(
+    exitFormFrom({ "federal.debitOn": "2026-10-26", "state.debitOn": "2026-10-26", "local.SIT.debitOn": "2026-10-26" }),
+    { federal: null, state: null, local: [] },
+  );
+  assert.throws(() => exitFormFrom({ "federal.debitOn": "2026-10-26", "federal.amount": "10" }), /Federal: choose E-file or Paper/);
+});
+
+test("a refusal names its question in the form's words", () => {
+  const says = (build, message) => assert.throws(build, (error) => invalid(error) && error.message === message, message);
+  const prep = (over) => () => preparerQuestionnaire({ ...PREPARER_FORM, ...over });
+  says(prep({ confirmedBy: "" }), "Choose who confirmed the intake.");
+  says(prep({ confirmedBy: "other" }), "Enter the name of the person who confirmed the intake.");
+  says(prep({ confirmedMethod: "" }), "Choose the way of interviewing.");
+  says(prep({ shadedPartsCompleted: "" }), "Tick that the shaded area of the 13614-C is completed.");
+  says(() => reviewerQuestionnaire({ ...REVIEWER_FORM, wentOver: "" }, "online"), "Say whether you went over the return.");
 });

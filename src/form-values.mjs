@@ -39,9 +39,15 @@ export function formValuesWithLists(form, data = new FormData(form)) {
 
 export const isCheckable = (field) => field?.type === "checkbox" || field?.type === "radio";
 
-// The fields "Clear this section" empties: a hidden input (a settled return's
+// The fields "Clear this section" clears: a hidden input (a settled return's
 // fixed method) is not something the volunteer typed, so it stays.
 export const clearableFields = (fields) => [...fields].filter((field) => field?.type !== "hidden");
+
+// Unticks a choice; puts any other box back to what it was drawn with.
+export function clearField(field) {
+  if (isCheckable(field)) field.checked = false;
+  else field.value = field.defaultValue ?? "";
+}
 
 // What the last redraw drew. A select has no defaultValue: it is the option
 // marked `selected`, or the first one, as the browser shows it.

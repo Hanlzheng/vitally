@@ -7,12 +7,12 @@ What a return's hand-offs between preparer and reviewer record. A preparer answe
 
 ### Requirement: Sending a return to review requires the preparer questionnaire
 `SUBMIT_REVIEW` and `RESUBMIT_REVIEW` SHALL each carry a preparer questionnaire. The database SHALL refuse the action with `VALIDATION` unless all four answers are valid, and a refused action SHALL change nothing: no stage move, no new preparation version, no stored answer, no history line. The answers are:
-1. who confirmed the intake information with the preparer: `client`, `spouse` or `other`. `other` SHALL require a name of 1 to 120 characters, and the name SHALL be absent otherwise. How they confirmed it: `phone`, `in_person`, `text`, `email` or `video`;
-2. "I have completed the shaded parts of the 13614-C", which SHALL be true;
-3. "Filing – PA State return: State Forgiveness set to Y", which SHALL be true on every case;
-4. the date the return was marked ready to review in TaxSlayer (TSO), a calendar date with no time.
+1. "Intake confirmed by", who confirmed the intake information with the preparer: `client`, `spouse` or `other`. `other` SHALL require a name of 1 to 120 characters, and the name SHALL be absent otherwise. "Way of interviewing", how they confirmed it: `phone`, `in_person`, `text`, `email` or `video`;
+2. "Shaded area of the 13614-C completed", which SHALL be true;
+3. "PA State return: State Forgiveness set to Y", which SHALL be true on every case;
+4. "Date ready for review in TaxSlayer", the date the return was marked ready to review in TaxSlayer (TSO), a calendar date with no time.
 
-The form SHALL sit inline in "Your next step", never in a dialog, and SHALL fill in today's date for answer 4. `RESUBMIT_REVIEW` SHALL still require its `resolution` text. A payload with any key outside these SHALL be refused.
+The form SHALL ask them under the quoted labels, and SHALL label the name "Name". It SHALL sit inline in "Your next step", never in a dialog, and SHALL fill in today's date for answer 4. `RESUBMIT_REVIEW` SHALL still require its `resolution` text. A payload with any key outside these SHALL be refused.
 
 #### Scenario: A complete questionnaire sends the return to review
 - **WHEN** the case's preparer, on a case at Filing in progress (preparing), answers client / phone, ticks both confirmations, keeps today's date and records that preparation is complete
@@ -58,13 +58,13 @@ The system SHALL store one preparer questionnaire per case and preparation versi
 
 ### Requirement: Approving a review requires the reviewer questionnaire
 `APPROVE_REVIEW` SHALL carry a reviewer questionnaire. The database SHALL refuse the approval with `VALIDATION`, changing nothing, unless:
-1. the date the return was marked completed in TaxSlayer (TSO) is given;
-2. PA forgiveness (Schedule SP) is `eligible` or `not_eligible`;
-3. "Did you go over the return with the taxpayer/spouse" is yes or no. When yes, the date gone over SHALL be given, and how (`in_person`, `phone`, `video` or `other`) MAY be given. When no, neither SHALL be present;
-4. how the client will sign Form 8879 is `portal` (e-sign in the TaxSlayer Customer Portal) or `in_person`;
+1. "Date completed in TaxSlayer", the date the return was marked completed in TaxSlayer (TSO), is given;
+2. "PA forgiveness (Schedule SP)" is `eligible` or `not_eligible`;
+3. "Went over the return?" is yes or no. When yes, "Date", the date gone over, SHALL be given, and "How" (`in_person`, `phone`, `video` or `other`) MAY be given. When no, neither SHALL be present;
+4. "Way to sign Form 8879" is `portal` ("E-sign", in the TaxSlayer Customer Portal) or `in_person` ("In person");
 5. an appointment to sign, a date and time to the minute, is given when answer 4 is `in_person` and the case's intake answer `service` is not `same_day`, and is absent otherwise.
 
-Remarks SHALL be optional free text of at most 2000 characters. On a case at Review in progress (`reviewing`), the form SHALL sit inline in "Your next step", directly above the Approve button, never in a dialog. It SHALL fill in today's date for answer 1.
+The form SHALL ask them under the quoted labels. Remarks SHALL be optional free text of at most 2000 characters. On a case at Review in progress (`reviewing`), the form SHALL sit inline in "Your next step", directly above the Approve button, never in a dialog. It SHALL fill in today's date for answer 1.
 
 #### Scenario: A complete reviewer questionnaire approves the review
 - **WHEN** the case's reviewer gives today's date, eligible, yes with today's date and phone, and portal, and approves
@@ -95,7 +95,11 @@ When the reviewer form opens, it SHALL look in the case's contact log for entrie
 - the date is that contact time's date in America/New_York;
 - how is in person, phone or video for those methods, and other for text or email.
 
-A reached contact for any other purpose, or a go-over contact with any other outcome, SHALL prefill nothing. The reviewer SHALL be able to change every prefilled answer, and the database SHALL check a prefilled answer exactly like a typed one.
+If there is none, the date SHALL start at the current date in America/New_York, and going over the return and how SHALL start unanswered. A reached contact for any other purpose, or a go-over contact with any other outcome, SHALL NOT count.
+
+When a reached go-over contact is logged while the form is open, a starting date the reviewer has not changed SHALL become that contact's date, with yes and how filled in as above. Whatever the reviewer already answered or changed SHALL stay.
+
+A starting date the reviewer has not changed SHALL NOT count as unsaved input when they leave the case page. The date SHALL be sent only when the answer is yes. The reviewer SHALL be able to change every prefilled answer, and the database SHALL check a prefilled answer exactly like a typed one.
 
 #### Scenario: A logged go-over call prefills yes
 - **WHEN** the case's contact log holds an outgoing phone call on 10/14/2026 at 3:05 PM, purpose go over tax return, outcome reached, and the reviewer opens the approval form
@@ -111,14 +115,34 @@ A reached contact for any other purpose, or a go-over contact with any other out
 
 #### Scenario: Another purpose prefills nothing
 - **WHEN** the only reached contact has purpose request documents, and another go-over call has outcome no answer
-- **THEN** going over the return, its date and how start unanswered
+- **THEN** going over the return and how start unanswered, and the date holds today's date in New York
+
+#### Scenario: The starting date is New York's
+- **WHEN** the log holds no reached go-over contact, and the reviewer opens the approval form at 10:30 PM on 10/19/2026 in New York, when it is already 10/20 in UTC
+- **THEN** the date holds 2026-10-19
+
+#### Scenario: A contact logged while the form is open
+- **WHEN** the approval form is open with its starting date unchanged, and a reached go-over phone call of 10/17/2026 is logged
+- **THEN** the form shows yes, 2026-10-17 and Phone
+
+#### Scenario: A changed date stays when a contact is logged
+- **WHEN** the reviewer has changed the date to 2026-10-18, and a reached go-over phone call of 10/17/2026 is then logged
+- **THEN** the date still holds 2026-10-18
+
+#### Scenario: The starting date is not unsaved input
+- **WHEN** the reviewer opens the approval form, changes nothing and leaves the case page
+- **THEN** ViTally does not ask "Leave without saving?"
+
+#### Scenario: No with the starting date
+- **WHEN** the reviewer answers no and leaves the starting date as it is
+- **THEN** the approval is accepted, and no go-over date is stored
 
 ### Requirement: The sign-8879 answer defaults from the client's service
 The reviewer form SHALL preselect answer 4 from the case's intake answer `service`: `same_day` SHALL preselect in person, `online` SHALL preselect the Customer Portal, and `drop_off` or no answer SHALL preselect nothing. The reviewer SHALL be able to choose either option on any case. The database SHALL accept either for any `service`.
 
 #### Scenario: Online defaults to the Customer Portal
 - **WHEN** the reviewer opens the approval form on a case whose `service` is `online`
-- **THEN** "E-sign in the TaxSlayer Customer Portal" is selected
+- **THEN** "E-sign" is selected
 
 #### Scenario: Drop-off has no default
 - **WHEN** the reviewer opens the approval form on a case whose `service` is `drop_off`
@@ -131,7 +155,9 @@ The reviewer form SHALL preselect answer 4 from the case's intake answer `servic
 ### Requirement: The reviewer questionnaire records the Exit Form results
 The reviewer questionnaire SHALL hold three optional Exit Form groups: Federal, State, and Local (the form's "Other Tax"). Federal and State SHALL appear at most once each. Local SHALL accept up to five entries, at most one per type. A group that is present SHALL have a filing method (`efile` or `paper`) and a result (`refund`, `owe` or `none`).
 
-In the form, Federal, State and each Local type SHALL be a collapsible group, closed until the reviewer opens it. A group the reviewer filled in SHALL stay open when the form is shown again after a refusal. Each group SHALL have a "Clear this section" button that empties every field in that group, so a group filled in by mistake can be left out again.
+In the form, Federal, State and each Local type SHALL be a collapsible group, closed until the reviewer opens it. A group the reviewer filled in SHALL stay open when the form is shown again after a refusal. Each group's debit date SHALL start at the current date in America/New_York plus seven days, and the reviewer SHALL be able to change it. Each group SHALL have a "Clear this section" button that empties every other field in that group and puts its debit date back to that starting date, so a group filled in by mistake can be left out again.
+
+A starting debit date SHALL NOT count as an answer: by itself it SHALL NOT open its group, put the group into the questionnaire, or count as unsaved input when the reviewer leaves the case page. A debit date SHALL be sent only for an amount owed by direct debit.
 
 A refund or an amount owed SHALL carry an amount from 0.00 to 999,999.99 with at most two decimal places. A result of `none` SHALL carry no amount. A refund SHALL say direct deposit or check. An amount owed SHALL say direct debit, with a debit date, or mail check.
 
@@ -149,7 +175,7 @@ The Exit Form SHALL store only the payment method (direct deposit, check, direct
 
 #### Scenario: A group chosen by mistake can be cleared
 - **WHEN** the reviewer picks "Paper" in the Local EET group by mistake and presses its "Clear this section" button
-- **THEN** every field in that group is empty again, and approving with no other Exit Form group is accepted
+- **THEN** every field in that group is empty again except its debit date, which holds its starting date, and approving with no other Exit Form group is accepted
 
 #### Scenario: A refund needs its amount and how it is paid
 - **WHEN** the Federal group says e-file and refund with no amount
@@ -170,6 +196,22 @@ The Exit Form SHALL store only the payment method (direct deposit, check, direct
 #### Scenario: A direct debit needs its date
 - **WHEN** the State group says owe 45.50 by direct debit with no debit date
 - **THEN** the database refuses the approval with `VALIDATION`
+
+#### Scenario: The debit date starts a week from today
+- **WHEN** the reviewer opens the approval form at 10:30 PM on 10/19/2026 in New York, when it is already 10/20 in UTC, and chooses Owe and Direct debit in the State group
+- **THEN** its debit date holds 2026-10-26, and the reviewer can change it
+
+#### Scenario: Untouched groups stay out
+- **WHEN** the reviewer opens the approval form and fills in no Exit Form group
+- **THEN** every group is closed, leaving the case page does not ask "Leave without saving?", and an approval stores no group
+
+#### Scenario: Clearing puts the debit date back
+- **WHEN** the reviewer changes the debit date of the State group and presses its "Clear this section" button
+- **THEN** its debit date holds the starting date again
+
+#### Scenario: A refund stores no debit date
+- **WHEN** the reviewer approves with a Federal group of e-file and a refund of 120.00 by check
+- **THEN** the stored Federal group has no debit date
 
 ### Requirement: An approval with a questionnaire settles the review-contact step
 An approval that carries a reviewer questionnaire SHALL NOT leave the review's client-contact step pending, so no one else is asked to contact the client:
@@ -234,7 +276,9 @@ The preparer questionnaire SHALL be accepted only from the case's preparer, and 
 ### Requirement: Staff see the answers on the case page, and clients never do
 Every staff member who can open a case SHALL see, in its Case details' review, the preparer answers for each preparation version and the reviewer answers for each approved attempt. A version or attempt with no stored questionnaire SHALL read "No questionnaire was recorded for this version."
 
-While a case is at Review in progress (`reviewing`) and its current version is not its first, "Your next step" SHALL show the reviewer the previous preparer answers next to the current ones, and SHALL mark each answer that changed.
+The answers SHALL be named in the forms' words: "Intake confirmed by", "Way of interviewing", "Shaded area of the 13614-C completed", "PA State return: State Forgiveness set to Y", "Date ready for review in TaxSlayer", "Date completed in TaxSlayer", "PA forgiveness", "Went over the return" and "Way to sign Form 8879".
+
+While a case is at Review in progress (`reviewing`) and its current version is not its first, "Your next step" SHALL show the reviewer the previous preparer answers next to the current ones, under the same names, and SHALL mark each answer that changed.
 
 A client session SHALL be able to read neither questionnaire table: row-level security SHALL return no rows to an applicant, and the client adapter SHALL never request them. The client SHALL learn only how and when they will sign (capability `case-lifecycle`), never an answer, amount or payment method.
 
@@ -244,7 +288,7 @@ A client session SHALL be able to read neither questionnaire table: row-level se
 
 #### Scenario: The reviewer compares two submissions
 - **WHEN** the reviewer opens a resubmitted case at Review in progress whose confirmation method changed from phone to in person
-- **THEN** "Your next step" shows both versions' answers side by side, with the method marked as changed
+- **THEN** "Your next step" shows both versions' answers side by side, with "Way of interviewing" marked as changed
 
 #### Scenario: A client session reads nothing
 - **WHEN** a signed-in applicant selects from `preparer_questionnaires` and `reviewer_questionnaires` for their own case
