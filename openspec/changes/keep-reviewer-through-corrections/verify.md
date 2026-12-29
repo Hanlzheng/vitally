@@ -108,4 +108,10 @@ Archive does the sync (CLAUDE.md lifecycle step 8). `/opsx:sync` was not run.
 - [x] ⚠️ PASS WITH WARNINGS: the two notes in section 4. Neither blocks.
 - [ ] ❌ FAIL
 
-**Next:** wait for Hailey. Then the retrospective, the archive and the pull request. 074 goes to the hosted database before the site is deployed.
+**Update 2026-12-28:** Hailey accepted both warnings. After this report, on the branch:
+- `main` (5ad8cf4, with #336, #337 and #338) was merged in `b1cc1a5`. Its migrations end at 075, so this change's migration is now **076**. Where this report says 074, read 076. Only the number and the comments that carry it changed, and 074 and 075 on `main` re-create none of its seven functions.
+- `cc98f54` fixes the reviewer's page: "Approve this review" covered the note below it by 7 px where the two buttons sit side by side. Measured in Chromium with the page's own renderer and stylesheet: the gap was -7 px at 720 and 1280 px, and is now 10 px at 390, 720 and 1280 px.
+- `npm test`: 3416 of 3416. `build:hant -- --check` passed, and `build:intake` left nothing to commit.
+- The CI run above is on the code before this merge. The full run on the final commit is linked in the pull request.
+
+**Next, as written on 2026-12-27:** wait for Hailey. Then the retrospective, the archive and the pull request. 074 goes to the hosted database before the site is deployed.
