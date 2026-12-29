@@ -1097,7 +1097,7 @@ test("app.mjs: the switch, the saved language, other tabs, and the document's la
   assert.doesNotMatch(app, /await loadHant\(\)/, "nothing awaits the map without a timeout");
   assert.match(
     app,
-    /async function viewDraft\(form, by, kind = "13614c"\) \{[\s\S]{0,2000}if \(kind !== "14446" && form === "zh-t"\) await loadHantWithin\(\{ hantReady, loadHant \}, HANT_START_TIMEOUT_MS\);\s*const fields = \(kind === "14446" \? draft14446Fields : draftFields\)\(/,
+    /async function viewDraft\(form, by, kind = "13614c"\) \{[\s\S]{0,2500}if \(kind !== "14446" && form === "zh-t"\) await loadHantWithin\(\{ hantReady, loadHant \}, HANT_START_TIMEOUT_MS\);\s*const fields = \(kind === "14446" \? draft14446Fields : draftFields\)\(/,
   );
   // Startup waits five seconds at most for a saved 繁體's map, and the draft as long.
   assert.match(app, /const HANT_START_TIMEOUT_MS = 5000;/);
@@ -1238,6 +1238,22 @@ test("a lost case's unsent entries and draft link go, and nothing else", () => {
   assert.match(forget, /for \(const id of \[\.\.\.formDrafts\.keys\(\)\]\)\s+if \(!root\.querySelector\(`#\$\{CSS\.escape\(id\)\}`\)\) formDrafts\.delete\(id\);/);
   assert.match(forget, /draftOffers\.follow\(null\);/);
   assert.match(app, /function restoreFormDrafts\(\) \{\s+dropStaleCloseConfirmation\(\);\s+forgetLostDrafts\(\);/);
+});
+
+test("a draft built for a case that is no longer open closes its tab and offers nothing", () => {
+  const app = appSource();
+  const draft = app.slice(app.indexOf("async function viewDraft("), app.indexOf("// ---- leaving Add a case"));
+  assert.match(draft, /const left = \(\) => \{\s+if \(caseId === null \|\| controller\.getState\(\)\.savedCase\?\.id === caseId\) return false;\s+waiting\.done\(\);\s+tab\?\.close\(\);\s+return true;\s+\};/);
+  // After the build, before the draft has an address; and before a failure is said.
+  assert.match(draft, /fileName: fields\.fileName,\s+\}\);\s+if \(left\(\)\) return;\s+const url = URL\.createObjectURL/);
+  assert.match(draft, /\} catch \(error\) \{\s+waiting\.done\(\);\s+if \(left\(\)\) return;/);
+});
+
+test("a contact's write that ended with a sign-out confirms nothing", () => {
+  const app = appSource();
+  const submit = app.slice(app.indexOf("async function submitContact("), app.indexOf("async function copyContacts("));
+  assert.match(submit, /if \(!\(await controller\.logContact\(caseId, entry, followupId \|\| null\)\)\) return;/);
+  assert.match(submit, /if \(!\(await controller\.editContact\(contactId, entry\)\)\) return;/);
 });
 
 test("a repeat of a help request's or a contact's write says what the write says", () => {

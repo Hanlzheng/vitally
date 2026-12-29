@@ -1949,7 +1949,8 @@ if (!config?.configured) {
     const entry = contactEntryFromForm(values);
     const { caseId, followupId, contactId } = form.dataset;
     if (!contactId) {
-      await controller.logContact(caseId, entry, followupId || null);
+      // Null: the person signed out while it was out.
+      if (!(await controller.logContact(caseId, entry, followupId || null))) return;
       // The form stays (it is the tab's, or the task's): back to its defaults.
       clearFormDrafts(form);
       render();
@@ -1957,7 +1958,7 @@ if (!config?.configured) {
       return;
     }
     try {
-      await controller.editContact(contactId, entry);
+      if (!(await controller.editContact(contactId, entry))) return;
     } catch (error) {
       // The newest version is on screen now; what was typed over the old one
       // is not put back over it.
@@ -2366,9 +2367,17 @@ if (!config?.configured) {
       return;
     }
     const waiting = waitingTab(tab, kind, (mb) => t("draft.preparing_fonts", { mb }, screenLang()));
+    const caseId = controller.getState().savedCase?.id ?? null;
+    // The case was closed while its draft was being made (it may be somebody
+    // else's now): nothing opens, and nothing is said over what the page says.
+    const left = () => {
+      if (caseId === null || controller.getState().savedCase?.id === caseId) return false;
+      waiting.done();
+      tab?.close();
+      return true;
+    };
     try {
       const state = controller.getState();
-      const caseId = state.savedCase?.id ?? null;
       const userId = signedInUserId();
       const reference = state.savedCase?.reference ?? "";
       const now = new Date();
@@ -2395,6 +2404,7 @@ if (!config?.configured) {
         PDFLib, fontkit: PDFLib.fontkit, formBytes, fontFiles, fields,
         stamp: fields.stamp, fileName: fields.fileName,
       });
+      if (left()) return;
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       // Revoked a minute on; a link offered below goes with it.
       draftOffers.keep(url);
@@ -2410,6 +2420,7 @@ if (!config?.configured) {
       controller.clearError("DRAFT");
     } catch (error) {
       waiting.done();
+      if (left()) return;
       if (tab && !tab.closed) writeTab(tab, t("draft.failed", {}, screenLang()), kind);
       if (by !== signedInUserId()) return;
       // A draft that couldn't be built is an error: the banner, with Try again.

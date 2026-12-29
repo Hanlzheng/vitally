@@ -875,8 +875,10 @@ export function createController({
 
   // The cases this window has a write out for (a count each). A case that goes
   // meanwhile goes quietly: the write's own outcome says what happened.
-  // `landedOn` is the case whose write landed last, until it is read again:
-  // its re-read may have failed, and the case then be found gone later.
+  // `landedOn` names the case whose write landed last (one object per write),
+  // until the case, or a list that still has it as the person's own, is read
+  // again: that read may have failed, and the case then be found gone later.
+  // Only a read that started after the write landed says so.
   const ownWrites = new Map();
   let landedOn = null;
   function holdWrite(caseId) {
@@ -891,7 +893,10 @@ export function createController({
       else ownWrites.delete(caseId);
     };
   }
-  const writtenHere = (caseId) => ownWrites.has(caseId) || (landedOn !== null && landedOn === caseId);
+  const writtenHere = (caseId) => ownWrites.has(caseId) || (landedOn !== null && landedOn.caseId === caseId);
+  function noteLanded(caseId) {
+    if (volunteerWindow() && caseId && state.selectedCaseId === caseId) landedOn = { caseId };
+  }
 
   // The case an error on screen is about. Losing that case replaces it: the
   // refusal no longer says anything the person can act on.
@@ -929,7 +934,7 @@ export function createController({
       pendingAction && !pendingAction.save && pendingAction.action.caseId === id && state.retryable && !localRetry
         ? { pendingAction, error: state.error }
         : null;
-    const unknown = state.error && lastUnanswered?.caseId === id ? lastUnanswered : null;
+    const unknown = lastUnanswered?.caseId === id && saysUnanswered() ? lastUnanswered : null;
     clearSelection({ byItself: true });
     state.cases = state.cases.filter((record) => record?.id !== id || record.waitingOnly);
     if (inDialog) {
@@ -981,13 +986,18 @@ export function createController({
   // press sends that very request again, and the stored receipt answers it
   // (as `pendingLabelWrites` does for labels). `lastUnanswered` is the one
   // said last: once what it was about has left this window there is nothing
-  // to press again, so Try again sends it.
+  // to press again, so Try again sends it, as long as its own failure is the
+  // one on screen.
+  // A write is kept only until a later one on the same thing (`thing`: a
+  // contact, a help request) is answered. After that its receipt says what
+  // was stored then, not what is stored now.
   const unansweredWrites = new Map();
   let lastUnanswered = null;
   function answered(write) {
-    unansweredWrites.delete(write.key);
-    if (lastUnanswered === write) lastUnanswered = null;
+    for (const [key, kept] of [...unansweredWrites]) if (kept.thing === write.thing) unansweredWrites.delete(key);
+    if (lastUnanswered?.thing === write.thing) lastUnanswered = null;
   }
+  const saysUnanswered = () => state.error !== null && state.error === lastUnanswered?.failure;
   function noteUnanswered(write) {
     unansweredWrites.set(write.key, write);
     lastUnanswered = write;
@@ -998,8 +1008,8 @@ export function createController({
     keepFailure(write.caseId);
     setLocalRetry(async () => {
       try {
-        await write.send(write);
-        return write.done;
+        // Null: the person signed out meanwhile.
+        return (await write.send(write)) ? write.done : null;
       } catch {
         return null; // said on screen
       }
@@ -1015,7 +1025,7 @@ export function createController({
     if (!gone.some((record) => record.id === state.savedCase?.id))
       state.openPanels = state.openPanels.filter((panel) => !entries.includes(panel));
     const open = state.dialog === CHASE_DIALOG ? gone.find((record) => record.id === state.dialogContext?.caseId) : null;
-    const unknown = state.error && gone.some((record) => record.id === lastUnanswered?.caseId) ? lastUnanswered : null;
+    const unknown = saysUnanswered() && gone.some((record) => record.id === lastUnanswered.caseId) ? lastUnanswered : null;
     if (!open && !unknown) return;
     if (open) {
       state.dialog = null;
@@ -1030,7 +1040,7 @@ export function createController({
   // The same for a help request that left while its answer is unknown.
   function noteHelpGone() {
     const write = lastUnanswered;
-    if (!write?.itemId || !state.error || itemOf(write.itemId)) return;
+    if (!write?.itemId || !saysUnanswered() || itemOf(write.itemId)) return;
     if (state.dialogContext?.itemId === write.itemId) {
       state.dialog = null;
       state.dialogContext = null;
@@ -1473,6 +1483,7 @@ export function createController({
   const loadList = readInTurn(async () => {
     const span = workSpan;
     const read = listOrder.start();
+    const landed = landedOn;
     const volunteer = volunteerWindow();
     const [cases, waiting, owing] = await Promise.all([
       store.listCases({ person: state.principal }),
@@ -1485,6 +1496,7 @@ export function createController({
     state.cases = waiting.length
       ? [...cases, ...waiting.filter((entry) => !own.has(entry.caseId)).map(waitingRecord)]
       : cases;
+    if (landed && landedOn === landed && ownRecord(landed.caseId)) landedOn = null;
     const chased = state.documentsWaiting;
     state.documentsWaiting = owing.map(documentsRecord);
     noteChaseGone(chased);
@@ -1540,8 +1552,18 @@ export function createController({
     workSpan += 1;
     if (sawAll && volunteerWindow()) {
       const me = state.principal.personId;
+      // The case a dialog is about. The leave dialogs name where to go next.
+      const context = state.dialog && !state.dialog.startsWith("leave-") ? state.dialogContext : null;
+      const about = context?.caseId ?? itemOf(context?.itemId)?.caseId ?? null;
       state.cases = state.cases.filter((record) => record?.preparerId === me || record?.reviewerId === me);
       state.assistance = state.assistance.filter((item) => item?.assigneeId === me && item.status === "assigned");
+      // The open case is read again below, and takes its dialog along.
+      if (about && about !== state.selectedCaseId && !ownRecord(about) && !state.assistance.some((item) => item.caseId === about)) {
+        state.dialog = null;
+        state.dialogContext = null;
+        state.accessLosses += 1;
+        sayLost(CASE_LOST, about);
+      }
       show();
     }
     try {
@@ -1600,9 +1622,10 @@ export function createController({
 
   const rereadOpenCase = readInTurn(async () => {
     const asked = opening;
+    const landed = landedOn;
     const next = await readCase(state.selectedCaseId);
     if (opening !== asked) return;
-    landedOn = null;
+    if (landedOn === landed) landedOn = null;
     applyCase(next);
     noteConnected();
     // It had failed to open, and here it is: that failure goes with it.
@@ -5345,7 +5368,7 @@ export function createController({
     }
     let record;
     try {
-      record = await store.getCase(state.officeDraftCaseId);
+      record = await readCase(state.officeDraftCaseId);
       noteConnected();
     } catch (error) {
       if (!stillHere()) return "left";
@@ -5774,7 +5797,7 @@ export function createController({
       }
       // The action is done. A re-read that fails afterwards is a stale view,
       // never a failed action, and must not put the envelope back in hand.
-      if (volunteerWindow() && state.selectedCaseId === action.caseId) landedOn = action.caseId;
+      noteLanded(action.caseId);
       await refresh();
       release();
       if (signOuts !== generation) return null;
@@ -6030,7 +6053,7 @@ export function createController({
     const asked = opening;
     let latest;
     try {
-      latest = await store.getCase(state.selectedCaseId);
+      latest = await readCase(state.selectedCaseId);
     } catch (error) {
       if (opening !== asked) return false;
       throw error;
@@ -6365,6 +6388,7 @@ export function createController({
       throw refuse("NOT_FOUND", "This request is no longer on screen.");
     return await sendAssistance({
       key,
+      thing: `help:${item.id}`,
       itemId: item.id,
       caseId: item.caseId ?? null,
       request: {
@@ -6394,7 +6418,7 @@ export function createController({
       answered(write);
       state.busy = false;
       noteConnected();
-      if (volunteerWindow() && caseId && state.selectedCaseId === caseId) landedOn = caseId;
+      noteLanded(caseId);
       try {
         await loadAssistance();
         // A claimed request brings its case along, and a resolved one may take
@@ -6455,11 +6479,12 @@ export function createController({
   // person's to read: their list is read again instead, and a refusal means
   // the client may have left it. A write whose answer never came is kept and
   // sent again unchanged (`unansweredWrites`).
-  async function runContactWrite({ key, caseId, make, store: storeIt, done, rereadList = false }) {
+  async function runContactWrite({ key, thing = key, caseId, make, store: storeIt, done, rereadList = false }) {
     const kept = unansweredWrites.get(key);
     if (kept) return await sendContact(kept);
     return await sendContact({
       key,
+      thing,
       caseId,
       request: make(),
       store: storeIt,
@@ -6486,7 +6511,7 @@ export function createController({
       answered(write);
       state.busy = false;
       noteConnected();
-      if (volunteerWindow() && state.selectedCaseId === caseId) landedOn = caseId;
+      noteLanded(caseId);
       try {
         if (chase) {
           await loadList();
@@ -6540,14 +6565,20 @@ export function createController({
   // A write whose answer never came (UNKNOWN_OUTCOME) may have landed, so the
   // same write pressed again sends that very request with its action id; the
   // stored receipt answers instead of a second write. Any other outcome
-  // forgets it.
-  const pendingLabelWrites = new Map();
+  // forgets it, and every write kept for the same `things`: a label on a
+  // case, or a label's own name and color. A new label is among those, since
+  // any save may be of the label a lost create made.
+  const pendingLabelWrites = new Map(); // key -> { request, thing }
 
-  const labelRequest = (key, make) => pendingLabelWrites.get(key) ?? make();
+  const keptLabelRequest = (key) => pendingLabelWrites.get(key)?.request ?? null;
+  const NEW_LABEL = "save:new";
 
   // One label write, shaped like `runContactWrite`: a refusal is shown and
   // thrown, and a CONFLICT re-reads the labels first.
-  async function runLabelWrite(key, request, write) {
+  async function runLabelWrite(key, things, request, write) {
+    const settle = () => {
+      for (const [kept, { thing }] of [...pendingLabelWrites]) if (things.includes(thing)) pendingLabelWrites.delete(kept);
+    };
     state.busy = true;
     state.error = null;
     dropRowRetry();
@@ -6555,11 +6586,11 @@ export function createController({
     let result;
     try {
       result = await write(request);
-      pendingLabelWrites.delete(key);
+      settle();
     } catch (error) {
       state.busy = false;
-      if (UNKNOWN_OUTCOME.includes(error?.code)) pendingLabelWrites.set(key, request);
-      else pendingLabelWrites.delete(key);
+      if (UNKNOWN_OUTCOME.includes(error?.code)) pendingLabelWrites.set(key, { request, thing: things[0] });
+      else settle();
       noteFailure(error);
       if (error?.code === "CONFLICT") await loadList().catch(() => {});
       if (error?.code === "NOT_FOUND" && volunteerWindow() && request.caseId) await afterCaseRefusal(request.caseId);
@@ -6653,14 +6684,15 @@ export function createController({
   }
 
   async function toggleCaseLabel(caseId, labelId, on) {
-    const key = `toggle:${caseId}:${labelId}:${Boolean(on)}`;
-    const request = labelRequest(key, () => ({
+    const thing = `toggle:${caseId}:${labelId}`;
+    const key = `${thing}:${Boolean(on)}`;
+    const request = keptLabelRequest(key) ?? {
       actionId: newActionId(),
       caseId,
       labelId,
       on: Boolean(on),
-    }));
-    await runLabelWrite(key, request, (sent) => store.setCaseLabel(sent));
+    };
+    await runLabelWrite(key, [thing], request, (sent) => store.setCaseLabel(sent));
     await rereadAfterLabelWrite(caseId);
     show();
     return request;
@@ -6685,8 +6717,13 @@ export function createController({
     const caseId = state.labelMenu.caseId;
     const { labelId } = editing;
     state.labelMenu = { ...state.labelMenu, editing: { ...editing, name: trimmed, color } };
-    const key = `save:${labelId ?? "new"}:${trimmed}:${color}`;
-    if (!pendingLabelWrites.has(key)) {
+    const thing = labelId ? `save:${labelId}` : NEW_LABEL;
+    const key = `${thing}:${trimmed}:${color}`;
+    const expectedRevision = labelId ? editing.revision : null;
+    // Opened again on a newer label, the same words are a new save.
+    const kept = keptLabelRequest(key);
+    const again = kept?.expectedRevision === expectedRevision ? kept : null;
+    if (!again) {
       let problem = null;
       if (trimmed.length < 1 || trimmed.length > 24) problem = "A label name is 1 to 24 characters";
       else if (!LABEL_COLORS.includes(color)) problem = "Pick one of the colors";
@@ -6699,15 +6736,15 @@ export function createController({
       }
     }
     setLabelFormError(null);
-    const request = labelRequest(key, () => ({
+    const request = again ?? {
       actionId: newActionId(),
       labelId,
-      expectedRevision: labelId ? editing.revision : null,
+      expectedRevision,
       label: { name: trimmed, color },
-    }));
+    };
     let saved;
     try {
-      saved = await runLabelWrite(key, request, (sent) => store.saveLabel(sent));
+      saved = await runLabelWrite(key, [thing, NEW_LABEL], request, (sent) => store.saveLabel(sent));
     } catch (error) {
       // The labels were re-read on a CONFLICT; the form stays open and takes
       // the fresh revision, so the next save is judged against what is there now.
@@ -7467,11 +7504,15 @@ export function createController({
       (record?.contacts ?? []).some((item) => item?.id === contactId),
     );
     const key = `contact-edit:${contactId}:${JSON.stringify(entry)}`;
-    if (!holder && !unansweredWrites.has(key))
+    const kept = unansweredWrites.get(key);
+    if (!holder && !kept)
       throw refuse("NOT_FOUND", STAFF_CONTACT_GONE_MESSAGE);
     const contact = holder?.contacts.find((item) => item?.id === contactId);
+    // The contact on screen has moved since: the same words are a new edit.
+    if (kept && contact && Number(contact.revision) !== kept.request.expectedRevision) unansweredWrites.delete(key);
     return await runContactWrite({
       key,
+      thing: `contact:${contactId}`,
       caseId: holder?.id ?? null,
       make: () => ({
         actionId: newActionId(),

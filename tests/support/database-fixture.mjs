@@ -598,7 +598,10 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
     return item;
   };
   // The staff Case shape from src/contracts.mjs.
-  f.readStaffCase = (caseId) => f.staffStore().getCase(caseId);
+  f.readStaffCase = async (caseId) => {
+    const store = f.staffStore();
+    return await store.getCase(caseId, { person: await store.getPrincipal() });
+  };
   // Every column of every application row in the workspace, so an accepted
   // write cannot hide behind an unchanged row count. `f.snapshot` below covers
   // workspace setup (people, memberships, bindings) instead.

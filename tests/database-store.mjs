@@ -225,7 +225,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
     });
 
     await t.test("a staff case read adds the staff sections", async () => {
-      const staff = await office.getCase(caseId);
+      const staff = await office.getCase(caseId, { person: await office.getPrincipal() });
       for (const section of STAFF_SECTIONS)
         assert.ok(section in staff, section);
       assert.deepEqual(staff.participants, [f.preparerId]);
@@ -243,7 +243,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
       // last moved is not a work board.
       const isoish = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
       const before = await applicant.getCase(draft.caseId);
-      const staff = await office.getCase(caseId);
+      const staff = await office.getCase(caseId, { person: await office.getPrincipal() });
       for (const record of [before, staff])
         for (const field of ["createdAt", "updatedAt"]) {
           assert.equal(typeof record[field], "string", field);

@@ -769,10 +769,11 @@ export function createStore(client) {
       return await call("vitally_client_documents", { p_case_id: caseId });
     },
 
-    // `person` narrows a staff read the way `listCases` does: a case that is
-    // not their own is NOT_FOUND, the same answer as an absent one.
+    // A staff read says who asks (`person`), as `listCases` does: a case that
+    // is not their own is NOT_FOUND, the same answer as an absent one.
     async getCase(id, { person = null } = {}) {
       const staff = isStaffAccess(await alone(access));
+      if (staff) requirePerson(person);
       const rows = await alone(() => read(client.from("cases").select("*").eq("id", id)));
       const row = rows[0];
       // Absent, another workspace's and another applicant's case are one
@@ -785,7 +786,7 @@ export function createStore(client) {
         if (season != null && Number(row.season) !== season)
           throw createAppError({ code: "VT002" });
       }
-      if (staff && person && !seesAllCases(person)) {
+      if (staff && !seesAllCases(person)) {
         const working = person.personId != null && [row.preparer_id, row.reviewer_id].includes(person.personId);
         const own = row.season != null && (working || (await alone(() => helpedCaseIds(person))).includes(row.id));
         if (!own) throw createAppError({ code: "VT002" });

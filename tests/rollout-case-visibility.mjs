@@ -5,7 +5,7 @@ import { createStore } from "../src/supabase-store.mjs";
 import { createDatabaseFixture, PREPARER, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
 import { assign, helpItem, holdHelp, officeCase, officeWaiting, requestId } from "./support/case-visibility.mjs";
 
-// OpenSpec change limit-case-visibility (#162), design D5 and D8: the new site
+// OpenSpec change limit-case-visibility (#162), design D5 and D9: the new site
 // is deployed between two migrations, so it must show each person the same at
 // 077 (the read functions) as at 078 (the narrower access). CI's database job
 // runs this file at both. It is not one of the database suite's files
