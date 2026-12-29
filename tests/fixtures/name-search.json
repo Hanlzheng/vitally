@@ -31,5 +31,13 @@
   { "first": "Lena", "last": "Ortiz", "query": "ortiz, lena", "matches": true },
   { "first": "Lena", "last": "Ortiz", "query": "wei", "matches": false },
   { "first": "Lena", "last": null, "query": "lena", "matches": true },
-  { "first": null, "last": null, "query": "no", "matches": false }
+  { "first": null, "last": null, "query": "no", "matches": false },
+  { "first": "أحمد", "last": "علي", "query": "احمد", "matches": true },
+  { "first": "احمد", "last": "علي", "query": "أحمد", "matches": true },
+  { "first": "مُحَمَّد", "last": "علي", "query": "محمد", "matches": true },
+  { "first": "ณัฐ", "last": "สุข", "query": "ณฐ", "matches": true },
+  { "first": "ฐณ", "last": "สุข", "query": "ณัฐ", "matches": false },
+  { "first": "一", "last": "王", "query": "一〇", "matches": false },
+  { "first": "Νίκος", "last": "Παπάς", "query": "ΝΙΚΟΣ", "matches": true },
+  { "first": "İpek", "last": "Yılmaz", "query": "ipek", "matches": true }
 ]

@@ -29,9 +29,11 @@ const FORBIDDEN = "VT001";
 // `update_deletions` are left out: their rows are audience-scoped (drafts and
 // other roles' updates are hidden, and a delete record is readable only for a
 // short time), and database-posted-updates.mjs covers who reads them.
+// `case_access_signals` is left out too: a signal for one person is readable
+// only by that person, and database-case-visibility.mjs covers who reads them.
 const STAFF_READ_TABLES = [
   ...new Set([
-    ...SUBSCRIBED_TABLES.staff.filter((table) => !["posted_updates", "update_deletions"].includes(table)),
+    ...SUBSCRIBED_TABLES.staff.filter((table) => !["posted_updates", "update_deletions", "case_access_signals"].includes(table)),
     "filing_attempts",
     "filing_returns",
     "filing_notes",

@@ -31,6 +31,7 @@ const STAFF_ONLY_TABLES = [
   "filing_notes",
   "case_labels",
   "case_label_links",
+  "case_access_signals",
 ];
 
 const CASE_ROW = Object.freeze({
@@ -1524,6 +1525,7 @@ test("a subscription watches only the tables its principal may read", async () =
     "shifts",
     "schedule_settings",
     "check_ins",
+    "case_access_signals",
   ]);
   // The applicant's channel never names a staff-only table.
   for (const staffTable of STAFF_ONLY_TABLES)
@@ -1548,6 +1550,25 @@ test("a check_ins change also names whose check-in it is and its date, and nothi
   assert.deepEqual(seen, [
     { table: "check_ins", eventType: "INSERT", id: "ci-1", caseId: null, personId: "person-riley", date: "2027-02-06" },
   ]);
+  stop();
+});
+
+test("a case access signal is announced as an ordinary change that names no case and no person", async () => {
+  const seen = [];
+  const client = fakeClient({ access: "staff" });
+  const stop = createStore(client).subscribe({ onChange: (change) => seen.push(change) });
+  await settle();
+  const [channel] = client.channels;
+  channel.bindings
+    .filter((binding) => binding.filter.table === "case_access_signals" && binding.filter.event === "INSERT")
+    .forEach((binding) =>
+      binding.handler({
+        eventType: "INSERT",
+        new: { id: 41, workspace_id: "workspace-1", person_id: "person-riley", created_at: "2027-02-06T14:52:00Z" },
+        old: {},
+      }),
+    );
+  assert.deepEqual(seen, [{ table: "case_access_signals", eventType: "INSERT", id: 41, caseId: null }]);
   stop();
 });
 

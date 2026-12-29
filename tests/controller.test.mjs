@@ -10430,6 +10430,19 @@ test("a Realtime contact log change re-reads the case list, so a logged contact 
   controller.stop();
 });
 
+test("a case access signal re-reads the case list once, and nothing fails", async () => {
+  const store = workloadStore();
+  const { controller } = build({ store });
+  await controller.start();
+  store.records.delete("case-w2");
+  const reads = caseListReads(store);
+  await store.handlers.onChange({ table: "case_access_signals", eventType: "INSERT", id: 41, caseId: null });
+  assert.equal(caseListReads(store), reads + 1, "the list is re-read once");
+  assert.equal(controller.getState().cases.some((record) => record.id === "case-w2"), false);
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
 test("a contact logged in this window re-reads the case list as well as the case", async () => {
   const store = contactStore();
   const { controller } = build({ store });

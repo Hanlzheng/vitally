@@ -4,6 +4,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createDatabaseFixture, PREPARER, REVIEWER, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
+import { nameMatches } from "../src/case-names.mjs";
 
 // OpenSpec change limit-case-visibility (#162), migration 077: the five read
 // functions that return named fields only, the helpers that say whose case is
@@ -111,9 +112,10 @@ async function asUser(f, userId, text) {
     await f.sql("rollback");
   }
 }
-// The people a step signals, each once: null is everyone.
+// The people a step signals: null is everyone. signalRows gives every signal
+// in the order it was written, signalsOf each person once.
 const targets = (...people) => people.map((id) => id ?? "everyone").sort();
-async function signalsOf(f, step) {
+async function signalRows(f, step) {
   const { id: before } = await one(
     f,
     "select coalesce(max(id),0)::text as id from public.case_access_signals where workspace_id=$1",
@@ -121,11 +123,12 @@ async function signalsOf(f, step) {
   );
   await step();
   const { rows } = await f.sql(
-    "select distinct person_id from public.case_access_signals where workspace_id=$1 and id>$2",
+    "select person_id from public.case_access_signals where workspace_id=$1 and id>$2 order by id",
     [f.workspaceId, before],
   );
-  return targets(...rows.map((row) => row.person_id));
+  return rows.map((row) => row.person_id ?? "everyone");
 }
+const signalsOf = async (f, step) => [...new Set(await signalRows(f, step))].sort();
 
 test("case visibility: the read functions, the helpers and the signals", async (t) => {
   const f = await createDatabaseFixture();
@@ -208,6 +211,32 @@ test("case visibility: the read functions, the helpers and the signals", async (
       assert.equal(await since(f.preparer, caseId), returned);
 
       assert.equal(await since(f.reviewer, handed), await eventTime(f, handed, "SUBMIT_REVIEW"));
+
+      // A case with no such event counts from its last change.
+      const bare = await quickCase(f, { stage: "preparation_ready" });
+      const { events } = await one(f, "select count(*)::int as events from public.case_events where case_id=$1", [bare]);
+      assert.equal(events, 0);
+      await f.sql("update public.cases set updated_at=now()-interval '3 days' where id=$1", [bare]);
+      const { updated_at: changed } = await one(f, "select updated_at from public.cases where id=$1", [bare]);
+      assert.equal(await since(f.preparer, bare), millis(changed));
+      await f.sql("delete from public.cases where id=$1", [bare]);
+    });
+
+    await t.test("a case resubmitted straight to its reviewer signals them and everyone, and waits for nobody", async () => {
+      const caseId = await f.preparedCase();
+      await f.act(reviewer2.client, caseId, "CLAIM_REVIEW", {});
+      await f.act(reviewer2.client, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+      // The hand-over clears the reviewer (them, then everyone: it waits for
+      // review), and giving it back takes it out of the list (everyone).
+      assert.deepEqual(
+        await signalRows(f, () =>
+          f.act(f.preparer, caseId, "RESUBMIT_REVIEW", { questionnaire: PREPARER, resolution: "Corrected." }),
+        ),
+        [reviewer2.personId, "everyone", "everyone"],
+      );
+      const row = await one(f, "select stage,reviewer_id from public.cases where id=$1", [caseId]);
+      assert.deepEqual(row, { stage: "reviewing", reviewer_id: reviewer2.personId });
+      assert.equal(entryOf(await ok(waiting(f.reviewer)), caseId), undefined);
     });
 
     await t.test("a resubmitted case whose reviewer can't take it waits from the resubmission", async () => {
@@ -241,7 +270,64 @@ test("case visibility: the read functions, the helpers and the signals", async (
       }
       for (const short of [null, "", " ", "g", "g ", " g ", "　g"])
         await refused(find(f.intaker, short), "VALIDATION", JSON.stringify(short));
+      // An answer that isn't text is no name, there as here.
+      await rename(f, caseId, 77, ["Lena"]);
+      for (const query of ["77", "lena"]) {
+        assert.equal(nameMatches({ tp_first_name: 77, tp_last_name: ["Lena"] }, query), false);
+        assert.equal((await ok(find(f.intaker, query))).clients.some((client) => client.caseId === caseId), false, query);
+      }
       await f.sql("delete from public.cases where id=$1", [caseId]);
+    });
+
+    // Every character, not only the fixture's: what is dropped (the marks and
+    // apostrophes), what is part of a word, what ends one, and what is Chinese.
+    // The big ideograph and Hangul blocks are run by their edges. A character
+    // newer than the database's Unicode is left out.
+    await t.test("the client search treats each character as nameMatches does", async () => {
+      const bulk = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Tangut}\p{Co}]/u;
+      const kinds = [/\p{M}/u, /\p{L}/u, /\p{N}/u, /\p{Cn}/u, /\p{Co}/u, /\p{Script=Han}/u];
+      const kindOf = (cp) => (cp > 0x10ffff ? null : kinds.map((kind) => kind.test(String.fromCodePoint(cp))).join());
+      const points = [];
+      for (let cp = 1; cp <= 0x10ffff; cp += 1) {
+        if (cp >= 0xd800 && cp <= 0xdfff) continue;
+        const char = String.fromCodePoint(cp);
+        if (/\p{Cn}/u.test(char)) continue;
+        if (bulk.test(char) && kindOf(cp - 1) === kindOf(cp) && kindOf(cp + 1) === kindOf(cp)) continue;
+        points.push(cp);
+      }
+      assert.ok(points.length > 30_000, String(points.length));
+      // Each question is one name and one search around the character.
+      const questions = [
+        ["dropped", (c) => [`a${c}b`, "", "ab"]],
+        ["part of a word", (c) => [`a${c}b`, "", `a${c}b`]],
+        ["asked for beside a letter", (c) => ["a", "", `a${c}`]],
+        ["ends a word", (c) => ["a b", "", `b${c}a`]],
+        ["Chinese in the search", (c) => [`${c} y`, "", `${c}y`]],
+        ["Chinese in the name", (c) => [`a${c}`, "b华", `${c}华`]],
+      ];
+      const wrong = [];
+      let compared = 0;
+      for (const [question, ask] of questions)
+        for (let at = 0; at < points.length; at += 5_000) {
+          const asked = points.slice(at, at + 5_000);
+          const rows = asked.map((cp) => ask(String.fromCodePoint(cp)));
+          const { verdicts, known } = await one(
+            f,
+            `select array_agg(vitally_private.name_matches(q.first,q.last,q.query) order by q.place) as verdicts,
+               array_agg(unicode_assigned(chr(q.cp)) order by q.place) as known
+              from unnest($1::int[],$2::text[],$3::text[],$4::text[]) with ordinality q(cp,first,last,query,place)`,
+            [asked, ...[0, 1, 2].map((part) => rows.map((row) => row[part]))],
+          );
+          rows.forEach(([first, last, query], i) => {
+            if (!known[i]) return;
+            compared += 1;
+            const expected = nameMatches({ tp_first_name: first, tp_last_name: last }, query);
+            if (verdicts[i] !== expected)
+              wrong.push(`${question}: U+${asked[i].toString(16)} database ${verdicts[i]}, browser ${expected}`);
+          });
+        }
+      assert.ok(compared > 150_000, String(compared));
+      assert.equal(wrong.length, 0, `${wrong.length} differ\n${wrong.slice(0, 60).join("\n")}`);
     });
 
     await t.test("the client search holds exactly the named fields and at most twenty clients", async () => {
