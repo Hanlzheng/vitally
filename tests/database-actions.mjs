@@ -537,8 +537,9 @@ test("case actions apply the shared check order against real Supabase", async (t
           mode: "assisted",
           answers: {},
         });
-        // A volunteer can't read the office's draft (078), and one who can
-        // still cannot assist without the admin capability.
+        // A volunteer can't read the office's draft (078). A site coordinator
+        // without the Admin role can, and still cannot assist without the
+        // admin capability.
         for (const client of [f.preparer, f.reviewer])
           await assert.rejects(
             () =>
@@ -547,9 +548,14 @@ test("case actions apply the shared check order against real Supabase", async (t
               }),
             rejected("NOT_FOUND"),
           );
-        await holdHelp(f, assisted.caseId, f.intakerId);
+        const lead = await f.staff({
+          key: "lead_without_admin",
+          name: "Morgan Lee",
+          capabilities: ["prepare"],
+          siteCoordinator: true,
+        });
         await assert.rejects(
-          () => f.act(f.intaker, assisted.caseId, "SAVE_ANSWERS", { answers: makeSampleAnswers() }),
+          () => f.act(lead.client, assisted.caseId, "SAVE_ANSWERS", { answers: makeSampleAnswers() }),
           rejected("FORBIDDEN"),
         );
         await assert.rejects(

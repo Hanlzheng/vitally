@@ -296,7 +296,7 @@ test("the season bound and the household rows are the case's, and a past-season 
       const { capabilities } = (
         await f.sql("select capabilities from public.people where workspace_id=$1 and id=$2", [f.workspaceId, personId])
       ).rows[0];
-      await f.clearStaff(personId, capabilities);
+      await f.clearStaff(personId, capabilities, f.workspaceId, { siteCoordinator: personId === f.siteCoordinatorId });
     }
     const { revision } = (await f.sql("select revision from public.cases where id=$1", [caseId])).rows[0];
     for (const [client, expected] of [

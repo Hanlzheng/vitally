@@ -208,16 +208,17 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
         const { itemId } = await f.seedAssistance();
         const claim = { itemId, revision: 1, type: "CLAIM", note: "" };
         // Step 4: the capability, never the title, admits a helper. Without it
-        // a volunteer can't see the request (078); the office sees it and is
-        // refused for the capability.
+        // a volunteer can't see the request (078); a site coordinator without
+        // it sees the request and is refused for the capability.
         for (const client of [f.preparer, f.reviewer])
           await refuseAssistance(f, client, claim, "VT002");
-        await withCapabilities(
-          f,
-          f.siteCoordinatorId,
-          () => ["admin", "followup"],
-          () => refuseAssistance(f, f.siteCoordinator, claim, "VT001"),
-        );
+        const lead = await f.staff({
+          key: "lead_without_assist",
+          name: "Morgan Lee",
+          capabilities: ["prepare"],
+          siteCoordinator: true,
+        });
+        await refuseAssistance(f, lead.client, claim, "VT001");
         // Another workspace's staff member cannot tell the item exists.
         await refuseAssistance(f, f.foreignStaff, claim, "VT002");
         const claimed = await f.actAssistance(

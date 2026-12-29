@@ -586,7 +586,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
               "RECORD_REVIEW_CONTACT",
               REVIEW_PAYLOADS.RECORD_REVIEW_CONTACT,
             ),
-          rejected("FORBIDDEN"),
+          rejected("NOT_FOUND"),
         );
         await assert.rejects(
           () =>
