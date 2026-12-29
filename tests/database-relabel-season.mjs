@@ -76,7 +76,7 @@ test("relabel-season renames the current season against real Supabase", async (t
     });
 
     await t.test("cleared staff still read the case, and the next number follows on", async () => {
-      const seen = await f.preparer.from("cases").select("id").eq("id", caseId);
+      const seen = await f.siteCoordinator.from("cases").select("id").eq("id", caseId);
       assert.equal(seen.error, null);
       assert.equal(seen.data.length, 1);
       const highest = Math.max(...before.cases.map((c) => c.client_number));

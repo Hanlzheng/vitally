@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createDatabaseFixture, PREPARER } from "./support/database-fixture.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 // OpenSpec change add-case-labels (design D1, D2, D6): the two label tables,
 // the starter labels, and who may read them.
 const STARTERS = [
@@ -103,7 +104,11 @@ test("case labels", async (t) => {
         ["City Tax", "MFS", "Multi-state"],
       );
 
-      const links = await f.preparer.from("case_label_links").select("workspace_id,case_id");
+      // The links are case data, so a volunteer reads them for their own cases only (078).
+      const theirs = await f.preparer.from("case_label_links").select("case_id");
+      assert.equal(theirs.error, null);
+      assert.ok(!theirs.data.some((row) => row.case_id === own.caseId));
+      const links = await f.siteCoordinator.from("case_label_links").select("workspace_id,case_id");
       assert.equal(links.error, null);
       assert.ok(links.data.some((row) => row.case_id === own.caseId));
       assert.ok(links.data.every((row) => row.workspace_id === f.workspaceId));
@@ -429,7 +434,9 @@ test("case labels", async (t) => {
         await refused(f.applicantA, caseId, multi, "VT001", "client");
         const draft = await f.draftCase(f.applicantA);
         await refused(f.siteCoordinator, draft.caseId, multi, "VT002", "draft");
-        await refused(f.reviewer, caseId, multi, "VT001", "not the reviewer");
+        await refused(f.reviewer, caseId, multi, "VT002", "not on the case");
+        await holdHelp(f, caseId, f.reviewerId);
+        await refused(f.reviewer, caseId, multi, "VT001", "reads it, but is not the reviewer");
         const foreignLabel = await labelId(f, "MFS", f.foreignWorkspaceId);
         await refused(f.siteCoordinator, caseId, foreignLabel, "VT007", "foreign label");
         await refused(f.siteCoordinator, caseId, null, "VT007", "null label");
@@ -524,7 +531,7 @@ test("case labels", async (t) => {
         await f.reassignPreparer(caseId, f.preparerId, other.personId);
         assert.equal((await linksOf(caseId))[0].active, true);
         const { error } = await f.setCaseLabel(f.preparer, caseId, multi, false);
-        assert.equal(error?.code, "VT001");
+        assert.equal(error?.code, "VT002");
         assert.equal((await f.setCaseLabel(other.client, caseId, multi, false)).error, null);
       });
 

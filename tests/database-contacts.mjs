@@ -88,13 +88,26 @@ async function followupCase(f) {
   return { caseId, followupId: followup.id };
 }
 
+// A case the Preparer prepares: a volunteer logs on their own cases only (078).
+async function preparersCase(f) {
+  const caseId = await f.readyCase();
+  await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
+  return caseId;
+}
+
 test("the contact log", async (t) => {
   const f = await createDatabaseFixture();
   try {
-    await t.test("each staff member logs a contact at any stage", async () => {
+    // Prepared by the Preparer, under review by the Reviewer.
+    const reviewed = async () => {
+      const caseId = await f.preparedCase();
+      await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
+      return caseId;
+    };
+    await t.test("each staff member logs a contact on their own case", async () => {
       for (const [caseId, account] of [
-        [await f.readyCase(), f.roleAccounts.preparer],
-        [await f.preparedCase(), f.roleAccounts.reviewer],
+        [await preparersCase(f), f.roleAccounts.preparer],
+        [await reviewed(), f.roleAccounts.reviewer],
         [await f.assistedCase(), f.roleAccounts.siteCoordinator],
       ]) {
         const before = await caseCounts(f, caseId);
@@ -138,7 +151,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("a past contact time is kept", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       const contactedAt = newYorkTime(-1, 14, 10);
       const { contactId } = await f.logContact(f.preparer, caseId, {
         ...SAMPLE_CONTACT(),
@@ -150,7 +163,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("outcomes follow the method", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       const allowed = [
         ...["phone", "video"].flatMap((method) =>
           ["reached", "no_answer", "left_voicemail", "wrong_number"].map((outcome) => [
@@ -196,7 +209,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("an entry that breaks a rule is refused", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       const base = SAMPLE_CONTACT();
       const { note: _note, ...missingNote } = base;
       for (const entry of [
@@ -237,7 +250,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("an edit that breaks a rule is refused", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       const { contactId } = await f.logContact(f.preparer, caseId, SAMPLE_CONTACT());
       const before = {
         row: await contactRow(f, contactId),
@@ -263,7 +276,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("a blank note is stored as no note", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       for (const note of ["   ", "", null]) {
         const { contactId } = await f.logContact(f.preparer, caseId, {
           ...SAMPLE_CONTACT(),
@@ -406,10 +419,11 @@ test("the contact log", async (t) => {
     });
 
     await t.test("another staff member cannot edit", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await reviewed();
       const { contactId } = await f.logContact(f.reviewer, caseId, SAMPLE_CONTACT());
       for (const [client, code, who] of [
-        [f.preparer, "VT001", "another staff member"],
+        [f.preparer, "VT001", "another staff member on the case"],
+        [f.intaker, "VT002", "one who can't read the case"],
         [f.foreignStaff, "VT002", "another workspace's staff"],
         [f.applicantA, "VT001", "a client"],
       ])
@@ -439,7 +453,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("a stale edit is a conflict", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await reviewed();
       const { contactId } = await f.logContact(f.reviewer, caseId, SAMPLE_CONTACT());
       await f.editContact(f.reviewer, contactId, { ...SAMPLE_CONTACT(), note: "First." });
       await refuse(
@@ -458,7 +472,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("a replay returns the same receipt", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       const args = contactArgs({ caseId, entry: SAMPLE_CONTACT() });
       const one = await f.preparer.rpc("vitally_log_contact", args);
       const two = await f.preparer.rpc("vitally_log_contact", args);
@@ -487,7 +501,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("nobody deletes or writes the tables directly", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       const { contactId } = await f.logContact(f.preparer, caseId, SAMPLE_CONTACT());
       const before = {
         row: await contactRow(f, contactId),
@@ -545,7 +559,7 @@ test("the contact log", async (t) => {
     });
 
     await t.test("a client reads nothing", async () => {
-      const caseId = await f.readyCase();
+      const caseId = await preparersCase(f);
       const { contactId } = await f.logContact(f.preparer, caseId, SAMPLE_CONTACT());
       const own = await f.applicantA.from("cases").select("id").eq("id", caseId);
       assert.deepEqual(own.data, [{ id: caseId }]);

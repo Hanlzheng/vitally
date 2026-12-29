@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createDatabaseFixture, applyArgs, rejected } from "./support/database-fixture.mjs";
 import { SHADED_FIELDS, householdRows, shadedFieldsFor } from "../src/shaded-fields.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 
 const MIGRATION = new URL("../supabase/migrations/039_preparer_shaded_fields.sql", import.meta.url);
 const ASTRAL = "\u{1F600}"; // one character, two UTF-16 units
@@ -191,10 +192,20 @@ test("only the case's preparer may save", async () => {
     const caseId = await preparingCase(f);
     for (const [name, client] of [
       ["the reviewer", f.reviewer],
-      ["an admin who is not the preparer", f.siteCoordinator],
       ["another volunteer", casey],
     ])
-      await assert.rejects(() => save(f, caseId, { incomeW2s: true }, 0, client), refused("FORBIDDEN", "INELIGIBLE"), name);
+      await assert.rejects(() => save(f, caseId, { incomeW2s: true }, 0, client), refused("NOT_FOUND"), name);
+    await assert.rejects(
+      () => save(f, caseId, { incomeW2s: true }, 0, f.siteCoordinator),
+      refused("INELIGIBLE"),
+      "an admin who is not the preparer",
+    );
+    await holdHelp(f, caseId, f.reviewerId);
+    await assert.rejects(
+      () => save(f, caseId, { incomeW2s: true }, 0, f.reviewer),
+      refused("FORBIDDEN"),
+      "a volunteer who reads the case and is not its preparer",
+    );
     await assert.rejects(() => save(f, caseId, { incomeW2s: true }, 0, f.applicantA), refused("FORBIDDEN"), "the client");
     assert.equal(await stored(f, caseId), undefined);
   } finally {
@@ -276,8 +287,9 @@ test("the season bound and the household rows are the case's, and a past-season 
     await assert.rejects(() => save(f, caseId, { household1QualifyingChild: "yes" }, 1), rejected("VALIDATION"));
     await save(f, caseId, { incomeW2s: true }, 1);
     // The workspace moves on. Clearance is for the current season (045), so
-    // the staff are cleared for the new one too; the same save is then refused
-    // as a past-season case, and nothing is stored.
+    // the staff are cleared for the new one too; the same save is then refused,
+    // and nothing is stored: a volunteer no longer finds the case (078), and
+    // the office is told it is of a past season.
     const before = await stored(f, caseId);
     await f.sql("update public.workspaces set current_season=$2 where id=$1", [f.workspaceId, season + 1]);
     for (const { personId } of Object.values(f.roleAccounts)) {
@@ -287,19 +299,21 @@ test("the season bound and the household rows are the case's, and a past-season 
       await f.clearStaff(personId, capabilities);
     }
     const { revision } = (await f.sql("select revision from public.cases where id=$1", [caseId])).rows[0];
-    const { error } = await f.preparer.rpc(
-      "vitally_apply_action",
-      applyArgs({
-        caseId,
-        revision: Number(revision),
-        type: "SAVE_PREPARER_FIELDS",
-        payload: { basedOnVersion: Number(before.version), fields: { incomeW2s: true } },
-      }),
-    );
-    assert.deepEqual(
-      error && { code: error.code, message: error.message, details: error.details },
-      { code: "VT004", message: "INVALID_TRANSITION", details: "PAST_SEASON" },
-    );
+    for (const [client, expected] of [
+      [f.preparer, { code: "VT002", message: "NOT_FOUND", details: null }],
+      [f.siteCoordinator, { code: "VT004", message: "INVALID_TRANSITION", details: "PAST_SEASON" }],
+    ]) {
+      const { error } = await client.rpc(
+        "vitally_apply_action",
+        applyArgs({
+          caseId,
+          revision: Number(revision),
+          type: "SAVE_PREPARER_FIELDS",
+          payload: { basedOnVersion: Number(before.version), fields: { incomeW2s: true } },
+        }),
+      );
+      assert.deepEqual(error && { code: error.code, message: error.message, details: error.details }, expected);
+    }
     assert.deepEqual(await stored(f, caseId), before);
   } finally {
     await f.close();

@@ -10,6 +10,7 @@ import { catalogueFor, missingToSubmit, isVisible, withTaxYear } from "../src/in
 // The catalogue at the fresh workspaces' tax year, 2025 (season 2026).
 const CATALOGUE = catalogueFor(2025);
 import { RULE_TYPES } from "../src/document-cards.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 
 // Part 4b2, Task 4 (docs/superpowers/specs/2026-10-04-intake-redesign-design.md
 // §3.7 and §6.3): server-side visits, case_document_cards and the two card
@@ -263,15 +264,15 @@ test("visits and document cards on the server", async (t) => {
       assert.deepEqual(await cardRows(f, office.caseId), [
         { slot_id: "w2.household", status: "later", group_override: null },
       ]);
-      // The Preparer neither is nor will be this case's preparer here: refused for not
-      // working on the case (018), not for lacking a capability.
+      // The Preparer neither is nor will be this case's preparer here, so they can't
+      // read it (078).
       await assert.rejects(
         card(f, f.preparer, office.caseId, "w2.household", "none"),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
       await assert.rejects(
         group(f, f.preparer, office.caseId, "w2.household", "needed"),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
       assert.equal((await cardRows(f, office.caseId)).length, 1);
       // Office staff may move a card on an office draft too.
@@ -309,13 +310,19 @@ test("visits and document cards on the server", async (t) => {
     });
 
     await t.test("a volunteer who does not work on the case may not mark a card", async () => {
-      // The Preparer has the prepare capability but no claim on this case. Until 018
-      // they were refused for lacking admin; now it is works_on_case that refuses them.
+      // The Preparer has the prepare capability but no claim on this case, so since 078
+      // the case is not there for them. Someone who reads it without working on it is
+      // still refused by works_on_case (018).
       const caseId = await submittedCase(f);
       await assert.rejects(
         card(f, f.preparer, caseId, "w2.household", "later"),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
+      await assert.rejects(
+        card(f, f.reviewer, caseId, "w2.household", "later"),
+        rejected("NOT_FOUND"),
+      );
+      await holdHelp(f, caseId, f.reviewerId);
       await assert.rejects(
         card(f, f.reviewer, caseId, "w2.household", "later"),
         rejected("FORBIDDEN"),
@@ -341,11 +348,11 @@ test("visits and document cards on the server", async (t) => {
       const other = await submittedCase(f);
       await assert.rejects(
         card(f, f.preparer, other, "w2.household", "later"),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
       await assert.rejects(
         group(f, f.preparer, other, "w2.household", "needed"),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
       assert.deepEqual(await cardRows(f, other), []);
       // The Site Coordinator (office) may on any submitted case.
@@ -360,12 +367,18 @@ test("visits and document cards on the server", async (t) => {
     await t.test("the preparer is refused once the case is closed", async () => {
       const caseId = await claimedCase(f);
       await f.act(f.siteCoordinator, caseId, "CLOSE_CASE", { confirmed: true, reason: "other", note: "Test close." });
+      // Read-only for them, whatever the action (078, design D7); the stage answers
+      // the office.
       await assert.rejects(
         card(f, f.preparer, caseId, "w2.household", "later"),
-        rejected("INVALID_TRANSITION"),
+        rejected("FORBIDDEN"),
       );
       await assert.rejects(
         group(f, f.reviewer, caseId, "w2.household", "needed"),
+        rejected("FORBIDDEN"),
+      );
+      await assert.rejects(
+        card(f, f.siteCoordinator, caseId, "w2.household", "later"),
         rejected("INVALID_TRANSITION"),
       );
       assert.deepEqual(await cardRows(f, caseId), []);
@@ -417,8 +430,13 @@ test("visits and document cards on the server", async (t) => {
       );
       await assert.rejects(
         group(f, f.preparer, caseId, "w2.household", "needed"),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
+      await assert.rejects(
+        group(f, f.reviewer, caseId, "w2.household", "needed"),
+        rejected("NOT_FOUND"),
+      );
+      await holdHelp(f, caseId, f.reviewerId);
       await assert.rejects(
         group(f, f.reviewer, caseId, "w2.household", "needed"),
         rejected("FORBIDDEN"),

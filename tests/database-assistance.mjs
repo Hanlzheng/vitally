@@ -207,9 +207,17 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
       async () => {
         const { itemId } = await f.seedAssistance();
         const claim = { itemId, revision: 1, type: "CLAIM", note: "" };
-        // Step 4: the capability, never the title, admits a helper.
+        // Step 4: the capability, never the title, admits a helper. Without it
+        // a volunteer can't see the request (078); the office sees it and is
+        // refused for the capability.
         for (const client of [f.preparer, f.reviewer])
-          await refuseAssistance(f, client, claim, "VT001");
+          await refuseAssistance(f, client, claim, "VT002");
+        await withCapabilities(
+          f,
+          f.siteCoordinatorId,
+          () => ["admin", "followup"],
+          () => refuseAssistance(f, f.siteCoordinator, claim, "VT001"),
+        );
         // Another workspace's staff member cannot tell the item exists.
         await refuseAssistance(f, f.foreignStaff, claim, "VT002");
         const claimed = await f.actAssistance(
@@ -224,16 +232,21 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
           type: "RESOLVE",
           note: RESOLUTION_NOTE,
         };
-        // Step 7: holding `assist` is not holding this item.
+        // Step 7: holding `assist` is not holding this item, which nobody but
+        // its holder and the office sees (078).
         await withCapabilities(
           f,
           f.reviewerId,
           (capabilities) => [...capabilities, "assist"],
           async () => {
-            await refuseAssistance(f, f.reviewer, resolve, "VT001");
+            await refuseAssistance(f, f.reviewer, resolve, "VT002");
           },
         );
-        await refuseAssistance(f, f.preparer, resolve, "VT001");
+        await refuseAssistance(f, f.preparer, resolve, "VT002");
+        // The office sees another person's item, and may not resolve it.
+        const { itemId: theirs } = await f.seedAssistance();
+        await f.actAssistance(f.intaker, theirs, "CLAIM", "");
+        await refuseAssistance(f, f.siteCoordinator, { ...resolve, itemId: theirs }, "VT001");
         const item = await f.readStaffAssistance(itemId);
         assert.equal(item.status, "assigned");
         assert.equal(item.assigneeId, f.siteCoordinatorId);
@@ -314,7 +327,7 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
         f,
         f.preparer,
         { itemId, revision: 1, type: "CLAIM", note: "" },
-        "VT001",
+        "VT002",
       );
       await f.actAssistance(
         f.siteCoordinator,
@@ -443,6 +456,8 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
       async () => {
         const { itemId } = await f.seedAssistance();
         await f.actAssistance(f.siteCoordinator, itemId, "CLAIM");
+        const { itemId: theirs } = await f.seedAssistance();
+        await f.actAssistance(f.intaker, theirs, "CLAIM", "");
         const before = await f.stateSnapshot();
         // Assistance has no technical qualification, so VT006 is unreachable.
         const attempts = [
@@ -453,6 +468,11 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
               type: "RESOLVE",
               note: RESOLUTION_NOTE,
             },
+            "VT002",
+          ],
+          [
+            f.siteCoordinator,
+            { itemId: theirs, revision: 2, type: "RESOLVE", note: RESOLUTION_NOTE },
             "VT001",
           ],
           [f.applicantA, { revision: 2, type: "CLAIM", note: "" }, "VT002"],
@@ -477,11 +497,11 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
           ],
         ];
         for (const [client, spec, code] of attempts)
-          await refuseAssistance(f, client, { ...spec, itemId }, code);
+          await refuseAssistance(f, client, { itemId, ...spec }, code);
         assert.deepEqual(await f.stateSnapshot(), before);
         await assert.rejects(
           () => f.actAssistance(f.preparer, itemId, "RESOLVE", "x"),
-          rejected("FORBIDDEN"),
+          rejected("NOT_FOUND"),
         );
       },
     );
@@ -603,7 +623,11 @@ test("reminders record a simulated nudge on available work", async (t) => {
       const caseId = await f.readyCase();
       const remind = { caseId, revision: 5, type: "REMIND", payload: {} };
       for (const client of [f.preparer, f.reviewer])
-        await refuseAction(f, client, remind, "VT001");
+        await refuseAction(f, client, remind, "VT002");
+      // The case's own preparer reads it, and still may not.
+      const prepared = await f.readyCase();
+      await f.act(f.preparer, prepared, "CLAIM_PREPARATION", {});
+      await refuseAction(f, f.preparer, { ...remind, caseId: prepared }, "VT001");
       // Another workspace's staff member cannot tell the case exists.
       await refuseAction(f, f.foreignStaff, remind, "VT002");
       // A staff-only action stays out of the client's reach.
@@ -857,7 +881,11 @@ test("closure cancels pending work without erasing its history", async (t) => {
         const payload = { reason: "other", note: CLOSURE_REASON, confirmed: true };
         const close = { caseId, revision: 5, type: "CLOSE_CASE", payload };
         for (const client of [f.preparer, f.reviewer])
-          await refuseAction(f, client, close, "VT001");
+          await refuseAction(f, client, close, "VT002");
+        // The case's own preparer reads it, and still may not.
+        const prepared = await f.readyCase();
+        await f.act(f.preparer, prepared, "CLAIM_PREPARATION", {});
+        await refuseAction(f, f.preparer, { ...close, caseId: prepared }, "VT001");
         // Another workspace's staff member cannot tell the case exists.
         await refuseAction(f, f.foreignStaff, close, "VT002");
         await refuseAction(f, f.applicantA, { ...close }, "VT001");

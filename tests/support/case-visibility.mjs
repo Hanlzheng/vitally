@@ -29,10 +29,14 @@ export const CASE_TABLES = Object.freeze([
   "reviews",
 ]);
 
-// One statement as a signed-in account, in a transaction that is rolled back.
-export async function asUser(f, userId, text) {
+// One statement as a signed-in account (or as the privileged connection when
+// userId is null), in a transaction that is rolled back. `setup`, one
+// [text, values] run first with the privileged role, is rolled back with it.
+export async function asUser(f, userId, text, setup = null) {
   await f.sql("begin");
   try {
+    if (setup) await f.sql(...setup);
+    if (!userId) return (await f.sql(text)).rows;
     await f.sql("select set_config('request.jwt.claims',$1,true)", [
       JSON.stringify({ sub: userId, role: "authenticated" }),
     ]);
@@ -45,7 +49,7 @@ export async function asUser(f, userId, text) {
 
 // How many of a case's rows each table shows: { table: count }, for a signed-in
 // account, or for the privileged connection when userId is null.
-export async function rowsOfCase(f, userId, caseId, tables = [...CASE_TABLES, "assistance_items"]) {
+export async function rowsOfCase(f, userId, caseId, tables = [...CASE_TABLES, "assistance_items"], setup = null) {
   if (!/^[0-9a-f-]{36}$/.test(caseId)) throw new Error("rowsOfCase needs a case id.");
   const text = tables
     .map(
@@ -53,7 +57,7 @@ export async function rowsOfCase(f, userId, caseId, tables = [...CASE_TABLES, "a
         `select '${table}' as name,count(*)::int as n from public.${table} where ${table === "cases" ? "id" : "case_id"}='${caseId}'`,
     )
     .join(" union all ");
-  const rows = userId ? await asUser(f, userId, text) : (await f.sql(text)).rows;
+  const rows = await asUser(f, userId, text, setup);
   return Object.fromEntries(rows.map((row) => [row.name, row.n]));
 }
 
@@ -83,5 +87,12 @@ export const helpItem = async (f, caseId, title = "Help with the forms") =>
       [f.workspaceId, caseId, title],
     )
   ).rows[0].id;
+// Someone who reads the case without working on it: they hold a help request
+// on it. Shows that a refusal is an action's own, not the hidden case's.
+export const holdHelp = async (f, caseId, personId) => {
+  const id = await helpItem(f, caseId);
+  await f.sql("update public.assistance_items set status='assigned',assignee_person_id=$2 where id=$1", [id, personId]);
+  return id;
+};
 export const assign = (f, caseId, slot, personId, expectedHolderId) =>
   f.act(f.siteCoordinator, caseId, "ASSIGN_CASE", { slot, personId, expectedHolderId });

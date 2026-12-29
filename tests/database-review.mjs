@@ -12,6 +12,7 @@ import {
   REVIEWER,
 } from "./support/database-fixture.mjs";
 import { initializeWorkspace } from "../tools/admin/workspace-setup.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 const FINDINGS = "Recheck the fictional mileage entry.";
 const RESOLUTION = "Corrected and rechecked in external software.";
 const CONTACT_NOTE = "Told the client the fictional return is ready to discuss.";
@@ -40,11 +41,21 @@ const REVIEW_PAYLOADS = Object.freeze({
 const entitled = (f, type) =>
   type === "SUBMIT_REVIEW" || type === "RESUBMIT_REVIEW" ? f.preparer : f.reviewer;
 // Every review action this stage does not allow, asked by its entitled person.
-async function refusedByStage(f, caseId, allowed) {
+// Before a reviewer claims the case the Reviewer can't read it (078), so
+// `unclaimed` expects that, and asks the stage as the office, who can: the
+// stage answers before the qualification.
+async function refusedByStage(f, caseId, allowed, { unclaimed = false } = {}) {
   for (const [type, payload] of Object.entries(REVIEW_PAYLOADS)) {
     if (allowed.includes(type)) continue;
+    const unseen = unclaimed && entitled(f, type) === f.reviewer;
+    if (unseen)
+      await assert.rejects(
+        () => f.act(f.reviewer, caseId, type, payload),
+        rejected("NOT_FOUND"),
+        `${type} on a case the Reviewer can't read`,
+      );
     await assert.rejects(
-      () => f.act(entitled(f, type), caseId, type, payload),
+      () => f.act(unseen ? f.siteCoordinator : entitled(f, type), caseId, type, payload),
       rejected("INVALID_TRANSITION"),
       `${type} must not run on this stage`,
     );
@@ -298,8 +309,14 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
       "stage, revision, participation, qualification and assignment answer in order",
       async () => {
         // A fresh review_ready case: only a claim belongs here.
+        const morgan = await f.staff({
+          key: "morgan_reviewing_lead",
+          name: "Morgan Lee",
+          capabilities: ["review"],
+          siteCoordinator: true,
+        });
         const ready = await f.preparedCase();
-        await refusedByStage(f, ready, ["CLAIM_REVIEW"]);
+        await refusedByStage(f, ready, ["CLAIM_REVIEW"], { unclaimed: true });
         // Participation answers before qualification: Casey prepared this one
         // and holds `prepare` only, so the refusal is SELF_REVIEW, not INELIGIBLE.
         const caseyCase = await f.readyCase();
@@ -316,7 +333,8 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           "APPROVE_REVIEW",
         ]);
         // Qualification precedes assignment: the Site Coordinator is refused for the capability
-        // they lack, Riley for the assignment they do not hold.
+        // they lack, Morgan (a site coordinator who reviews) for the assignment
+        // they do not hold. Riley, another reviewer, can't read the case (078).
         for (const type of ["REQUEST_CORRECTIONS", "APPROVE_REVIEW"]) {
           await assert.rejects(
             () =>
@@ -326,8 +344,13 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           );
           await assert.rejects(
             () => f.act(riley.client, held, type, REVIEW_PAYLOADS[type]),
-            rejected("FORBIDDEN"),
+            rejected("NOT_FOUND"),
             `${type} by another reviewer`,
+          );
+          await assert.rejects(
+            () => f.act(morgan.client, held, type, REVIEW_PAYLOADS[type]),
+            rejected("FORBIDDEN"),
+            `${type} by another reviewer who reads the case`,
           );
           await assert.rejects(
             () => f.act(f.preparer, held, type, REVIEW_PAYLOADS[type]),
@@ -424,7 +447,8 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
         const losers = results.filter((result) => result.error);
         assert.equal(winners.length, 1);
         assert.equal(losers.length, 1);
-        assert.equal(losers[0].error.code, "VT003");
+        // The case left the list when the winner took it (078): not a conflict.
+        assert.equal(losers[0].error.code, "VT002");
         const staff = await f.readStaffCase(caseId);
         assert.equal(staff.stage, "reviewing");
         assert.equal(staff.reviews.length, 1);
@@ -493,7 +517,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
               "RECORD_REVIEW_CONTACT",
               REVIEW_PAYLOADS.RECORD_REVIEW_CONTACT,
             ),
-          rejected("FORBIDDEN"),
+          rejected("NOT_FOUND"),
         );
         // An unanswered attempt is repeatable and keeps the task pending.
         for (const attempt of [
@@ -649,6 +673,11 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
         const attempts = [
           [
             riley.client,
+            { caseId, revision, type: "APPROVE_REVIEW", payload: { questionnaire: REVIEWER } },
+            "VT002",
+          ],
+          [
+            f.applicantA,
             { caseId, revision, type: "APPROVE_REVIEW", payload: { questionnaire: REVIEWER } },
             "VT001",
           ],
@@ -846,7 +875,8 @@ test("the reviewer keeps the case through corrections", async (t) => {
       assert.equal(staff.preparerId, f.preparerId);
       assert.deepEqual(reviewRows(staff), [[f.reviewerId, "corrections_requested", 1]]);
       assert.equal(staff.reviews[0].findings, FINDINGS);
-      await assert.rejects(f.act(riley.client, id, "CLAIM_REVIEW", {}), rejected("INVALID_TRANSITION"));
+      await assert.rejects(f.act(riley.client, id, "CLAIM_REVIEW", {}), rejected("NOT_FOUND"));
+      await assert.rejects(f.act(f.siteCoordinator, id, "CLAIM_REVIEW", {}), rejected("INVALID_TRANSITION"));
       assert.deepEqual(await f.readStaffCase(id), staff, "the case is unchanged");
     });
 
@@ -1108,6 +1138,12 @@ test("review submission waits for documents, not for office contact", async (t) 
           "REQUEST_DOCUMENT",
           f.sampleRequest,
         );
+        // The Intaker reads this case through its help request (078).
+        await assert.rejects(
+          () => f.act(f.intaker, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER }),
+          rejected("NOT_FOUND"),
+        );
+        await holdHelp(f, caseId, f.intakerId);
         // Readiness answers last (contract step 7, Rulings R21 and R31): only
         // this case's preparer is told a document is still open; everybody
         // else is refused for the qualification or the assignment they lack.
@@ -1193,7 +1229,9 @@ test("review submission waits for documents, not for office contact", async (t) 
         // The second hand-off orders its checks the same way: the blocker is
         // the preparer's to see, and nobody else's.
         // The Admin and the Intaker hold no role with `prepare` (the Reviewer
-        // role gives it since 052).
+        // role gives it since 052). The Intaker reads this case through its
+        // help request (078).
+        await holdHelp(f, caseId, f.intakerId);
         for (const client of [f.intaker, f.siteCoordinator])
           await assert.rejects(
             () =>
@@ -1361,15 +1399,21 @@ test("a reassigned case excludes its former preparer from review", async (t) => 
         const moved = await f.readStaffCase(caseId);
         assert.equal(moved.preparerId, casey.personId);
         assert.deepEqual([...moved.participants].sort(), [drew.personId, casey.personId].sort());
-        // Only the current preparer submits.
+        // Only the current preparer submits; the former one no longer reads it (078).
         await assert.rejects(
           () => f.act(drew.client, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER }),
-          rejected("FORBIDDEN"),
+          rejected("NOT_FOUND"),
         );
         await f.act(casey.client, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER });
         assert.equal((await f.readStaffCase(caseId)).stage, "review_ready");
         // Drew holds `review` and never prepared the *current* version, but the
-        // participation record is permanent, so the claim is a self-review.
+        // participation record is permanent: the case is never listed for them
+        // (078), and where they do read it, the claim is a self-review.
+        await assert.rejects(
+          () => f.act(drew.client, caseId, "CLAIM_REVIEW", {}),
+          rejected("NOT_FOUND"),
+        );
+        await holdHelp(f, caseId, drew.personId);
         await assert.rejects(
           () => f.act(drew.client, caseId, "CLAIM_REVIEW", {}),
           rejected("SELF_REVIEW"),
@@ -1403,6 +1447,12 @@ test("a reassigned case excludes its former preparer from review", async (t) => 
         await assert.rejects(
           () =>
             f.act(drew.client, caseId, "REQUEST_DOCUMENT", f.sampleRequest),
+          rejected("NOT_FOUND"),
+        );
+        // Nor is it for someone who still reads the case.
+        await holdHelp(f, caseId, drew.personId);
+        await assert.rejects(
+          () => f.act(drew.client, caseId, "REQUEST_DOCUMENT", f.sampleRequest),
           rejected("FORBIDDEN"),
         );
         await f.act(
@@ -2011,6 +2061,11 @@ test("the three handlers store the answers", async (t) => {
       const caseId = await f.readyCase();
       await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
       const dana = await f.staff({ key: "dana", name: "Dana", capabilities: ["prepare"] });
+      await assert.rejects(
+        () => f.act(dana.client, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER }),
+        rejected("NOT_FOUND"),
+      );
+      await holdHelp(f, caseId, dana.personId);
       await assert.rejects(
         () => f.act(dana.client, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER }),
         rejected("FORBIDDEN"),

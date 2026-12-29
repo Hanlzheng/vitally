@@ -117,8 +117,10 @@ test("ASSIGN_CASE refusals against real Supabase", async (t) => {
     const { revisionOf, refused } = helpers(f);
     const RAW = { raw: true };
 
-    await t.test("non-admin caller → FORBIDDEN", async () => {
+    await t.test("non-admin caller → FORBIDDEN, or NOT_FOUND on a case they can't read", async () => {
       const caseId = await f.readyCase();
+      await refused("NOT_FOUND", f.reviewer, caseId, { slot: "preparer", personId: f.preparerId });
+      await f.act(f.reviewer, caseId, "CLAIM_PREPARATION", {});
       await refused("FORBIDDEN", f.reviewer, caseId, { slot: "preparer", personId: f.preparerId });
     });
 
@@ -458,7 +460,7 @@ test("ASSIGN_CASE effects against real Supabase", async (t) => {
       );
       await assert.rejects(
         () => f.act(f.reviewer, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER }),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
       await f.act(riley.client, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER });
       assert.equal((await caseRow(caseId)).stage, "review_approved");
@@ -603,7 +605,7 @@ test("ASSIGN_CASE effects against real Supabase", async (t) => {
       const { error } = await f.reviewer.rpc("vitally_apply_action", args);
       assert.ok(error, "the previous reviewer's approval was accepted");
       const mapped = createAppError(error);
-      assert.ok(rejected("FORBIDDEN")(mapped), `expected FORBIDDEN, got ${mapped.code}`);
+      assert.ok(rejected("NOT_FOUND")(mapped), `expected NOT_FOUND, got ${mapped.code}`);
       assert.equal(await f.receiptsFor(args.p_action_id), 0, "no receipt is stored");
       assert.equal((await caseRow(caseId)).stage, "reviewing");
       const questionnaires = await f.sql(

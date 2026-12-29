@@ -6,6 +6,7 @@ import {
   rejected,
   SAMPLE_CONTACT,
 } from "./support/database-fixture.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 // The contact log entries linked to one follow-up task, oldest first.
 const taskContacts = async (f, followupId) =>
   (
@@ -135,7 +136,11 @@ test("document requests, receipts and verification keep the preparer in charge",
         // The stage answers before the qualification: nobody requests a
         // document on a case no preparer has claimed.
         const unclaimed = await f.readyCase();
-        for (const client of [f.preparer, f.siteCoordinator])
+        // To a volunteer it isn't there at all (078).
+        for (const [client, code] of [
+          [f.preparer, "NOT_FOUND"],
+          [f.siteCoordinator, "INVALID_TRANSITION"],
+        ])
           await assert.rejects(
             () =>
               f.act(
@@ -144,7 +149,7 @@ test("document requests, receipts and verification keep the preparer in charge",
                 "REQUEST_DOCUMENT",
                 f.sampleRequest,
               ),
-            rejected("INVALID_TRANSITION"),
+            rejected(code),
           );
         const caseId = await preparingCase(f);
         // Step 4: a document request is never a client action.
@@ -164,6 +169,15 @@ test("document requests, receipts and verification keep the preparer in charge",
           }),
         );
         assert.equal(foreign.error?.code, "VT002");
+        // Neither can a volunteer who isn't on it (078).
+        for (const client of [f.intaker, f.reviewer])
+          await assert.rejects(
+            () => f.act(client, caseId, "REQUEST_DOCUMENT", f.sampleRequest),
+            rejected("NOT_FOUND"),
+          );
+        // The rest is what people who read the case are told.
+        await holdHelp(f, caseId, f.intakerId);
+        await holdHelp(f, caseId, f.reviewerId);
         // Step 7: the Admin and Intaker roles do not give `prepare`.
         for (const client of [f.siteCoordinator, f.intaker])
           await assert.rejects(
@@ -481,8 +495,12 @@ test("document requests, receipts and verification keep the preparer in charge",
             rejected("FORBIDDEN"),
           );
         const assisted = await f.assistedCase();
-        // The receipt capability is the Site Coordinator's alone.
-        for (const client of [f.preparer, f.reviewer])
+        // The receipt capability is the Site Coordinator's alone. The Reviewer
+        // can't read the case (078).
+        for (const [client, code] of [
+          [f.preparer, "FORBIDDEN"],
+          [f.reviewer, "NOT_FOUND"],
+        ])
           await assert.rejects(
             () =>
               f.act(
@@ -491,7 +509,7 @@ test("document requests, receipts and verification keep the preparer in charge",
                 "RECORD_DOCUMENT_RESPONSE",
                 {  },
               ),
-            rejected("FORBIDDEN"),
+            rejected(code),
           );
         // An assisted case has no client owner to answer for it.
         const assistedStaff = await f.readStaffCase(assisted);
@@ -912,6 +930,11 @@ test("admin follow-up is assigned, recorded and resolved by the office", async (
         // Only the assigned preparer escalates. The Admin and the Intaker hold
         // no role with `prepare` (the Reviewer role gives it since 052).
         const third = await requestedCase(f);
+        await assert.rejects(
+          () => f.act(f.intaker, third, "ESCALATE_CONTACT", { reason: "Office contact needed" }),
+          rejected("NOT_FOUND"),
+        );
+        await holdHelp(f, third, f.intakerId);
         for (const client of [f.siteCoordinator, f.intaker])
           await assert.rejects(
             () =>
@@ -1002,7 +1025,14 @@ test("admin follow-up is assigned, recorded and resolved by the office", async (
           reason: "Office contact needed",
         });
         const followupId = (await f.readStaffCase(caseId)).followups[0].id;
-        // Step 4: the follow-up capability, and never a client action.
+        // Step 4: the follow-up capability, and never a client action. A
+        // volunteer who isn't on the case can't read it (078).
+        for (const type of ["RECORD_CONTACT", "RESOLVE_FOLLOWUP"])
+          await assert.rejects(
+            () => f.act(f.reviewer, caseId, type, { followupId, outcome: "reached", note: "Spoke with the client" }),
+            rejected("NOT_FOUND"),
+          );
+        await holdHelp(f, caseId, f.reviewerId);
         for (const [client, who] of [
           [f.preparer, "preparer"],
           [f.reviewer, "reviewer"],
@@ -1241,7 +1271,13 @@ test("admin follow-up is assigned, recorded and resolved by the office", async (
       await f.act(f.preparer, caseId, "ESCALATE_CONTACT", { reason: "Office contact needed" });
       const [task] = (await f.readStaffCase(caseId)).followups;
       const payload = { followupId: task.id, outcome: "reached", note: "Spoke with the client" };
-      // A staff member without follow-up access is refused.
+      // A staff member without follow-up access is refused: not found until
+      // they can read the case (078), and still refused then.
+      await assert.rejects(
+        () => f.logContact(dee.client, caseId, SAMPLE_CONTACT(), task.id),
+        rejected("NOT_FOUND"),
+      );
+      await holdHelp(f, caseId, dee.personId);
       await assert.rejects(
         () => f.logContact(dee.client, caseId, SAMPLE_CONTACT(), task.id),
         rejected("FORBIDDEN"),
@@ -1281,6 +1317,16 @@ test("admin follow-up is assigned, recorded and resolved by the office", async (
         const attempts = [
           [
             f.reviewer,
+            {
+              caseId,
+              revision,
+              type: "RECORD_CONTACT",
+              payload: { followupId, outcome: "reached", note: "Spoke" },
+            },
+            "VT002",
+          ],
+          [
+            f.preparer,
             {
               caseId,
               revision,

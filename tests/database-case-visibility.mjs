@@ -733,12 +733,15 @@ async function wholeCase(f) {
       select $1,$2,r.id,$3,'Office contact needed',$4 from public.document_requests r where r.case_id=$2 returning id`,
     [f.workspaceId, caseId, f.siteCoordinatorId, f.preparerId],
   );
-  await f.sql(
+  // An old contact attempt is never stored: the contact log's own test moves
+  // every attempt in the database (031), so each read adds this one inside its
+  // own transaction.
+  const attempt = [
     `insert into public.contact_attempts(workspace_id,case_id,followup_id,actor_user_id,actor_person_id,outcome)
       values($1,$2,$3,$4,$5,'no_answer')`,
     [f.workspaceId, caseId, followup.id, f.siteCoordinatorUserId, f.siteCoordinatorId],
-  );
-  return caseId;
+  ];
+  return { caseId, attempt };
 }
 
 test("case visibility: who reads a case's rows, over its whole life", async (t) => {
@@ -759,24 +762,25 @@ test("case visibility: who reads a case's rows, over its whole life", async (t) 
     const OFFICE = ["coordinator", "admin", "lead"];
     // What the client reads of their own case (nothing here changes for them).
     const CLIENT_TABLES = ["cases", "case_contacts", "case_document_cards", "client_events", "document_requests", "documents"];
-    const caseId = await wholeCase(f);
+    const { caseId, attempt } = await wholeCase(f);
+    const rowsFor = (userId) => rowsOfCase(f, userId, caseId, undefined, attempt);
     const itemId = await helpItem(f, caseId);
 
     // The readable tables are all or none for each person; a help request is
     // read by its holder and the office only.
     const check = async (step, volunteers, holder = null) => {
-      const total = await rowsOfCase(f, null, caseId);
+      const total = await rowsFor(null);
       for (const [table, n] of Object.entries(total)) assert.ok(n > 0, `${step}: the case has rows in ${table}`);
       const none = Object.fromEntries(Object.keys(total).map((table) => [table, 0]));
       for (const [name, userId] of Object.entries(people)) {
         const office = OFFICE.includes(name);
         const expected = office || volunteers.includes(name) ? { ...total } : { ...none };
         expected.assistance_items = office || name === holder ? total.assistance_items : 0;
-        assert.deepEqual(await rowsOfCase(f, userId, caseId), expected, `${step}: ${name}`);
+        assert.deepEqual(await rowsFor(userId), expected, `${step}: ${name}`);
       }
       const client = { ...none };
       for (const table of CLIENT_TABLES) client[table] = total[table];
-      assert.deepEqual(await rowsOfCase(f, f.applicantAUserId, caseId), client, `${step}: the client`);
+      assert.deepEqual(await rowsFor(f.applicantAUserId), client, `${step}: the client`);
     };
     const move = (stage, changes = {}) => {
       const row = { stage, documents_origin: null, hold_origin: null, closing_reason: null, ...changes };

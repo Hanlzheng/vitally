@@ -47,7 +47,7 @@ test("the main chain's new stages against real Supabase", async (t) => {
       for (const client of [f.preparer, f.reviewer])
         await assert.rejects(
           () => f.act(client, caseId, "START_SCREENING", {}),
-          rejected("FORBIDDEN"),
+          rejected("NOT_FOUND"),
         );
       // The client cannot start the office's screening either.
       await assert.rejects(

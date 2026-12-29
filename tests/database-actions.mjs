@@ -14,6 +14,7 @@ import {
 } from "./support/rpc-signatures.mjs";
 import { REFERENCE_PATTERN } from "../src/contracts.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 // The denial Task 2 already asserts for anonymous table and function access.
 const ANONYMOUS_DENIAL = "42501";
 const caseRow = async (f, caseId) =>
@@ -477,14 +478,21 @@ test("case actions apply the shared check order against real Supabase", async (t
       "missing capability is forbidden and another workspace's staff cannot reach the case",
       async () => {
         const received = (await f.submittedClientCase()).caseId;
+        // A volunteer can't read a case nobody gave them (078).
         for (const client of [f.preparer, f.reviewer])
           await assert.rejects(
             () =>
               f.act(client, received, "VERIFY_INTAKE", {
                 checks: f.intakeChecks,
               }),
-            rejected("FORBIDDEN"),
+            rejected("NOT_FOUND"),
           );
+        // One who can read it still lacks the capability.
+        await holdHelp(f, received, f.intakerId);
+        await assert.rejects(
+          () => f.act(f.intaker, received, "VERIFY_INTAKE", { checks: f.intakeChecks }),
+          rejected("FORBIDDEN"),
+        );
         // A staff member of another workspace cannot tell the case exists.
         const foreign = await f.foreignStaff.rpc(
           "vitally_apply_action",
@@ -508,7 +516,7 @@ test("case actions apply the shared check order against real Supabase", async (t
         await f.act(f.siteCoordinator, received, "VERIFY_INTAKE", {
           checks: f.intakeChecks,
         });
-        // Step 4 lets any same-workspace person attempt a claim; step 7 does not.
+        // Step 4 lets anyone who reads the case attempt a claim; step 7 does not.
         // Review Focus 4: the Reviewer role gives `prepare` (052), so the
         // unqualified callers are the Admin and the Intaker.
         for (const client of [f.siteCoordinator, f.intaker])
@@ -529,15 +537,21 @@ test("case actions apply the shared check order against real Supabase", async (t
           mode: "assisted",
           answers: {},
         });
-        // Staff cannot assist without the admin capability.
+        // A volunteer can't read the office's draft (078), and one who can
+        // still cannot assist without the admin capability.
         for (const client of [f.preparer, f.reviewer])
           await assert.rejects(
             () =>
               f.act(client, assisted.caseId, "SAVE_ANSWERS", {
                 answers: makeSampleAnswers(),
               }),
-            rejected("FORBIDDEN"),
+            rejected("NOT_FOUND"),
           );
+        await holdHelp(f, assisted.caseId, f.intakerId);
+        await assert.rejects(
+          () => f.act(f.intaker, assisted.caseId, "SAVE_ANSWERS", { answers: makeSampleAnswers() }),
+          rejected("FORBIDDEN"),
+        );
         await assert.rejects(
           () =>
             f.act(f.applicantA, assisted.caseId, "SAVE_ANSWERS", {
@@ -585,18 +599,20 @@ test("case actions apply the shared check order against real Supabase", async (t
       async () => {
         const caseId = await f.readyCase();
         const ready = await f.readStaffCase(caseId);
-        // Authority answers before the revision: a preparer asking for an
-        // admin action at a stale revision is still FORBIDDEN, not a conflict.
-        const forbidden = await f.preparer.rpc(
-          "vitally_apply_action",
-          applyArgs({
-            caseId,
-            revision: ready.revision - 1,
-            type: "VERIFY_INTAKE",
-            payload: { checks: f.intakeChecks },
-          }),
-        );
-        assert.equal(forbidden.error.code, "VT001");
+        // Whether they may see the case answers first of all (078), then
+        // authority, both before the revision: a preparer asking for an admin
+        // action at a stale revision is never told of a conflict.
+        const verify = () =>
+          f.preparer.rpc(
+            "vitally_apply_action",
+            applyArgs({
+              caseId,
+              revision: ready.revision - 1,
+              type: "VERIFY_INTAKE",
+              payload: { checks: f.intakeChecks },
+            }),
+          );
+        assert.equal((await verify()).error.code, "VT002");
         // The Site Coordinator would be INELIGIBLE at step 7, but a stale
         // revision stops at step 5.
         const stale = await f.siteCoordinator.rpc(
@@ -609,6 +625,7 @@ test("case actions apply the shared check order against real Supabase", async (t
         );
         assert.equal(stale.error.code, "VT003");
         await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
+        assert.equal((await verify()).error.code, "VT001");
         // At the old revision the same attempt still conflicts first.
         const old = await f.preparer.rpc(
           "vitally_apply_action",
