@@ -44,7 +44,7 @@ cc98f54 "Approve this review" no longer covers the note
 - 🟡 [`a8e8df0`] The plan listed the places that read `reviewer_id`, but not what the browser keeps for a reviewer who stays on the page. The approval drafts were found only in the final review.
 - 🟡 [`d345559`] Design D8 says each unchanged guard gets a test. The task brief left out Deactivate and Start next season, so they came in a second round.
 - 📌 [`cc98f54`] The reviewer's approval form has no screenshot in the story, so CI never showed the button covering the note. The fault is older than this change.
-- 📌 [`b1cc1a5`] The migration's number was in 24 files, most of them comments. A second change held 074 at the same time, and its pull request merged first.
+- 📌 [`b1cc1a5`] The migration's number is in 21 files, most of them comments. A second change held 074 at the same time, and its pull request merged first.
 
 ## 3. Plan deviations
 
