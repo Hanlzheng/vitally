@@ -5,6 +5,7 @@ import { combineVolunteers, earlierVolunteers } from "./volunteer-roster.mjs";
 import { nyToday } from "./volunteer-schedule.mjs";
 import { sortLabels } from "./case-labels.mjs";
 import { createTogether } from "./read-together.mjs";
+import { seesAllCases } from "./case-visibility.mjs";
 
 // The one data adapter. Everything the browser knows about the database goes
 // through this file: the ten RPCs, the RLS-scoped SELECT reads,
@@ -380,6 +381,40 @@ export function createStore(client) {
 
   const call = (name, args) => settled(client.rpc(name, args));
 
+  // Which cases a staff member's reads ask for (change limit-case-visibility,
+  // design D5). Someone who sees every case asks for all; anyone else asks for
+  // the cases they prepare, review or are helping with. The site narrows by
+  // itself and never leaves it to row-level security, so its lists are the
+  // same before and after migration 078.
+  const helpedCaseIds = async (person) => [
+    ...new Set(
+      (
+        await read(
+          client
+            .from("assistance_items")
+            .select("case_id")
+            .eq("assignee_person_id", person.personId)
+            .eq("status", "assigned"),
+        )
+      )
+        .map((row) => row.case_id)
+        .filter((id) => id != null),
+    ),
+  ];
+  const ownCases = (query, person, helped) =>
+    query.or(
+      [
+        `preparer_id.eq.${person.personId}`,
+        `reviewer_id.eq.${person.personId}`,
+        ...(helped.length ? [`id.in.(${helped.join(",")})`] : []),
+      ].join(","),
+    );
+  // A staff list with nobody named is refused: it must never be read whole by
+  // a caller who forgot to say who asks.
+  const requirePerson = (person) => {
+    if (!person) throw createAppError({ code: "VT001" });
+  };
+
   // Case labels (staff only): the workspace's labels and the active links of
   // the given cases. Two reads for `together`, and the join of their rows.
   const labelReads = (caseIds) => ({
@@ -564,15 +599,25 @@ export function createStore(client) {
     // column and the reviewer's call status come from five grouped reads over
     // the same RLS-scoped tables the case screen uses — not from the rows
     // themselves, which carry no related record at all (Ruling R56).
-    async listCases() {
+    // `person` is the signed-in principal, for a staff list: someone who does
+    // not see every case is asked about their own cases only, and someone with
+    // no capability (a Greeter) has none to ask about.
+    async listCases({ person = null } = {}) {
       const staff = isStaffAccess(await alone(access));
+      if (staff) requirePerson(person);
+      const narrow = staff && !seesAllCases(person);
+      if (narrow && (person.personId == null || !person.clearance?.capabilities?.length)) return [];
       // Staff windows work on the current season (add-start-next-season D7):
       // this season's cases and the drafts that have no season yet. A past
       // season stays in the database, read by nobody here. The client path
       // is untouched.
       const season = staff ? await alone(staffSeason) : null;
       let query = client.from("cases").select("*");
-      if (season != null) query = query.or(`season.eq.${season},season.is.null`);
+      if (narrow) {
+        // A client's draft, which has no season, is nobody's yet.
+        query = ownCases(query, person, await alone(() => helpedCaseIds(person)));
+        if (season != null) query = query.eq("season", season);
+      } else if (season != null) query = query.or(`season.eq.${season},season.is.null`);
       const cases = (await alone(() => read(query.order("reference")))).map(mapCase);
       if (!staff || !cases.length) return cases;
       const ids = cases.map((record) => record.id);
@@ -688,7 +733,45 @@ export function createStore(client) {
       });
     },
 
-    async getCase(id) {
+    // What waits for the signed-in person in the queues they work, from the
+    // function's own fields. Labels come as ids; their names are every staff
+    // member's to read.
+    async listWaiting() {
+      const { waiting, labelRows } = await together({
+        waiting: () => call("vitally_waiting_cases"),
+        labelRows: () => read(client.from("case_labels").select("id,name,color")),
+      });
+      const byId = new Map(labelRows.map(({ id, name, color }) => [id, { id, name, color }]));
+      return (waiting ?? []).map((entry) => ({
+        ...entry,
+        labels: sortLabels((entry.labelIds ?? []).map((id) => byId.get(id)).filter(Boolean)),
+      }));
+    },
+
+    // The clients who still owe documents, with a phone and the caller's own
+    // contact entries.
+    async listDocumentsWaiting() {
+      return (await alone(() => call("vitally_documents_waiting"))) ?? [];
+    },
+
+    // The open help requests the caller can claim: a number and a name, no case.
+    async listOpenHelp() {
+      return (await alone(() => call("vitally_open_help_requests"))) ?? [];
+    },
+
+    // Clients of this season by name, for recording a document at the desk.
+    async findClient(name) {
+      return await call("vitally_find_client", { p_name: name });
+    },
+
+    // One client's document list: what is asked for and what has arrived.
+    async clientDocuments(caseId) {
+      return await call("vitally_client_documents", { p_case_id: caseId });
+    },
+
+    // `person` narrows a staff read the way `listCases` does: a case that is
+    // not their own is NOT_FOUND, the same answer as an absent one.
+    async getCase(id, { person = null } = {}) {
       const staff = isStaffAccess(await alone(access));
       const rows = await alone(() => read(client.from("cases").select("*").eq("id", id)));
       const row = rows[0];
@@ -701,6 +784,11 @@ export function createStore(client) {
         const season = await alone(staffSeason);
         if (season != null && Number(row.season) !== season)
           throw createAppError({ code: "VT002" });
+      }
+      if (staff && person && !seesAllCases(person)) {
+        const working = person.personId != null && [row.preparer_id, row.reviewer_id].includes(person.personId);
+        const own = row.season != null && (working || (await alone(() => helpedCaseIds(person))).includes(row.id));
+        if (!own) throw createAppError({ code: "VT002" });
       }
       // Row-level security decides which *rows* a client may read; it says
       // nothing about which columns of them are their business. `select("*")`
@@ -1253,17 +1341,17 @@ export function createStore(client) {
       });
     },
 
-    async listAssistance() {
+    // Someone who does not see every case asks only for the requests they have
+    // claimed; what they can claim is `listOpenHelp`.
+    async listAssistance({ person = null } = {}) {
       await requireStaffAccess();
-      return (
-        await read(
-          client
-            .from("assistance_items")
-            .select("*")
-            .order("created_at")
-            .order("id"),
-        )
-      ).map(mapAssistance);
+      requirePerson(person);
+      let query = client.from("assistance_items").select("*");
+      if (!seesAllCases(person)) {
+        if (person.personId == null) return [];
+        query = query.eq("assignee_person_id", person.personId).eq("status", "assigned");
+      }
+      return (await read(query.order("created_at").order("id"))).map(mapAssistance);
     },
 
     async actAssistance(request) {

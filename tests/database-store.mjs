@@ -66,6 +66,8 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
     await f.setClientDocumentsLink();
     const applicant = createStore(f.applicantA);
     const office = createStore(f.siteCoordinator);
+    // Who a staff list is read for (change limit-case-visibility).
+    const everyone = { person: await office.getPrincipal() };
 
     // A private draft of applicant A, and one case carried far enough to have
     // a request, a document and client-visible progress.
@@ -118,7 +120,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
       for (const section of [...STAFF_SECTIONS, "requests", "documents", "history"])
         assert.ok(!(section in mine[0]), section);
 
-      const staffIds = (await office.listCases()).map((row) => row.id);
+      const staffIds = (await office.listCases(everyone)).map((row) => row.id);
       assert.ok(staffIds.includes(caseId));
       assert.ok(staffIds.includes(other.caseId));
       assert.ok(
@@ -127,10 +129,26 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
       );
     });
 
+    await t.test("a Preparer's list holds their own cases, and the waiting ones by name only", async () => {
+      const store = createStore(f.preparer);
+      const me = { person: await store.getPrincipal() };
+      const mine = await store.listCases(me);
+      assert.ok(mine.some((row) => row.id === caseId && row.reference && row.participants.includes(f.preparerId)));
+      assert.ok(!mine.some((row) => row.id === other.caseId), "another client's case is not theirs");
+      await assert.rejects(() => store.getCase(other.caseId, me), rejected("NOT_FOUND"));
+      assert.equal((await store.getCase(caseId, me)).id, caseId);
+      const waitingCase = await f.readyCase();
+      const entry = (await store.listWaiting()).find((row) => row.caseId === waitingCase);
+      assert.equal(entry.queue, "preparation");
+      assert.deepEqual(entry.labels, []);
+      assert.ok(!("reference" in entry));
+      assert.ok(!(await store.listCases(me)).some((row) => row.id === waitingCase));
+    });
+
     await t.test("a staff list summarises the work on each case", async () => {
       // A board that cannot say who is already on a case, or what is waiting
       // on a client, is only a list of references (Ruling R56).
-      const claimed = (await office.listCases()).find(
+      const claimed = (await office.listCases(everyone)).find(
         (row) => row.id === caseId,
       );
       assert.deepEqual(claimed.participants, [f.preparerId]);
@@ -140,7 +158,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
       assert.equal(claimed.openFollowups, 0);
       assert.deepEqual(claimed.followupAssigneeIds, []);
       // An unclaimed case carries the same fields, empty.
-      const unclaimed = (await office.listCases()).find(
+      const unclaimed = (await office.listCases(everyone)).find(
         (row) => row.id === other.caseId,
       );
       assert.deepEqual(unclaimed.participants, []);
@@ -150,7 +168,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
       await f.act(f.preparer, chased, "ESCALATE_CONTACT", {
         reason: "No response to the document request.",
       });
-      const waiting = (await office.listCases()).find(
+      const waiting = (await office.listCases(everyone)).find(
         (row) => row.id === chased,
       );
       assert.equal(waiting.openRequests, 1);
@@ -162,7 +180,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
       assert.equal(unclaimed.reviewContactStatus, null);
       const waitingForCall = await f.legacyApprovedCase();
       const called = await f.approvedCase();
-      const listed = await office.listCases();
+      const listed = await office.listCases(everyone);
       assert.equal(
         listed.find((row) => row.id === waitingForCall).reviewContactStatus,
         "pending",
@@ -317,7 +335,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
 
     await t.test("assistance is a staff list and a staff action", async () => {
       const { itemId } = await f.seedAssistance();
-      const items = await office.listAssistance();
+      const items = await office.listAssistance(everyone);
       const item = items.find((row) => row.id === itemId);
       assert.ok(item, "the seeded request is listed");
       assert.equal(item.status, "open");

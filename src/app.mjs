@@ -240,6 +240,8 @@ if (!config?.configured) {
   // (restoreFormDrafts), like the draft link's maker.
   let draftsOwner = null;
   let draftsCase = null;
+  // The cases this window has lost, as last drawn (the controller's count).
+  let lossesSeen = 0;
   // The link offered when the browser blocks the draft's tab. It lives here,
   // not in the page: every render draws it again (showDraftLink) until it is
   // opened, a new press replaces it, its URL is revoked a minute on, or its
@@ -784,8 +786,22 @@ if (!config?.configured) {
     if (box) paintRemarksPreview(box, formValuesWithLists(form));
   }
 
+  // A case that went to somebody else, or a client's panel that closed: what
+  // was typed on it goes, and so does its draft's link (change
+  // limit-case-visibility, design D6). What the page still has a field for is
+  // the person's own unsent text, and stays.
+  function forgetLostDrafts() {
+    const { accessLosses = 0 } = controller.getState();
+    if (accessLosses === lossesSeen) return;
+    lossesSeen = accessLosses;
+    for (const id of [...formDrafts.keys()])
+      if (!root.querySelector(`#${CSS.escape(id)}`)) formDrafts.delete(id);
+    draftOffers.follow(null);
+  }
+
   function restoreFormDrafts() {
     dropStaleCloseConfirmation();
+    forgetLostDrafts();
     const userId = signedInUserId();
     if (userId !== draftsOwner) formDrafts.clear();
     draftsOwner = userId;
@@ -1548,7 +1564,9 @@ if (!config?.configured) {
       // Ending an earlier error redraws before anything is busy, which forgets
       // the pressed button (`markPressed`): it is put back for the send.
       const button = pressed;
-      const sending = controller.runRowAction(rowCaseId, type, payload);
+      const sending = controller.runRowAction(rowCaseId, type, payload, {
+        revision: target.dataset.revision ? Number(target.dataset.revision) : null,
+      });
       pressed = button;
       const { receipt, stayed, name } = await sending;
       if (!receipt) return;
@@ -3425,6 +3443,11 @@ if (!config?.configured) {
         const sent = await controller.retryLast();
         const named = sent?.about ?? "";
         if (sent && !sent.local) notify("success", named + t("toast.sent_again", {}, screenLang()), by);
+        // A help request's or a contact's write that landed says what it
+        // always says.
+        const { kind, type } = sent?.done ?? {};
+        if (kind === "assistance") notify("success", ASSISTANCE_NOTICES[type], by);
+        if (kind === "contact") notify("success", CONTACT_TOASTS[type], by);
         break;
       }
       case "retry-connection":

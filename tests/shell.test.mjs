@@ -1153,7 +1153,7 @@ test("app.mjs sends a row's action for the row's case, and a dialog's for the di
   const run = app.slice(app.indexOf("async function runCaseAction("), app.indexOf("// ---- assistance actions"));
   const row = run.slice(run.indexOf("if (rowCaseId) {"), run.indexOf("// The case it was pressed for"));
   assert.match(run, /const \{ payload \} = payloadFor\([^\n]+\n[\s\S]*?const rowCaseId = target\.dataset\.caseId;/, "the payload is built before the row's case is read");
-  assert.match(row, /const button = pressed;\s+const sending = controller\.runRowAction\(rowCaseId, type, payload\);\s+pressed = button;\s+const \{[^}]+\} = await sending;\s+if \(!receipt\) return;/, "the pressed button survives the redraw that ends an earlier error");
+  assert.match(row, /const button = pressed;\s+const sending = controller\.runRowAction\(rowCaseId, type, payload, \{[^}]+\}\);\s+pressed = button;\s+const \{[^}]+\} = await sending;\s+if \(!receipt\) return;/, "the pressed button survives the redraw that ends an earlier error");
   assert.match(row, /!stayed && name \? .+ : ""/, "the message names the case once they have moved on");
   assert.match(row, /if \(stayed && CLAIMS\.includes\(type\)\) await controller\.selectCase\(rowCaseId\)/);
   assert.equal(run.split("selectCase(").length, 2, "no case is opened before the action");
@@ -1226,6 +1226,25 @@ test("unsent staff-form entries belong to the case they were typed on", () => {
     /draftsOwner = userId;\s+const state = controller\.getState\(\);\s+const caseId = state\.savedCase\?\.id \?\? state\.selectedCaseId \?\? null;\s+if \(caseId !== null && draftsCase !== null && caseId !== draftsCase\) formDrafts\.clear\(\);\s+if \(caseId !== null\) draftsCase = caseId;\s+for \(const \[id, value\] of formDrafts\)/,
   );
   assert.match(app, /let draftsCase = null;/);
+});
+
+// Change limit-case-visibility, design D6: a case that went to somebody else
+// takes what was typed on its page, and its draft's link, along. What the page
+// still has a field for stays.
+test("a lost case's unsent entries and draft link go, and nothing else", () => {
+  const app = appSource();
+  const forget = app.slice(app.indexOf("function forgetLostDrafts() {"), app.indexOf("function restoreFormDrafts() {"));
+  assert.match(forget, /if \(accessLosses === lossesSeen\) return;\s+lossesSeen = accessLosses;/);
+  assert.match(forget, /for \(const id of \[\.\.\.formDrafts\.keys\(\)\]\)\s+if \(!root\.querySelector\(`#\$\{CSS\.escape\(id\)\}`\)\) formDrafts\.delete\(id\);/);
+  assert.match(forget, /draftOffers\.follow\(null\);/);
+  assert.match(app, /function restoreFormDrafts\(\) \{\s+dropStaleCloseConfirmation\(\);\s+forgetLostDrafts\(\);/);
+});
+
+test("a repeat of a help request's or a contact's write says what the write says", () => {
+  const app = appSource();
+  const retry = app.slice(app.indexOf('case "retry-action": {'), app.indexOf('case "retry-connection":'));
+  assert.match(retry, /if \(kind === "assistance"\) notify\("success", ASSISTANCE_NOTICES\[type\], by\);/);
+  assert.match(retry, /if \(kind === "contact"\) notify\("success", CONTACT_TOASTS\[type\], by\);/);
 });
 
 // Cleanup (messages): a press awaits the controller and then says how it went.
