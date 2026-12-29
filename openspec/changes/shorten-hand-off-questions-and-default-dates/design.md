@@ -98,6 +98,7 @@ Found by searching the repo, leaving out archived changes and `docs/superpowers/
 - [A go-over contact is logged after the reviewer changed the date] → The reviewer's date now stays (D9); before, the contact's date replaced a typed one. What someone typed should win.
 - [The auto-fill demo button used today + 14 for the State debit date] → It never overwrites a filled box, so on the reviewer's form it now keeps today + 7. Return to signing still gets + 14. Classroom tool only.
 - [On a computer outside New York time, "Date completed in TaxSlayer" can be a day off the go-over date] → The first uses the browser's date, as specified today. Volunteers work in Philadelphia.
+- [The form stays open past midnight and the page redraws] → Untouched starting dates move on a day, as "Date completed in TaxSlayer" already does. They stay visible and can be changed.
 - [#340 changes before it merges] → Merge `main` (or its branch) in before the final checks.
 
 ## Migration Plan
