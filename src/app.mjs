@@ -3,6 +3,7 @@ import { siteUrl } from "./site-root.mjs";
 import { createFontLoader, createPreloader, downloadMeter, preloadForm } from "./form-fonts.mjs";
 import { createStore } from "./supabase-store.mjs";
 import { createController } from "./controller.mjs";
+import { caseTaken } from "./case-visibility.mjs";
 import { CASE_ACTIONS, ASSISTANCE_ACTIONS, SHADED_EDITOR, SHADED_UPLOAD, isStaffWindow } from "./contracts.mjs";
 import { payloadFor } from "./case-actions.mjs";
 import { demoToolsFromConfig, demoToolsOn, fillForm } from "./demo-fill.mjs";
@@ -2368,10 +2369,11 @@ if (!config?.configured) {
     }
     const waiting = waitingTab(tab, kind, (mb) => t("draft.preparing_fonts", { mb }, screenLang()));
     const caseId = controller.getState().savedCase?.id ?? null;
-    // The case was closed while its draft was being made (it may be somebody
-    // else's now): nothing opens, and nothing is said over what the page says.
+    // The case was lost, or the person signed out, while its draft was being
+    // made: nothing opens, and nothing is said over what the page says. Going
+    // to another case changes nothing: the draft they asked for still opens.
     const left = () => {
-      if (caseId === null || controller.getState().savedCase?.id === caseId) return false;
+      if (by === signedInUserId() && !caseTaken(controller.getState(), caseId)) return false;
       waiting.done();
       tab?.close();
       return true;

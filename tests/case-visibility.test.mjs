@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CASE_LOST,
   CHASE_LOST,
+  caseTaken,
   CLAIM_LOST,
   documentsRecord,
   FINISHED_READ_ONLY,
@@ -162,4 +163,20 @@ test("the staff screens draw a waiting case and an open help request without fai
   });
   assert.match(followups, /data-assistance-action="CLAIM" data-item-id="item-1"/);
   assert.doesNotMatch(followups, /undefined|NaN/);
+});
+
+test("a case is taken when its person can't open it any more, not when they went to another one", () => {
+  const me = { ...principal(["prepare"]) };
+  const at = (extra = {}) => ({ principal: me, lists: { cases: "ready" }, cases: [{ id: "a" }, { id: "b" }], savedCase: { id: "a" }, ...extra });
+  assert.equal(caseTaken(at(), "a"), false, "still open");
+  assert.equal(caseTaken(at({ savedCase: { id: "b" } }), "a"), false, "another case opened");
+  assert.equal(caseTaken(at({ savedCase: null }), "a"), false, "back on the list");
+  assert.equal(caseTaken(at({ principal: principal(["admin"]), savedCase: { id: "b" } }), "a"), false, "an admin's too");
+  assert.equal(caseTaken(at({ cases: [{ id: "b" }], savedCase: null }), "a"), true, "given to someone else");
+  assert.equal(caseTaken(at({ cases: [{ id: "b" }], savedCase: { id: "b" } }), "a"), true, "given away after they opened another");
+  assert.equal(caseTaken(at({ cases: [{ id: "a", waitingOnly: true }], savedCase: null }), "a"), true, "only waiting now");
+  assert.equal(caseTaken(at({ cases: [], lists: { cases: "failed" }, savedCase: { id: "b" } }), "a"), false, "no list to go by");
+  assert.equal(caseTaken(at({ principal: principal([], { cleared: false }), cases: [], lists: { cases: "loading" }, savedCase: null }), "a"), true, "not cleared any more");
+  assert.equal(caseTaken(at({ principal: { access: "applicant" }, cases: [], savedCase: null }), "a"), false, "a client's own application");
+  assert.equal(caseTaken(at({ cases: [] }), null), false, "no case yet");
 });

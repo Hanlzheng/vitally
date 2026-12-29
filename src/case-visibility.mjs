@@ -1,4 +1,4 @@
-import { siteCoordinator } from "./clearance.mjs";
+import { awaitingClearance, siteCoordinator } from "./clearance.mjs";
 
 // Who sees every case, and the records the staff screens make of the read
 // functions' answers (OpenSpec change limit-case-visibility, design D3, D5, D6).
@@ -10,6 +10,16 @@ const PREPARATION_STAGE = "preparation_ready";
 /** Whether the signed-in person sees every case: an effective admin or a site coordinator. */
 export const seesAllCases = (principal) =>
   principal?.clearance?.capabilities?.includes("admin") === true || siteCoordinator(principal);
+
+/**
+ * Whether a case this person had open is no longer theirs to open. Going to
+ * another case, or back to a list, doesn't make it so: their list still has it.
+ */
+export const caseTaken = (state, caseId) => {
+  if (caseId === null || state.principal?.access !== "staff" || state.savedCase?.id === caseId) return false;
+  if (awaitingClearance(state)) return true;
+  return state.lists?.cases === "ready" && !state.cases.some((record) => record?.id === caseId && !record.waitingOnly);
+};
 
 /**
  * A case that waits for this person, from `store.listWaiting()`. It is not

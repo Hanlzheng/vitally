@@ -987,7 +987,8 @@ export function createController({
   // (as `pendingLabelWrites` does for labels). `lastUnanswered` is the one
   // said last: once what it was about has left this window there is nothing
   // to press again, so Try again sends it, as long as its own failure is the
-  // one on screen.
+  // one on screen. Only what the person does next replaces that failure
+  // (`keepFailure`): a read that fails by itself doesn't.
   // A write is kept only until a later one on the same thing (`thing`: a
   // contact, a help request) is answered. After that its receipt says what
   // was stored then, not what is stored now.
@@ -1002,18 +1003,21 @@ export function createController({
     unansweredWrites.set(write.key, write);
     lastUnanswered = write;
     write.failure = state.error;
+    if (volunteerWindow()) keepFailure(write.caseId);
   }
   function offerAgain(write) {
     state.error = write.failure;
     keepFailure(write.caseId);
-    setLocalRetry(async () => {
+    // Not through `setLocalRetry`, which leaves this failure's Try again alone.
+    localRetry = async () => {
       try {
         // Null: the person signed out meanwhile.
         return (await write.send(write)) ? write.done : null;
       } catch {
         return null; // said on screen
       }
-    });
+    };
+    state.retryable = true;
   }
 
   // A client left the list of those who still owe documents. Their panel holds
@@ -1141,7 +1145,8 @@ export function createController({
   // noteUnloaded set it, after recording.
   let localRetry = null;
   function setLocalRetry(fn) {
-    if (fn && rowRetry()) return;
+    // A failure that stays on screen keeps its own Try again, or none.
+    if (fn && (rowRetry() || (rowFailed() && saysUnanswered()))) return;
     localRetry = typeof fn === "function" ? fn : null;
     state.retryable = Boolean(localRetry);
   }
@@ -1562,7 +1567,8 @@ export function createController({
         state.dialog = null;
         state.dialogContext = null;
         state.accessLosses += 1;
-        sayLost(CASE_LOST, about);
+        if (lastUnanswered?.caseId === about && saysUnanswered()) offerAgain(lastUnanswered);
+        else sayLost(CASE_LOST, about);
       }
       show();
     }
@@ -1842,7 +1848,8 @@ export function createController({
     screeningStart = null;
     if (!byItself || !rowRetry()) {
       pendingAction = null;
-      state.retryable = false;
+      // A lost reply's Try again (`offerAgain`) may be about something else.
+      if (!byItself || !(localRetry && saysUnanswered())) state.retryable = false;
     }
     // A held upload read is the old case's: never saved to another.
     state.shadedReview = null;
@@ -5840,7 +5847,8 @@ export function createController({
         // envelope so the stored receipt answers instead of a second action.
         pendingAction = { action, save, omit, about };
         noteFailure(error, { message });
-        if (about) rowFailure = state.error;
+        // Kept while it is on screen: the action may be what takes the case away.
+        if (about || volunteerWindow()) keepFailure(action.caseId);
         // After noteFailure, which drops any older local retry and its flag.
         state.retryable = true;
       } else {
@@ -6720,9 +6728,13 @@ export function createController({
     const thing = labelId ? `save:${labelId}` : NEW_LABEL;
     const key = `${thing}:${trimmed}:${color}`;
     const expectedRevision = labelId ? editing.revision : null;
-    // Opened again on a newer label, the same words are a new save.
+    // Opened again on a newer label, the same words are a new save, unless
+    // it is this very save that made it newer.
     const kept = keptLabelRequest(key);
-    const again = kept?.expectedRevision === expectedRevision ? kept : null;
+    const shown = state.labels.find((label) => label.id === labelId);
+    const landed = shown?.name === trimmed && shown.color === color && Number(shown.revision) === expectedRevision;
+    const again =
+      kept && (kept.expectedRevision === expectedRevision || (landed && kept.expectedRevision + 1 === expectedRevision)) ? kept : null;
     if (!again) {
       let problem = null;
       if (trimmed.length < 1 || trimmed.length > 24) problem = "A label name is 1 to 24 characters";
@@ -7497,6 +7509,18 @@ export function createController({
     show();
   }
 
+  // Whether a kept edit is still the one being pressed: what is on screen is at
+  // the revision it was sent for, or at the next one with just what it said.
+  const sameOrLanded = ({ expectedRevision, entry }, shown, same) =>
+    Number(shown.revision) === expectedRevision || (Number(shown.revision) === expectedRevision + 1 && same(shown, entry));
+  // The database writes a moment its own way (+00:00, not Z).
+  const sameContact = (shown, entry) =>
+    Object.keys(entry).every((field) =>
+      field === "contactedAt"
+        ? Date.parse(shown.contactedAt) === Date.parse(entry.contactedAt)
+        : (shown[field] ?? null) === (entry[field] ?? null),
+    );
+
   async function editContact(contactId, entry) {
     // The open case's, or one this person logged on a client who still owes
     // documents.
@@ -7508,8 +7532,9 @@ export function createController({
     if (!holder && !kept)
       throw refuse("NOT_FOUND", STAFF_CONTACT_GONE_MESSAGE);
     const contact = holder?.contacts.find((item) => item?.id === contactId);
-    // The contact on screen has moved since: the same words are a new edit.
-    if (kept && contact && Number(contact.revision) !== kept.request.expectedRevision) unansweredWrites.delete(key);
+    // The contact on screen has moved since, and not by this very edit: the
+    // same words are a new one.
+    if (kept && contact && !sameOrLanded(kept.request, contact, sameContact)) unansweredWrites.delete(key);
     return await runContactWrite({
       key,
       thing: `contact:${contactId}`,

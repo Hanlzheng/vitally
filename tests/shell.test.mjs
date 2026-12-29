@@ -1240,10 +1240,10 @@ test("a lost case's unsent entries and draft link go, and nothing else", () => {
   assert.match(app, /function restoreFormDrafts\(\) \{\s+dropStaleCloseConfirmation\(\);\s+forgetLostDrafts\(\);/);
 });
 
-test("a draft built for a case that is no longer open closes its tab and offers nothing", () => {
+test("a draft built for a case that was lost, or before a sign-out, closes its tab and offers nothing", () => {
   const app = appSource();
   const draft = app.slice(app.indexOf("async function viewDraft("), app.indexOf("// ---- leaving Add a case"));
-  assert.match(draft, /const left = \(\) => \{\s+if \(caseId === null \|\| controller\.getState\(\)\.savedCase\?\.id === caseId\) return false;\s+waiting\.done\(\);\s+tab\?\.close\(\);\s+return true;\s+\};/);
+  assert.match(draft, /const left = \(\) => \{\s+if \(by === signedInUserId\(\) && !caseTaken\(controller\.getState\(\), caseId\)\) return false;\s+waiting\.done\(\);\s+tab\?\.close\(\);\s+return true;\s+\};/);
   // After the build, before the draft has an address; and before a failure is said.
   assert.match(draft, /fileName: fields\.fileName,\s+\}\);\s+if \(left\(\)\) return;\s+const url = URL\.createObjectURL/);
   assert.match(draft, /\} catch \(error\) \{\s+waiting\.done\(\);\s+if \(left\(\)\) return;/);
