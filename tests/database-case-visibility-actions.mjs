@@ -54,7 +54,20 @@ const EDITS = Object.freeze([
   ["SET_DOCUMENT_GROUP", { slotId: "photo_id.tp", group: "needed" }],
 ]);
 const toCorrections = (f, caseId) => f.act(f.reviewer, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
-const pastSeason = (f, caseId) => f.sql("update public.cases set season=season-1 where id=$1", [caseId]);
+// Runs `body` after the workspace moves to the next season, with `people`
+// ([person id, capabilities, options]) cleared for it, then moves back. A
+// case's own season never changes.
+async function inNextSeason(f, people, body) {
+  const move = (by) =>
+    f.sql("update public.workspaces set current_season=current_season+$2::int where id=$1", [f.workspaceId, by]);
+  await move(1);
+  try {
+    for (const [personId, capabilities, options] of people) await f.clearStaff(personId, capabilities, f.workspaceId, options);
+    return await body();
+  } finally {
+    await move(-1);
+  }
+}
 
 // Two connections: `first` runs as `userId` in a transaction that stays open
 // until `second` is seen waiting behind that same connection (another test
@@ -103,6 +116,14 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
     const greeter = await staff("act_greeter", "Casey Rivera", []);
     const coordinator = await staff("act_coordinator", "Morgan Lee", ["prepare"], { siteCoordinator: true });
     const labelId = await starterLabel(f);
+    const everyone = [
+      [f.siteCoordinatorId, ["admin", "followup", "assist", "receive_documents"], { siteCoordinator: true }],
+      [coordinator.personId, ["prepare"], { siteCoordinator: true }],
+      [f.preparerId, ["prepare"]],
+      [f.reviewerId, ["review"]],
+      [f.intakerId, ["receive_documents", "assist"]],
+      [greeter.personId, []],
+    ];
 
     // Accepted, with an entry the preparer and one the reviewer logged.
     const acceptedCase = async () => {
@@ -129,17 +150,16 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
       await f.sql("update public.cases set preparer_id=$2,reviewer_id=$3 where id=$1", [
         accepted, preparer2.personId, reviewer2.personId,
       ]);
-      // Of the season before, prepared by the sender.
+      // Of the season before, once the workspace moves on: prepared by a sender.
       const past = await officeCase(f);
       await f.act(f.preparer, past, "CLAIM_PREPARATION", {});
-      const cases = { preparing, waitingForDocuments, accepted, past };
+      const current = { preparing, waitingForDocuments, accepted };
       const contacts = {};
-      for (const [name, id] of Object.entries(cases))
+      for (const [name, id] of Object.entries({ ...current, past }))
         contacts[name] = (await f.logContact(f.siteCoordinator, id, entry())).contactId;
       const openHelp = await helpItem(f, preparing);
       const claimedHelp = await helpItem(f, preparing);
       await f.actAssistance(intaker2.client, claimedHelp, "CLAIM", "");
-      await pastSeason(f, past);
       const pastHelp = await helpItem(f, past);
 
       const senders = { preparer: f.preparer, reviewer: f.reviewer, greeter: greeter.client };
@@ -149,48 +169,61 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
         answers.forEach((answer, i) =>
           assert.deepEqual(refusal(answer), NOT_FOUND, `${label}: ${i ? known[i - 1][0] : "an unknown id"}`));
       };
-      for (const [sender, client] of Object.entries(senders)) {
-        for (const type of [...CASE_ACTIONS, "RECORD_CONTACT", "NO_SUCH_ACTION"]) {
-          const calls = [];
-          for (const [name, id] of Object.entries(cases)) {
-            const revision = await revisionOf(f, id);
-            calls.push([name, () => apply(client, applyArgs({ caseId: id, revision, type }))]);
-            calls.push([`${name}, a wrong revision`, () => apply(client, applyArgs({ caseId: id, revision: revision + 7, type }))]);
+      const sweep = async (cases, items) => {
+        for (const [sender, client] of Object.entries(senders)) {
+          for (const type of [...CASE_ACTIONS, "RECORD_CONTACT", "NO_SUCH_ACTION"]) {
+            const calls = [];
+            for (const [name, id] of Object.entries(cases)) {
+              const revision = await revisionOf(f, id);
+              calls.push([name, () => apply(client, applyArgs({ caseId: id, revision, type }))]);
+              calls.push([`${name}, a wrong revision`, () => apply(client, applyArgs({ caseId: id, revision: revision + 7, type }))]);
+            }
+            await check(`${sender} ${type}`, calls, () => apply(client, applyArgs({ caseId: randomUUID(), revision: 1, type })));
           }
-          await check(`${sender} ${type}`, calls, () => apply(client, applyArgs({ caseId: randomUUID(), revision: 1, type })));
-        }
-        const each = (call) => Object.entries(cases).map(([name, id]) => [name, () => call(id, contacts[name])]);
-        await check(`${sender} logs`, each((caseId) => log(client, contactArgs({ caseId, entry: entry() }))), () =>
-          log(client, contactArgs({ caseId: randomUUID(), entry: entry() })));
-        await check(
-          `${sender} corrects`,
-          each((_, contactId) => correct(client, editContactArgs({ contactId, revision: 1, entry: entry() }))),
-          () => correct(client, editContactArgs({ contactId: randomUUID(), revision: 1, entry: entry() })),
-        );
-        await check(`${sender} labels`, each((caseId) => f.setCaseLabel(client, caseId, labelId, true)), () =>
-          f.setCaseLabel(client, randomUUID(), labelId, true));
-        for (const type of [...ASSISTANCE_ACTIONS, "NO_SUCH_ACTION"]) {
-          const act = (itemId) => helpAction(client, assistanceArgs({ itemId, revision: 1, type, note: "" }));
+          const each = (call) => Object.entries(cases).map(([name, id]) => [name, () => call(id, contacts[name])]);
+          await check(`${sender} logs`, each((caseId) => log(client, contactArgs({ caseId, entry: entry() }))), () =>
+            log(client, contactArgs({ caseId: randomUUID(), entry: entry() })));
           await check(
-            `${sender} help ${type}`,
-            Object.entries({ openHelp, claimedHelp, pastHelp }).map(([name, id]) => [name, () => act(id)]),
-            () => act(randomUUID()),
+            `${sender} corrects`,
+            each((_, contactId) => correct(client, editContactArgs({ contactId, revision: 1, entry: entry() }))),
+            () => correct(client, editContactArgs({ contactId: randomUUID(), revision: 1, entry: entry() })),
           );
+          await check(`${sender} labels`, each((caseId) => f.setCaseLabel(client, caseId, labelId, true)), () =>
+            f.setCaseLabel(client, randomUUID(), labelId, true));
+          for (const type of [...ASSISTANCE_ACTIONS, "NO_SUCH_ACTION"]) {
+            const act = (itemId) => helpAction(client, assistanceArgs({ itemId, revision: 1, type, note: "" }));
+            await check(
+              `${sender} help ${type}`,
+              Object.entries(items).map(([name, id]) => [name, () => act(id)]),
+              () => act(randomUUID()),
+            );
+          }
+          // Refused by capability before any case is read: alike for both.
+          const close = (caseId) =>
+            client.rpc("vitally_close_unsigned", {
+              p_action_id: randomUUID(), p_cases: [{ caseId, revision: 1 }], p_confirmed: true,
+            });
+          const known = refusal(await close(Object.values(cases)[0]));
+          assert.equal(known.message, "FORBIDDEN");
+          assert.deepEqual(known, refusal(await close(randomUUID())));
         }
-        // Refused by capability before any case is read: alike for both.
-        const close = (caseId) =>
-          client.rpc("vitally_close_unsigned", {
-            p_action_id: randomUUID(), p_cases: [{ caseId, revision: 1 }], p_confirmed: true,
-          });
-        const known = refusal(await close(preparing));
-        assert.equal(known.message, "FORBIDDEN");
-        assert.deepEqual(known, refusal(await close(randomUUID())));
-      }
+      };
       // A help request someone else holds, or of an earlier season, is no
       // different for a person who could claim one.
-      for (const itemId of [claimedHelp, pastHelp, randomUUID()])
+      const intakerTries = async (itemId) => {
         for (const type of ASSISTANCE_ACTIONS)
           await hidden(helpAction(f.intaker, assistanceArgs({ itemId, revision: 2, type, note: "Done." })), `intaker ${type}`);
+      };
+      await sweep(current, { openHelp, claimedHelp });
+      for (const itemId of [claimedHelp, randomUUID()]) await intakerTries(itemId);
+      await inNextSeason(f, everyone, async () => {
+        await sweep({ past }, { pastHelp });
+        await intakerTries(pastHelp);
+        // One they claimed before the season moved is no different.
+        await f.sql("update public.assistance_items set status='assigned',assignee_person_id=$2 where id=$1", [pastHelp, f.intakerId]);
+        await intakerTries(pastHelp);
+        await f.sql("update public.assistance_items set status='open',assignee_person_id=null where id=$1", [pastHelp]);
+      });
       assert.deepEqual(await f.stateSnapshot(), before, "nothing is written, no receipt stored");
     });
 
@@ -408,20 +441,25 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
         "put on Hold": (caseId) => f.act(f.siteCoordinator, caseId, "PUT_ON_HOLD", { confirmed: true }),
         closed: (caseId) =>
           f.act(f.siteCoordinator, caseId, "CLOSE_CASE", { confirmed: true, reason: "other", note: "Fictional reason." }),
-        "the next season": (caseId) => pastSeason(f, caseId),
+        "the next season": null,
       };
       for (const [name, end] of Object.entries(ends)) {
         const caseId = await officeWaiting(f, ["W-2"]);
         const { contactId } = await ok(log(f.intaker, contactArgs({ caseId, entry: entry() })), name);
         assert.equal(await inList(caseId), true, name);
-        await end(caseId);
-        assert.equal(await inList(caseId), false, name);
-        await hidden(log(f.intaker, contactArgs({ caseId, entry: entry() })), `${name}: a new log`);
-        await hidden(
-          correct(f.intaker, editContactArgs({ contactId, revision: 1, entry: entry() })),
-          `${name}: a new correction`,
-        );
-        assert.equal(await count(f, "contact_log", caseId), 1, name);
+        const over = async () => {
+          assert.equal(await inList(caseId), false, name);
+          await hidden(log(f.intaker, contactArgs({ caseId, entry: entry() })), `${name}: a new log`);
+          await hidden(
+            correct(f.intaker, editContactArgs({ contactId, revision: 1, entry: entry() })),
+            `${name}: a new correction`,
+          );
+          assert.equal(await count(f, "contact_log", caseId), 1, name);
+        };
+        if (end) {
+          await end(caseId);
+          await over();
+        } else await inNextSeason(f, everyone, over);
       }
 
       // Found by name only: in preparation, with an open request.
@@ -484,8 +522,7 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
       await refused(record(account, await requestId(f, account, f.sampleRequest.title)), "FORBIDDEN", "a client account");
       const past = await officeWaiting(f, ["W-2"]);
       const pastRequest = await requestId(f, past, "W-2");
-      await pastSeason(f, past);
-      await hidden(record(past, pastRequest), "a past season");
+      await inNextSeason(f, everyone, () => hidden(record(past, pastRequest), "a past season"));
       const { caseId: officeDraft } = await f.draftCase(f.siteCoordinator, { mode: "assisted" });
       const { caseId: clientDraft } = await f.draftCase(f.applicantB);
       for (const draft of [officeDraft, clientDraft]) await hidden(record(draft, randomUUID()), "a draft");
@@ -496,21 +533,22 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
       const past = await officeWaiting(f, ["W-2"]);
       const { contactId } = await f.logContact(f.siteCoordinator, past, entry());
       const itemId = await helpItem(f, past);
-      await pastSeason(f, past);
       const PAST = { code: "VT004", message: "INVALID_TRANSITION", details: "PAST_SEASON", hint: null };
-      for (const client of [f.siteCoordinator, coordinator.client]) {
-        const calls = {
-          action: send(f, client, past, "PUT_ON_HOLD", { confirmed: true }),
-          log: log(client, contactArgs({ caseId: past, entry: entry() })),
-          correct: correct(client, editContactArgs({ contactId, revision: 1, entry: entry() })),
-          label: f.setCaseLabel(client, past, labelId, true),
-          help: helpAction(client, assistanceArgs({ itemId, revision: 1, type: "CLAIM", note: "" })),
-        };
-        for (const [name, call] of Object.entries(calls)) assert.deepEqual(refusal(await call), PAST, name);
-      }
-      const total = await rowsOfCase(f, null, past);
-      for (const userId of [f.siteCoordinatorUserId, coordinator.userId])
-        assert.deepEqual(await rowsOfCase(f, userId, past), total, "a past-season case is read as before");
+      await inNextSeason(f, everyone, async () => {
+        for (const client of [f.siteCoordinator, coordinator.client]) {
+          const calls = {
+            action: send(f, client, past, "PUT_ON_HOLD", { confirmed: true }),
+            log: log(client, contactArgs({ caseId: past, entry: entry() })),
+            correct: correct(client, editContactArgs({ contactId, revision: 1, entry: entry() })),
+            label: f.setCaseLabel(client, past, labelId, true),
+            help: helpAction(client, assistanceArgs({ itemId, revision: 1, type: "CLAIM", note: "" })),
+          };
+          for (const [name, call] of Object.entries(calls)) assert.deepEqual(refusal(await call), PAST, name);
+        }
+        const total = await rowsOfCase(f, null, past);
+        for (const userId of [f.siteCoordinatorUserId, coordinator.userId])
+          assert.deepEqual(await rowsOfCase(f, userId, past), total, "a past-season case is read as before");
+      });
 
       const caseId = await officeCase(f);
       await assign(f, caseId, "preparer", f.preparerId, null);
