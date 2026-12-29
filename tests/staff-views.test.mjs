@@ -3321,6 +3321,21 @@ test("a go-over contact logged while the form is open replaces only an untouched
   assert.equal(changed.value, "2026-10-18");
 });
 
+test("both hand-off forms ask in short labels", () => {
+  const prep = stepFor({ stage: "preparing" }, ALEX);
+  for (const legend of ["Intake confirmed by", "Way of interviewing"]) assert.ok(prep.includes("<legend>" + legend + "</legend>"), legend);
+  assert.match(prep, /<span>Shaded area of the 13614-C completed<\/span>/);
+  assert.match(prep, /<span>PA State return: State Forgiveness set to Y<\/span>/);
+  assert.ok(prep.includes("Date ready for review in TaxSlayer"));
+  assert.doesNotMatch(prep, /\(TSO\)|if someone else confirmed it/);
+  const rev = stepFor({ ...REVIEWING, answers: { service: "online" } }, MORGAN);
+  for (const legend of ["Went over the return?", "How", "Way to sign Form 8879", "PA forgiveness (Schedule SP)"])
+    assert.ok(rev.includes("<legend>" + legend + "</legend>"), legend);
+  assert.match(rev, /name="signMethod" value="portal" checked><span>E-sign<\/span>/);
+  assert.ok(rev.includes("Date completed in TaxSlayer"));
+  assert.doesNotMatch(rev, /\(TSO\)|Date you went over it|Customer Portal/);
+});
+
 test("same-day reviewer form has no appointment block", () => {
   assert.doesNotMatch(stepFor({ ...REVIEWING, answers: { service: "same_day" } }, MORGAN), /signAppointmentAt|q-when-in-person/);
   assert.match(stepFor({ ...REVIEWING, answers: { service: "drop_off" } }, MORGAN), /name="signAppointmentAt" type="datetime-local"/);
@@ -3392,7 +3407,7 @@ test("the ready-for-review date is marked Changed only when it differs", () => {
       },
       MORGAN,
     );
-  const dateRow = /<th scope="row">Ready for review in TaxSlayer on<\/th>[^]*?<\/tr>/;
+  const dateRow = /<th scope="row">Date ready for review in TaxSlayer<\/th>[^]*?<\/tr>/;
   assert.doesNotMatch(compare("2026-10-10").match(dateRow)[0], /Changed/);
   assert.match(compare("2026-10-17").match(dateRow)[0], /<td>10\/17\/2026 <mark class="q-changed">Changed<\/mark>/);
 });
@@ -3408,7 +3423,7 @@ test("Review in progress shows previous and current with changes marked", () => 
     MORGAN,
   );
   assert.equal((html.match(/Changed<\/mark>/g) ?? []).length, 1);
-  assert.match(html, /<th scope="row">How it was confirmed<\/th><td>In person<\/td><td>Phone <mark class="q-changed">Changed<\/mark>/);
+  assert.match(html, /<th scope="row">Way of interviewing<\/th><td>In person<\/td><td>Phone <mark class="q-changed">Changed<\/mark>/);
   assert.ok(html.indexOf("q-compare") < html.indexOf('name="completedOn"'));
   // The first version has nothing to compare.
   assert.doesNotMatch(stepFor({ ...REVIEWING, preparerQuestionnaires: [prepQ()] }, MORGAN), /q-compare/);
@@ -3434,10 +3449,10 @@ test("questionnaire dates on staff screens read MM/DD/YYYY", () => {
     ],
   });
   const html = renderStaffCase(record, MORGAN);
-  assert.match(html, /<span>Ready for review in TaxSlayer on<\/span><strong>10\/10\/2026<\/strong>/);
-  assert.match(html, /<span>Completed in TaxSlayer on<\/span><strong>10\/17\/2026<\/strong>/);
+  assert.match(html, /<span>Date ready for review in TaxSlayer<\/span><strong>10\/10\/2026<\/strong>/);
+  assert.match(html, /<span>Date completed in TaxSlayer<\/span><strong>10\/17\/2026<\/strong>/);
   assert.match(html, /<span>Exit Form, State<\/span><strong>E-file, owes 45\.50 by direct debit on 04\/15\/2027<\/strong>/);
-  assert.match(html, /<span>Form 8879 signing<\/span><strong>In person, appointment 11\/02\/2026 14:30<\/strong>/);
+  assert.match(html, /<span>Way to sign Form 8879<\/span><strong>In person, appointment 11\/02\/2026 14:30<\/strong>/);
   assert.doesNotMatch(html, /20\d\d-\d\d-\d\d<\/strong>/);
 });
 
@@ -3454,13 +3469,14 @@ test("review panel shows answers per version", () => {
   });
   const html = renderStaffCase(record, MORGAN);
   assert.equal((html.match(/<h5>Preparer's answers<\/h5>/g) ?? []).length, 2);
-  assert.match(html, /<span>How it was confirmed<\/span><strong>In person<\/strong>/);
-  assert.match(html, /<span>How it was confirmed<\/span><strong>Phone<\/strong>/);
+  assert.match(html, /<span>Way of interviewing<\/span><strong>In person<\/strong>/);
+  assert.match(html, /<span>Way of interviewing<\/span><strong>Phone<\/strong>/);
   assert.match(html, /<span>Exit Form, Federal<\/span><strong>E-file, refund 120\.00 by direct deposit<\/strong>/);
   assert.match(html, /<span>Exit Form, Local: NPT<\/span><strong>Paper, no refund or amount owed<\/strong>/);
   assert.match(html, /<span>Remarks<\/span><strong>Looks right\.<\/strong>/);
   assert.match(html, /<span>Client conversation<\/span><strong>The reviewer went over the return with the client on 10\/16\/2026\.<\/strong>/);
-  assert.match(html, /<span>Went over the return with the client<\/span><strong>Yes, on 10\/16\/2026/);
+  assert.match(html, /<span>Went over the return<\/span><strong>Yes, on 10\/16\/2026/);
+  assert.match(html, /<span>Way to sign Form 8879<\/span><strong>E-sign<\/strong>/);
   // Only the approval with a questionnaire offers the Exit Form.
   assert.equal((html.match(/data-action="view-exit-form"/g) ?? []).length, 1);
   assert.match(html, /data-action="view-exit-form" data-review="review-1">Download Exit Form</);

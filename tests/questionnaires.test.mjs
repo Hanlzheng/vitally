@@ -289,3 +289,13 @@ test("a debit date alone is an empty Exit Form group", () => {
   );
   assert.throws(() => exitFormFrom({ "federal.debitOn": "2026-10-26", "federal.amount": "10" }), /Federal: choose E-file or Paper/);
 });
+
+test("a refusal names its question in the form's words", () => {
+  const says = (build, message) => assert.throws(build, (error) => invalid(error) && error.message === message, message);
+  const prep = (over) => () => preparerQuestionnaire({ ...PREPARER_FORM, ...over });
+  says(prep({ confirmedBy: "" }), "Choose who confirmed the intake.");
+  says(prep({ confirmedBy: "other" }), "Enter the name of the person who confirmed the intake.");
+  says(prep({ confirmedMethod: "" }), "Choose the way of interviewing.");
+  says(prep({ shadedPartsCompleted: "" }), "Tick that the shaded area of the 13614-C is completed.");
+  says(() => reviewerQuestionnaire({ ...REVIEWER_FORM, wentOver: "" }, "online"), "Say whether you went over the return.");
+});

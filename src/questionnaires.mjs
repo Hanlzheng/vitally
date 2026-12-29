@@ -18,7 +18,7 @@ export const CONFIRMED_METHODS = pairs([
   ["phone", "Phone"], ["in_person", "In person"], ["text", "Text"], ["email", "Email"], ["video", "Video"],
 ]);
 export const WENT_OVER_HOW = pairs([["in_person", "In person"], ["phone", "Phone"], ["video", "Video"], ["other", "Other"]]);
-export const SIGN_METHODS = pairs([["portal", "E-sign in the TaxSlayer Customer Portal"], ["in_person", "In person"]]);
+export const SIGN_METHODS = pairs([["portal", "E-sign"], ["in_person", "In person"]]);
 export const PA_FORGIVENESS = pairs([["eligible", "Eligible"], ["not_eligible", "Not eligible"]]);
 export const FILING_METHODS = pairs([["efile", "E-file"], ["paper", "Paper"]]);
 export const RESULTS = pairs([["refund", "Refund"], ["owe", "Owe"], ["none", "None"]]);
@@ -112,20 +112,20 @@ export function goOverPrefill(contacts) {
 
 export function preparerQuestionnaire(values) {
   const confirmedBy = str(values, "confirmedBy");
-  if (!has(CONFIRMED_BY, confirmedBy)) throw validation("Choose who confirmed the return.");
+  if (!has(CONFIRMED_BY, confirmedBy)) throw validation("Choose who confirmed the intake.");
   const payload = { confirmedBy };
   if (confirmedBy === "other") {
     const name = str(values, "confirmedByName");
-    if (!name) throw validation("Enter the name of the person who confirmed the return.");
+    if (!name) throw validation("Enter the name of the person who confirmed the intake.");
     if (name.length > 120) throw validation("Keep the name to 120 characters or fewer.");
     payload.confirmedByName = name;
   }
   const confirmedMethod = str(values, "confirmedMethod");
   if (!has(CONFIRMED_METHODS, confirmedMethod))
-    throw validation("Choose how the return was confirmed.");
+    throw validation("Choose the way of interviewing.");
   payload.confirmedMethod = confirmedMethod;
   if (!TICKED.includes(values?.shadedPartsCompleted))
-    throw validation("Tick that the shaded parts of the return are completed.");
+    throw validation("Tick that the shaded area of the 13614-C is completed.");
   payload.shadedPartsCompleted = true;
   if (!TICKED.includes(values?.stateForgivenessSet))
     throw validation("Tick that the state forgiveness is set.");
@@ -213,7 +213,7 @@ export function reviewerQuestionnaire(values, service) {
 
   const wentOver = str(values, "wentOver");
   if (wentOver !== "yes" && wentOver !== "no")
-    throw validation("Say whether you went over the return with the client.");
+    throw validation("Say whether you went over the return.");
   payload.wentOver = wentOver === "yes";
   if (payload.wentOver) {
     payload.wentOverOn = date(values, "wentOverOn", "Enter the date you went over the return.");

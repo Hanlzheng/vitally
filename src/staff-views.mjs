@@ -1849,27 +1849,27 @@ const radios = (legend, scope, name, options, chosen) =>
 function preparerForm(record, previous, ui = {}) {
   const scope = "prep";
   const was = previous ?? {};
-  return `${radios("Who confirmed the intake information with the preparer?", scope, "confirmedBy", CONFIRMED_BY, was.confirmedBy)}<div class="q-when-other">${input(
-    "Name, if someone else confirmed it",
+  return `${radios("Intake confirmed by", scope, "confirmedBy", CONFIRMED_BY, was.confirmedBy)}<div class="q-when-other">${input(
+    "Name",
     "confirmedByName",
     was.confirmedBy === "other" ? (was.confirmedByName ?? "") : "",
     "text",
     'maxlength="120"',
     scope,
-  )}</div>${radios("How did they confirm it?", scope, "confirmedMethod", CONFIRMED_METHODS, was.confirmedMethod)}${tickBox({
+  )}</div>${radios("Way of interviewing", scope, "confirmedMethod", CONFIRMED_METHODS, was.confirmedMethod)}${tickBox({
     id: fieldId("shadedPartsCompleted", scope),
     name: "shadedPartsCompleted",
     value: "yes",
-    label: "I have completed the shaded parts of the 13614-C.",
+    label: "Shaded area of the 13614-C completed",
     checked: was.shadedPartsCompleted === true,
   })}${tickBox({
     id: fieldId("stateForgivenessSet", scope),
     name: "stateForgivenessSet",
     value: "yes",
-    label: "Filing – PA State return: State Forgiveness set to Y.",
+    label: "PA State return: State Forgiveness set to Y",
     checked: was.stateForgivenessSet === true,
   })}${input(
-    "Date the return was marked ready to review in TaxSlayer (TSO)",
+    "Date ready for review in TaxSlayer",
     "readyForReviewOn",
     todayIso(ui.now ?? Date.now()),
     "date",
@@ -1950,14 +1950,14 @@ function reviewerForm(record, ui = {}) {
           scope,
         )}</div>`;
   return `<h3>Before you approve</h3>${input(
-    "Date the return was marked completed in TaxSlayer (TSO)",
+    "Date completed in TaxSlayer",
     "completedOn",
     todayIso(now),
     "date",
     "",
     scope,
   )}${radios("PA forgiveness (Schedule SP)", scope, "paForgiveness", PA_FORGIVENESS, "")}${radios(
-    "Did you go over the return with the taxpayer/spouse?",
+    "Went over the return?",
     scope,
     "wentOver",
     [
@@ -1966,14 +1966,14 @@ function reviewerForm(record, ui = {}) {
     ],
     prefill.wentOver ?? "",
   )}<div class="q-when-yes">${input(
-    "Date you went over it",
+    "Date",
     "wentOverOn",
     prefill.wentOverOn ?? nyToday(now),
     "date",
     "",
     scope,
   )}${radios("How", scope, "wentOverHow", WENT_OVER_HOW, prefill.wentOverHow ?? "")}</div>${radios(
-    "How will the client sign Form 8879?",
+    "Way to sign Form 8879",
     scope,
     "signMethod",
     SIGN_METHODS,
@@ -1991,13 +1991,13 @@ function preparerRows(q) {
   return [
     [
       ["confirmedBy", "confirmedByName"],
-      "Confirmed the intake",
+      "Intake confirmed by",
       q.confirmedBy === "other" && q.confirmedByName ? `${who}: ${q.confirmedByName}` : who,
     ],
-    [["confirmedMethod"], "How it was confirmed", optionLabel(CONFIRMED_METHODS, q.confirmedMethod)],
-    [["shadedPartsCompleted"], "Shaded parts of the 13614-C completed", yesNo(q.shadedPartsCompleted)],
-    [["stateForgivenessSet"], "State Forgiveness set to Y", yesNo(q.stateForgivenessSet)],
-    [["readyForReviewOn"], "Ready for review in TaxSlayer on", staffDate(q.readyForReviewOn)],
+    [["confirmedMethod"], "Way of interviewing", optionLabel(CONFIRMED_METHODS, q.confirmedMethod)],
+    [["shadedPartsCompleted"], "Shaded area of the 13614-C completed", yesNo(q.shadedPartsCompleted)],
+    [["stateForgivenessSet"], "PA State return: State Forgiveness set to Y", yesNo(q.stateForgivenessSet)],
+    [["readyForReviewOn"], "Date ready for review in TaxSlayer", staffDate(q.readyForReviewOn)],
   ];
 }
 
@@ -2030,16 +2030,16 @@ function reviewerAnswers(q) {
     ["State", exitLine(exit.state)],
     ...(exit.local ?? []).map((entry) => [`Local: ${entry.type}`, exitLine(entry)]),
   ].filter(([, line]) => line);
-  return `${detailRow("Completed in TaxSlayer on", staffDate(q.completedOn))}${detailRow(
+  return `${detailRow("Date completed in TaxSlayer", staffDate(q.completedOn))}${detailRow(
     "PA forgiveness",
     optionLabel(PA_FORGIVENESS, q.paForgiveness),
   )}${detailRow(
-    "Went over the return with the client",
+    "Went over the return",
     q.wentOver
       ? `Yes, on ${staffDate(q.wentOverOn)}${q.wentOverHow ? ` (${optionLabel(WENT_OVER_HOW, q.wentOverHow).toLowerCase()})` : ""}`
       : "No",
   )}${detailRow(
-    "Form 8879 signing",
+    "Way to sign Form 8879",
     `${optionLabel(SIGN_METHODS, q.signMethod)}${q.signAppointmentAt ? `, appointment ${staffDate(String(q.signAppointmentAt).slice(0, 10))} ${String(q.signAppointmentAt).slice(11, 16)}` : ""}`,
   )}${
     entries.length
