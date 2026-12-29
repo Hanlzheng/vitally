@@ -307,14 +307,14 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
     );
   // The client staff reads go through.
   const staffReader = () => f.siteCoordinator;
-  // A row the caller cannot see is NOT_FOUND, never a raw SDK row-count error.
-  const visibleRow = async (client, table, id) => {
-    const { data, error } = await client.from(table).select("*").eq("id", id);
-    if (error) throw createAppError(error);
-    if (!data.length) throw createAppError({ code: "VT002" });
-    return data[0];
+  // A row's current revision, read with the privileged connection: someone may
+  // act on a row they can't read (a claim from the waiting list, change
+  // limit-case-visibility), and the database decides what they may do with it.
+  const currentRevision = async (table, id) => {
+    const { rows } = await f.sql(`select revision::int from public.${table} where id=$1`, [id]);
+    if (!rows.length) throw createAppError({ code: "VT002" });
+    return rows[0].revision;
   };
-  const visibleCase = (client, caseId) => visibleRow(client, "cases", caseId);
   const visibleRows = async (client, table, caseId, tiebreak = "id") => {
     const { data, error } = await client
       .from(table)
@@ -346,11 +346,11 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
       related && !(related in payload)
         ? { ...payload, [related]: await onlyRelated(caseId, related) }
         : payload;
-    const current = await visibleCase(client, caseId);
+    const revision = await currentRevision("cases", caseId);
     const { data, error } = await client.rpc("vitally_apply_action", {
       p_action_id: randomUUID(),
       p_case_id: caseId,
-      p_expected_revision: current.revision,
+      p_expected_revision: revision,
       p_type: type,
       p_payload: body,
     });
@@ -360,12 +360,12 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
   // `f.act` for the assistance entry point. Tests that need an explicit
   // revision (races, replays, invisible items) call `rpc` with assistanceArgs.
   f.actAssistance = async (client, itemId, type, note = null) => {
-    const current = await visibleRow(client, "assistance_items", itemId);
+    const revision = await currentRevision("assistance_items", itemId);
     const { data, error } = await client.rpc(
       "vitally_assistance_action",
       assistanceArgs({
         itemId,
-        revision: Number(current.revision),
+        revision,
         type,
         note,
       }),
@@ -415,14 +415,14 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
     if (error) throw createAppError(error);
     return data;
   };
-  // An edit against the entry's current revision, as the caller reads it.
+  // An edit against the entry's current revision.
   f.editContact = async (client, contactId, entry) => {
-    const current = await visibleRow(client, "contact_log", contactId);
+    const revision = await currentRevision("contact_log", contactId);
     const { data, error } = await client.rpc(
       "vitally_edit_contact",
       editContactArgs({
         contactId,
-        revision: Number(current.revision),
+        revision,
         entry,
       }),
     );

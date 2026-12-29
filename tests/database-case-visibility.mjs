@@ -3,13 +3,16 @@ import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createDatabaseFixture, PREPARER, REVIEWER, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
+import {
+  asUser, askFor, assign, CASE_TABLES, helpItem, officeCase, officeWaiting, requestId, rowsOfCase,
+} from "./support/case-visibility.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
 import { nameMatches } from "../src/case-names.mjs";
 
 // OpenSpec change limit-case-visibility (#162), migration 077: the five read
 // functions that return named fields only, the helpers that say whose case is
-// whose, and the signals that tell open windows to read again. 077 only adds:
-// nothing here narrows a read yet.
+// whose, and the signals that tell open windows to read again. The last test is
+// migration 078's: who reads a case's rows, over the case's whole life.
 
 const names = JSON.parse(await readFile(new URL("./fixtures/name-search.json", import.meta.url), "utf8"));
 const one = async (f, text, values) => (await f.sql(text, values)).rows[0];
@@ -54,24 +57,6 @@ async function quickCase(f, { first = null, last = null, stage = "received" } = 
   await f.sql("update public.cases set stage=$2 where id=$1", [id, stage]);
   return id;
 }
-const askFor = (f, caseId, titles, client = f.siteCoordinator) =>
-  f.act(client, caseId, "REQUEST_DOCUMENTS_AT_INTAKE", {
-    requests: titles.map((title) => ({ title, message: `Please bring the ${title}.` })),
-  });
-// An office-entered case waiting for a preparer, then for the named documents.
-async function officeCase(f, client = f.siteCoordinator) {
-  const { caseId } = await f.draftCase(client, { mode: "assisted" });
-  await f.act(client, caseId, "SUBMIT", { confirmed: true });
-  await f.act(client, caseId, "VERIFY_INTAKE", { checks: await f.checksFor(caseId) });
-  return caseId;
-}
-const officeWaiting = async (f, titles, client = f.siteCoordinator) => {
-  const caseId = await officeCase(f, client);
-  await askFor(f, caseId, titles, client);
-  return caseId;
-};
-const requestId = async (f, caseId, title) =>
-  (await one(f, "select id from public.document_requests where case_id=$1 and title=$2", [caseId, title])).id;
 const eventTime = async (f, caseId, action) =>
   millis(
     (
@@ -86,32 +71,8 @@ const setPhones = (f, caseId, phone, spousePhone = null) =>
        best_contact_time=excluded.best_contact_time,best_contact_note=excluded.best_contact_note`,
     [f.workspaceId, caseId, phone, spousePhone],
   );
-const helpItem = async (f, caseId, title = "Help with the forms") =>
-  (
-    await one(
-      f,
-      `insert into public.assistance_items(workspace_id,case_id,title,status,revision,language,contact_preference)
-        values($1,$2,$3,'open',1,'Cantonese','Call after 5, (215) 555-0123') returning id`,
-      [f.workspaceId, caseId, title],
-    )
-  ).id;
 const starterLabel = async (f) =>
   (await one(f, "select id from public.case_labels where workspace_id=$1 order by name limit 1", [f.workspaceId])).id;
-const assign = (f, caseId, slot, personId, expectedHolderId) =>
-  f.act(f.siteCoordinator, caseId, "ASSIGN_CASE", { slot, personId, expectedHolderId });
-// One statement as a signed-in account, in a transaction that is rolled back.
-async function asUser(f, userId, text) {
-  await f.sql("begin");
-  try {
-    await f.sql("select set_config('request.jwt.claims',$1,true)", [
-      JSON.stringify({ sub: userId, role: "authenticated" }),
-    ]);
-    await f.sql("set local role authenticated");
-    return (await f.sql(text)).rows;
-  } finally {
-    await f.sql("rollback");
-  }
-}
 // The people a step signals: null is everyone. signalRows gives every signal
 // in the order it was written, signalsOf each person once.
 const targets = (...people) => people.map((id) => id ?? "everyone").sort();
@@ -731,6 +692,208 @@ test("case visibility: the read functions, the helpers and the signals", async (
       assert.equal(entryOf(await ok(chase(f.intaker)), past), undefined);
       assert.deepEqual(await ok(find(f.intaker, "zenobia")), { clients: [], more: false });
       assert.deepEqual(refusal(await documents(f.intaker, past)), refusal(await documents(f.intaker, randomUUID())));
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+// One case with at least one row in every table of its own, left at Ready to
+// exit by the real actions. Two tables no action fills here are written
+// directly.
+async function wholeCase(f) {
+  const caseId = await f.readyCase();
+  const prepare = (type, payload) => f.act(f.preparer, caseId, type, payload);
+  const office = (type, payload) => f.act(f.siteCoordinator, caseId, type, payload);
+  await prepare("CLAIM_PREPARATION", {});
+  await prepare("REQUEST_DOCUMENT", f.sampleRequest);
+  await f.act(f.applicantA, caseId, "RESPOND_DOCUMENT", {});
+  await prepare("VERIFY_DOCUMENT", {});
+  await prepare("SAVE_PREPARER_FIELDS", { basedOnVersion: 0, fields: { incomeW2s: true } });
+  await prepare("RECORD_MATERIALS", { received: ["w2"] });
+  await prepare("SET_DOCUMENT_CARD", { slotId: "photo_id.tp", status: "received" });
+  await prepare("UPDATE_CONTACT", { bestContactNote: "After 6 pm." });
+  await f.logContact(f.preparer, caseId, SAMPLE_CONTACT());
+  await ok(f.setCaseLabel(f.siteCoordinator, caseId, await starterLabel(f), true));
+  await prepare("SUBMIT_REVIEW", { questionnaire: PREPARER });
+  await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
+  await f.act(f.reviewer, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER });
+  await office("MARK_READY_TO_EFILE", { confirmed: true });
+  await office("MARK_EFILED", { confirmed: true, methods: { federal: "efile", state: "efile" } });
+  const { day } = await one(f, "select (now() at time zone 'America/New_York')::date::text as day");
+  await office("RECORD_FILING_RESULT", {
+    confirmed: true,
+    results: { federal: { result: "accepted", date: day }, state: { result: "rejected", date: day, code: "IND-031-04" } },
+    fixNote: "Fictional note: correct the dependent's SSN.",
+  });
+  await office("RETURN_TO_SIGNING", { confirmed: true, remarks: "Corrected dependent SSN" });
+  const followup = await one(
+    f,
+    `insert into public.admin_followups(workspace_id,case_id,request_id,assignee_person_id,reason,created_by_person_id)
+      select $1,$2,r.id,$3,'Office contact needed',$4 from public.document_requests r where r.case_id=$2 returning id`,
+    [f.workspaceId, caseId, f.siteCoordinatorId, f.preparerId],
+  );
+  await f.sql(
+    `insert into public.contact_attempts(workspace_id,case_id,followup_id,actor_user_id,actor_person_id,outcome)
+      values($1,$2,$3,$4,$5,'no_answer')`,
+    [f.workspaceId, caseId, followup.id, f.siteCoordinatorUserId, f.siteCoordinatorId],
+  );
+  return caseId;
+}
+
+test("case visibility: who reads a case's rows, over its whole life", async (t) => {
+  const f = await createDatabaseFixture();
+  try {
+    await f.setClientDocumentsLink();
+    const staff = (key, name, capabilities, options) => f.staff({ key, name, capabilities, ...options });
+    const preparer2 = await staff("life_preparer", "Jordan Park", ["prepare"]);
+    const greeter = await staff("life_greeter", "Casey Rivera", []);
+    const coordinator = await staff("life_coordinator", "Morgan Lee", ["prepare"], { siteCoordinator: true });
+    const officeAdmin = await staff("life_admin", "Drew Ellison", ["admin"]);
+    const uncleared = await staff("life_uncleared", "Quinn Harlow", ["prepare"], { cleared: false });
+    const people = {
+      preparer: f.preparerUserId, preparer2: preparer2.userId, reviewer: f.reviewerUserId, intaker: f.intakerUserId,
+      greeter: greeter.userId, coordinator: coordinator.userId, admin: officeAdmin.userId, lead: f.siteCoordinatorUserId,
+      uncleared: uncleared.userId, clientB: f.applicantBUserId, foreign: f.foreignStaffUserId,
+    };
+    const OFFICE = ["coordinator", "admin", "lead"];
+    // What the client reads of their own case (nothing here changes for them).
+    const CLIENT_TABLES = ["cases", "case_contacts", "case_document_cards", "client_events", "document_requests", "documents"];
+    const caseId = await wholeCase(f);
+    const itemId = await helpItem(f, caseId);
+
+    // The readable tables are all or none for each person; a help request is
+    // read by its holder and the office only.
+    const check = async (step, volunteers, holder = null) => {
+      const total = await rowsOfCase(f, null, caseId);
+      for (const [table, n] of Object.entries(total)) assert.ok(n > 0, `${step}: the case has rows in ${table}`);
+      const none = Object.fromEntries(Object.keys(total).map((table) => [table, 0]));
+      for (const [name, userId] of Object.entries(people)) {
+        const office = OFFICE.includes(name);
+        const expected = office || volunteers.includes(name) ? { ...total } : { ...none };
+        expected.assistance_items = office || name === holder ? total.assistance_items : 0;
+        assert.deepEqual(await rowsOfCase(f, userId, caseId), expected, `${step}: ${name}`);
+      }
+      const client = { ...none };
+      for (const table of CLIENT_TABLES) client[table] = total[table];
+      assert.deepEqual(await rowsOfCase(f, f.applicantAUserId, caseId), client, `${step}: the client`);
+    };
+    const move = (stage, changes = {}) => {
+      const row = { stage, documents_origin: null, hold_origin: null, closing_reason: null, ...changes };
+      const keys = Object.keys(row);
+      return f.sql(
+        `update public.cases set ${keys.map((key, i) => `${key}=$${i + 2}`).join(",")} where id=$1`,
+        [caseId, ...Object.values(row)],
+      );
+    };
+    const help = (status, personId) =>
+      f.sql("update public.assistance_items set status=$2,assignee_person_id=$3 where id=$1", [itemId, status, personId]);
+
+    await t.test("each step", async () => {
+      await move("preparation_ready", { preparer_id: null, reviewer_id: null });
+      await check("waiting for a preparer", []);
+      await f.sql("update public.document_requests set status='open' where case_id=$1", [caseId]);
+      await move("awaiting_documents", { documents_origin: "preparation_ready" });
+      await check("waiting for documents", []);
+      await move("on_hold", { documents_origin: "preparation_ready", hold_origin: "awaiting_documents" });
+      await check("on hold", []);
+      await move("preparing", { preparer_id: f.preparerId });
+      await check("preparing", ["preparer"]);
+      await move("review_ready");
+      await check("pending review", ["preparer"]);
+      await move("reviewing", { reviewer_id: f.reviewerId });
+      await check("reviewing", ["preparer", "reviewer"]);
+      await move("corrections_required");
+      await check("corrections", ["preparer", "reviewer"]);
+      await move("reviewing");
+      await check("resubmitted", ["preparer", "reviewer"]);
+      await assign(f, caseId, "preparer", preparer2.personId, f.preparerId);
+      await check("preparer reassigned", ["preparer2", "reviewer"]);
+      await help("assigned", f.preparerId);
+      await check("the former preparer holds its help request", ["preparer", "preparer2", "reviewer"], "preparer");
+      await help("assigned", f.intakerId);
+      await check("help request claimed", ["preparer2", "reviewer", "intaker"], "intaker");
+      await help("resolved", f.intakerId);
+      await check("help request resolved", ["preparer2", "reviewer"]);
+      for (const stage of ["review_approved", "ready_to_efile", "efiled", "rejected", "accepted"]) {
+        await move(stage);
+        await check(stage, ["preparer2", "reviewer"]);
+      }
+      await move("closed", { closing_reason: "other" });
+      await check("closed", ["preparer2", "reviewer"]);
+    });
+
+    await t.test("a help request with no case: its holder and the office", async () => {
+      const loose = await helpItem(f, null);
+      const readers = async () => {
+        const found = [];
+        for (const [name, userId] of Object.entries(people))
+          if ((await asUser(f, userId, `select id from public.assistance_items where id='${loose}'`)).length) found.push(name);
+        return found;
+      };
+      assert.deepEqual(await readers(), OFFICE, "open");
+      await f.actAssistance(f.intaker, loose, "CLAIM", "");
+      assert.deepEqual(await readers(), ["intaker", ...OFFICE], "claimed");
+      await f.actAssistance(f.intaker, loose, "RESOLVE", "Done.");
+      assert.deepEqual(await readers(), OFFICE, "resolved");
+    });
+
+    await t.test("the label names: every cleared person", async () => {
+      const { n } = await one(f, "select count(*)::int as n from public.case_labels where workspace_id=$1", [f.workspaceId]);
+      assert.ok(n > 0);
+      for (const [name, userId] of Object.entries(people)) {
+        const rows = await asUser(f, userId, `select id from public.case_labels where workspace_id='${f.workspaceId}'`);
+        assert.equal(rows.length, ["uncleared", "clientB", "foreign"].includes(name) ? 0 : n, name);
+      }
+    });
+
+    await t.test("each check runs once per statement", async () => {
+      const CHECKS = ["sees_all_cases(", "my_case_ids("];
+      // Every plan node that calls a check, with how often it ran.
+      const callsIn = async (table) => {
+        const [row] = await asUser(f, f.preparerUserId, `explain (analyze,verbose,timing off,format json) select * from public.${table}`);
+        const answer = row["QUERY PLAN"];
+        const calls = Object.fromEntries(CHECKS.map((call) => [call, []]));
+        const visit = (node) => {
+          const text = Object.entries(node)
+            .filter(([key]) => key !== "Plans")
+            .map(([, value]) => String(value))
+            .join(" ");
+          for (const call of CHECKS) if (text.includes(call)) calls[call].push(node["Actual Loops"]);
+          (node.Plans ?? []).forEach(visit);
+        };
+        visit((typeof answer === "string" ? JSON.parse(answer) : answer)[0].Plan);
+        return calls;
+      };
+      for (let i = 0; i < 3; i += 1) await f.readyCase();
+      assert.deepEqual(await callsIn("cases"), { "sees_all_cases(": [1], "my_case_ids(": [1] });
+      // Another table joins cases, whose own policy has the pair too. No call
+      // runs more than once, whatever the number of rows.
+      for (const table of CASE_TABLES.filter((name) => name !== "cases")) {
+        const calls = await callsIn(table);
+        for (const call of CHECKS) {
+          assert.ok(calls[call].length > 0, `${table} calls ${call})`);
+          assert.ok(calls[call].every((loops) => loops <= 1), `${table} ${call}) ran ${calls[call]}`);
+        }
+      }
+    });
+
+    await t.test("the next season: the office and the client only", async () => {
+      await move("accepted");
+      await f.sql("update public.workspaces set current_season=current_season+1 where id=$1", [f.workspaceId]);
+      const again = [
+        [f.siteCoordinatorId, ["admin", "followup"], { siteCoordinator: true }],
+        [coordinator.personId, ["prepare"], { siteCoordinator: true }],
+        [officeAdmin.personId, ["admin"]],
+        [f.preparerId, ["prepare"]],
+        [preparer2.personId, ["prepare"]],
+        [f.reviewerId, ["review"]],
+        [f.intakerId, ["receive_documents", "assist"]],
+        [greeter.personId, []],
+      ];
+      for (const [personId, capabilities, options] of again)
+        await f.clearStaff(personId, capabilities, f.workspaceId, options);
+      await check("next season", []);
     });
   } finally {
     await f.close();

@@ -1151,6 +1151,64 @@ test("an uncleared subscriber gets no case change", async () => {
   }
 });
 
+// OpenSpec change limit-case-visibility (078): a volunteer's channel carries
+// their own cases and the signal to read again, and nothing of anyone else's.
+test("a volunteer gets no change of another's case, and gets the signal", async () => {
+  const f = await createDatabaseFixture();
+  let watch = null;
+  let office = null;
+  try {
+    const own = await preparedCase(f, f.applicantA);
+    const other = await f.staff({ key: "rt_preparer", name: "Jordan Park", capabilities: ["prepare"] });
+    watch = watchTable(
+      f.preparer,
+      [
+        { event: "INSERT", table: "cases" },
+        { event: "UPDATE", table: "cases" },
+        { event: "INSERT", table: "case_events" },
+        { event: "INSERT", table: "case_access_signals" },
+      ],
+      "the volunteer",
+    );
+    office = watchTable(f.siteCoordinator, [{ event: "UPDATE", table: "cases" }], "the office");
+    await withDeadline(watch.subscribed, "the volunteer never subscribed");
+    await withDeadline(office.subscribed, "the office never subscribed");
+    const bump = async () => {
+      const receipt = await f.act(f.preparer, own, "UPDATE_CONTACT", { bestContactNote: marker() });
+      return { id: own, revision: receipt.revision };
+    };
+    const exactly = (change) => (row) => row.id === change.id && Number(row.revision) === change.revision;
+    await controlUntilSeen(watch, bump, exactly, "the volunteer's own case");
+    // Another volunteer takes a waiting case and works on it.
+    const { id: last } = (
+      await f.sql("select coalesce(max(id),0)::text as id from public.case_access_signals where workspace_id=$1", [f.workspaceId])
+    ).rows[0];
+    const theirs = await f.readyCase();
+    await f.act(other.client, theirs, "CLAIM_PREPARATION", {});
+    const worked = await f.act(other.client, theirs, "REQUEST_DOCUMENT", f.sampleRequest);
+    await office.waitFor(exactly({ id: theirs, revision: worked.revision }), "the other case's change");
+    const signal = await watch.waitFor(
+      (row, payload) => payload.table === "case_access_signals" && BigInt(row.id) > BigInt(last),
+      "the signal",
+    );
+    assert.deepEqual(Object.keys(signal.new).sort(), ["created_at", "id", "person_id", "workspace_id"]);
+    assert.equal(signal.new.person_id, null);
+    // A later change of their own case: everything before it was offered.
+    const fence = await bump();
+    await watch.waitFor(exactly(fence), "the fence");
+    assertHealthy(watch, office);
+    for (const payload of watch.payloads) {
+      const id = payload.table === "cases" ? payload.new?.id : payload.new?.case_id;
+      if (payload.table !== "case_access_signals") assert.equal(id, own, `a ${payload.table} change of another's case`);
+    }
+    assert.equal(JSON.stringify(watch.payloads).includes(theirs), false);
+  } finally {
+    watch?.stop();
+    office?.stop();
+    await f.close();
+  }
+});
+
 // A client subscribed to its own case sees the stage and the result columns
 // move, and never a reject code or a fix note: the filing tables are not in the
 // publication, and the history lines name neither.
