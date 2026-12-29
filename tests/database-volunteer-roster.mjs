@@ -1133,7 +1133,7 @@ test("volunteer roster records against real Supabase", async (t) => {
         );
     });
 
-    // 074: the reviewer keeps the case through corrections, so it is still
+    // 076: the reviewer keeps the case through corrections, so it is still
     // their open work (spec "The kept reviewer's role can't be taken away").
     await t.test("open work: unticking the Reviewer role during corrections is refused", async () => {
       const kept = await f.staff({ key: "kit_kept_reviewer", name: "Kit Larsen", capabilities: ["review"] });

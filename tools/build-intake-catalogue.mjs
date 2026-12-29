@@ -154,7 +154,7 @@ export const STEPS = [
       questions(
         "about.situation",
         ["Your {taxYear} situation", "{taxYear} 年基本情况"],
-        "multi_state claimed_by_other us_citizen on_visa fulltime_student legally_blind disabled ippin digital_assets",
+        "multi_state work_states work_states_other claimed_by_other us_citizen on_visa fulltime_student legally_blind disabled ippin digital_assets",
       ),
       questions("about.irs", ["IRS letters and election fund", "国税局信件与选举基金"], "irs_language_pref irs_language pecf"),
     ],
@@ -222,7 +222,7 @@ export const STEPS = [
     title: { en: "Refund & permission", zh: "退税与授权" },
     sections: [7, 14],
     substeps: [
-      questions("refund.payment", ["Refund or payment", "退税或补税"], "refund_method refund_method_other payment_method payment_method_other"),
+      questions("refund.payment", ["Refund or payment", "退税或补税"], "refund_method refund_method_other payment_method payment_method_other same_bank_account"),
       questions(
         "refund.consent",
         ["Sharing your return next year (Form 15080)", "明年共享报税信息（15080 表）"],
@@ -419,19 +419,25 @@ function splitWording(text) {
   return { en, zh };
 }
 
-// One clause per " AND ": `field = value`, `field ≠ value`, `field` is filled,
-// or rule `name`, which expands to that rule's conditions. An unknown rule
-// reads as unreadable.
+// One clause: `field = value`, `field ≠ value`, `field` is filled, or rule
+// `name`, which expands to that rule's conditions. An unknown rule reads as
+// unreadable. Clauses are joined by " AND " or by " OR ", never both; OR makes
+// one `any` condition with a group per clause.
 function parseCondition(text) {
-  return text.split(" AND ").flatMap((clause) => {
-    let m = clause.match(/^rule `([a-z_]+)`$/);
-    if (m) return Object.hasOwn(RULES, m[1]) ? structuredClone(RULES[m[1]]) : [null];
-    m = clause.match(new RegExp(`^\`(${ID}) (=|≠) (${VALUE})\`$`));
-    if (m) return [{ field: m[1], op: m[2] === "=" ? "eq" : "ne", value: m[3] }];
-    m = clause.match(new RegExp(`^\`(${ID})\` is filled$`));
-    if (m) return [{ field: m[1], op: "filled" }];
-    return [null];
-  });
+  if (!text.includes(" OR ")) return text.split(" AND ").flatMap(parseClause);
+  if (text.includes(" AND ")) return [null];
+  const groups = text.split(" OR ").map(parseClause);
+  return groups.some((group) => group.includes(null)) ? [null] : [{ op: "any", groups }];
+}
+
+function parseClause(clause) {
+  let m = clause.match(/^rule `([a-z_]+)`$/);
+  if (m) return Object.hasOwn(RULES, m[1]) ? structuredClone(RULES[m[1]]) : [null];
+  m = clause.match(new RegExp(`^\`(${ID}) (=|≠) (${VALUE})\`$`));
+  if (m) return [{ field: m[1], op: m[2] === "=" ? "eq" : "ne", value: m[3] }];
+  m = clause.match(new RegExp(`^\`(${ID})\` is filled$`));
+  if (m) return [{ field: m[1], op: "filled" }];
+  return [null];
 }
 
 // Intro and footer text: blockquote or plain lines, each English or Chinese

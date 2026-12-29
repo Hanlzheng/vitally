@@ -41,6 +41,10 @@ export function dragResult({ kind, volunteerId, shift = null, fromHour, toHour, 
   };
 }
 
+/** Whether a gesture is refused only because it would reach hours the site is closed. */
+export const dragLeavesHours = (input) =>
+  Boolean(input.hours) && !dragResult(input) && Boolean(dragResult({ ...input, hours: { open: 0, close: 24 } }));
+
 /**
  * Whether a gesture's row is still on the page. A redraw that replaced it
  * mid-drag leaves a detached row whose rects are all zero, so the gesture is

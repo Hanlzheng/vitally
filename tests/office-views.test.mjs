@@ -1270,7 +1270,7 @@ test("Withdrawn row: the notice from corrections names the preparer, though the 
   );
   // The office reads the sentence the database stores.
   const sql = readFileSync(
-    new URL("../supabase/migrations/074_keep_reviewer_through_corrections.sql", import.meta.url),
+    new URL("../supabase/migrations/076_keep_reviewer_through_corrections.sql", import.meta.url),
     "utf8",
   );
   assert.ok(sql.includes(`'${CORRECTIONS_NOTICE_REASON}'`));

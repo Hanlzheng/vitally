@@ -747,7 +747,13 @@ test("version-2 intake: versions, answers, submit and contacts", async (t) => {
     await t.test("a draft holding Check by mail, carried into season 2027: missing at submit, other saves accepted (#42)", async () => {
       try {
         await setSeason(2026);
-        const answers = completeAnswers({ inc_self_employed: "no", refund_method: "check" });
+        // With PCDC's own questions answered (#334), so only Check by mail is left.
+        const answers = completeAnswers({
+          inc_self_employed: "no",
+          refund_method: "check",
+          work_states: ["pa"],
+          same_bank_account: "yes",
+        });
         assert.equal(answers.evt_energy, "no", "tax year 2025 asks the energy question");
         const { caseId } = await v2Case(f);
         await save(f, caseId, answers);

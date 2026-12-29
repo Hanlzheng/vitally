@@ -171,7 +171,7 @@ test("ASSIGN_CASE refusals against real Supabase", async (t) => {
       const corrections = await f.preparedCase();
       await f.act(f.reviewer, corrections, "CLAIM_REVIEW", {});
       await f.act(f.reviewer, corrections, "REQUEST_CORRECTIONS", { findings: FINDINGS });
-      // A case in corrections from before 074 has no reviewer to replace.
+      // A case in corrections from before 076 has no reviewer to replace.
       await f.sql("update public.cases set reviewer_id=null where workspace_id=$1 and id=$2", [
         f.workspaceId,
         corrections,
@@ -182,7 +182,7 @@ test("ASSIGN_CASE refusals against real Supabase", async (t) => {
       });
     });
 
-    // 074: at Corrections in progress the reviewer slot is held, and a new
+    // 076: at Corrections in progress the reviewer slot is held, and a new
     // person passes the same checks as at Review in progress.
     await t.test("during corrections: the checks on the new person", async () => {
       const omar = await f.staff({ key: "omar_corr", name: "Omar Nadir", capabilities: ["prepare", "review"] });
@@ -419,7 +419,7 @@ test("ASSIGN_CASE effects against real Supabase", async (t) => {
       assert.equal(after.reviewer_id, f.reviewerId);
     });
 
-    // 074: only who the reviewer is changes; the finished review keeps its
+    // 076: only who the reviewer is changes; the finished review keeps its
     // author, and the resubmitted case goes to the new reviewer.
     await t.test("reassign reviewer during corrections", async () => {
       const caseId = await f.preparedCase();

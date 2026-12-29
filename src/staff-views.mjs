@@ -419,7 +419,7 @@ export function staffEligibility(caseRecord, person) {
 
   // Contact details and materials follow the database's works_on_case: office
   // staff on any case, a volunteer only as its preparer or reviewer, and that
-  // reviewer not while the preparer makes corrections (074). They still see them.
+  // reviewer not while the preparer makes corrections (076). They still see them.
   const seesContact = canSeeContact(record, person);
   const reading = readsOnly(record, person);
   const editRight = (refusal) =>
@@ -1180,7 +1180,9 @@ function answerRows(question, value, options) {
   }
   const text = formatAnswer(question, value, options);
   if (text === null) return { rows: [], notSure: 0, unanswered: true };
-  return value === NOT_SURE
+  // A multi-select that includes "not_sure" is one "Not sure" answer.
+  const unsure = Array.isArray(value) ? value.includes(NOT_SURE) : value === NOT_SURE;
+  return unsure
     ? { rows: [answerRow(wording(question, options), text, "is-not-sure", notSureFlag())], notSure: 1 }
     : { rows: [answerRow(wording(question, options), text)], notSure: 0 };
 }
@@ -2361,7 +2363,7 @@ export function logContactForm(
 
 // One entry in the Contacts tab: its line, Copy, Edit for the logger or an
 // admin, "edited", its task, and its earlier versions, read-only. The case's
-// reviewer has no Edit during corrections (074). The edit form is drawn only
+// reviewer has no Edit during corrections (076). The edit form is drawn only
 // for a persona who may edit, so a persona chosen while somebody else's form
 // was open never sees it (Review Focus 3).
 function contactItem(record, contact, person, view) {

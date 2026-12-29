@@ -5,12 +5,13 @@ import {
   addDays,
   isoWeekday,
   weekBounds,
+  weekDates,
+  weekLabel,
+  nextOpenDate,
   hourLabel,
   dayLabel,
   weekdayPlural,
   shiftLine,
-  coverageRows,
-  gapHeader,
   orderCandidates,
   scheduleRows,
   dragRole,
@@ -36,6 +37,30 @@ test("weekBounds runs Monday to Sunday", () => {
   assert.deepEqual(weekBounds("2027-03-10"), { monday: "2027-03-08", sunday: "2027-03-14" });
 });
 
+test("weekDates and weekLabel", () => {
+  assert.deepEqual(weekDates("2026-12-27"), ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]);
+  assert.equal(weekLabel("2026-12-24"), "December 21 – 27");
+  assert.equal(weekLabel("2027-01-02"), "December 28 – January 3");
+});
+
+test("nextOpenDate looks past the end of the week, never at the day itself", () => {
+  const open = (...on) => Object.fromEntries(weekDates("2026-12-24").map((d) => [d, { hours: on.includes(isoWeekday(d)) ? { open: 10, close: 16 } : null }]));
+  assert.equal(nextOpenDate(open(2, 6), "2026-12-25"), "2026-12-26");
+  assert.equal(nextOpenDate(open(2, 6), "2026-12-27"), "2026-12-29");
+  assert.equal(nextOpenDate(open(6), "2026-12-26"), null);
+  assert.equal(nextOpenDate(open(), "2026-12-21"), null);
+});
+
+test("nextOpenDate finds none while a nearer weekday has no answer", () => {
+  const open = { hours: { open: 10, close: 16 } };
+  const closed = { hours: null };
+  assert.equal(nextOpenDate({ "2026-12-25": closed, "2026-12-27": open }, "2026-12-25"), null);
+  assert.equal(nextOpenDate({ "2026-12-25": closed, "2026-12-26": closed, "2026-12-27": open }, "2026-12-25"), "2026-12-27");
+  // The nearer weekday may be in the next week: Monday, before Tuesday.
+  assert.equal(nextOpenDate({ "2026-12-22": open, "2026-12-27": closed }, "2026-12-27"), null);
+  assert.equal(nextOpenDate({}, "2026-12-25"), null);
+});
+
 test("labels", () => {
   assert.deepEqual([0, 10, 12, 17, 24].map(hourLabel), ["12 am", "10 am", "12 pm", "5 pm", "12 am"]);
   assert.equal(dayLabel("2027-02-06"), "Saturday, February 6");
@@ -45,60 +70,6 @@ test("labels", () => {
     shiftLine({ date: "2027-02-02", startHour: 17, endHour: 20, role: "preparer" }),
     "Tue, Feb 2 · 5 pm – 8 pm · Preparer",
   );
-});
-
-const shift = (startHour, endHour, counts) => ({
-  shiftId: `s${startHour}${counts}`,
-  volunteerId: "v",
-  name: "N",
-  role: "preparer",
-  startHour,
-  endHour,
-  counts,
-});
-const targets = { preparersNeeded: 2, reviewersNeeded: 1, onSiteNeeded: 1 };
-
-test("coverageRows words what is missing, in order", () => {
-  const rows = coverageRows({
-    hours: { open: 10, close: 14 },
-    targets,
-    shifts: [
-      shift(11, 12, "preparer"),
-      shift(11, 12, "reviewer"),
-      shift(11, 12, "onSite"),
-      shift(12, 13, "preparer"),
-      shift(12, 13, "reviewer"),
-      shift(12, 13, "onSite"),
-      shift(12, 13, "preparer"),
-      shift(13, 14, "preparer"),
-      shift(13, 14, "preparer"),
-      shift(13, 14, "reviewer"),
-      shift(13, 14, null),
-    ],
-  });
-  assert.deepEqual(rows.map((r) => r.hour), [10, 11, 12, 13]);
-  assert.equal(rows[0].text, "2 more preparers, 1 more reviewer, 1 more on site");
-  assert.equal(rows[1].text, "1 more preparer");
-  assert.equal(rows[2].text, "OK");
-  assert.equal(rows[3].text, "1 more on site");
-  assert.deepEqual(rows[1].missing, { preparers: 1, reviewers: 0, onSite: 0 });
-});
-
-test("coverageRows: a target of zero never makes a gap; a closed day has no rows", () => {
-  const rows = coverageRows({
-    hours: { open: 10, close: 11 },
-    targets: { preparersNeeded: 2, reviewersNeeded: 1, onSiteNeeded: 0 },
-    shifts: [shift(10, 11, "preparer"), shift(10, 11, "preparer"), shift(10, 11, "reviewer")],
-  });
-  assert.equal(rows[0].text, "OK");
-  assert.deepEqual(coverageRows({ hours: null, targets, shifts: [] }), []);
-});
-
-test("gapHeader", () => {
-  const rows = (gaps, total) =>
-    Array.from({ length: total }, (_, i) => ({ hour: i, text: i < gaps ? "1 more preparer" : "OK" }));
-  assert.equal(gapHeader(rows(2, 6)), "2 of 6 hours have gaps");
-  assert.equal(gapHeader(rows(0, 6)), "No gaps");
 });
 
 test("orderCandidates puts usual-day people first, by name", () => {

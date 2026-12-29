@@ -273,7 +273,7 @@ test("a claim or an assignment and a Save that drops its role never both land (0
       assert.deepEqual([after.status, after.assignee_person_id], ["open", null]);
     });
 
-    // 074: a resubmission gives the case back to its reviewer, under the same
+    // 076: a resubmission gives the case back to its reviewer, under the same
     // lock. Save refuses to drop the role while the reviewer holds the case, so
     // the entry-first direction changes the entry directly.
     const inCorrections = async (reviewer) => {

@@ -23,7 +23,7 @@ import {
   seedWorkspace,
 } from "../tools/admin/seed-cases.mjs";
 import * as SEED_VALUES from "../tools/admin/seed-values.mjs";
-import { addDays, coverageRows, weekBounds } from "../src/volunteer-schedule.mjs";
+import { addDays, weekBounds } from "../src/volunteer-schedule.mjs";
 
 // The fixture's role account (f.roleAccounts) for each person key.
 const ROLE_BY_KEY = Object.freeze({
@@ -455,7 +455,7 @@ test("seed command against real Supabase", async (t) => {
             assert.equal(row(scenario).preparer_id, f.preparerId, scenario);
           for (const scenario of ["review_approved", "rejected", "accepted"])
             assert.equal(row(scenario).reviewer_id, f.reviewerId, scenario);
-          // The Reviewer stays on the case through corrections (migration 074),
+          // The Reviewer stays on the case through corrections (migration 076),
           // and on the review that asked for them.
           assert.equal(row("corrections_required").reviewer_id, f.reviewerId);
           const correctionReviews = (
@@ -1118,8 +1118,14 @@ test("seed command against real Supabase", async (t) => {
         const { data: day, error } = await f.siteCoordinator.rpc("vitally_schedule_day", { p_date: saturday });
         assert.equal(error, null);
         assert.ok(day.shifts.length > 0);
-        const rows = coverageRows({ hours: day.hours, targets: day.targets, shifts: day.shifts });
-        assert.ok(rows.some((r) => r.text !== "OK"), "a Saturday hour has a gap");
+        const needed = { preparer: day.targets.preparersNeeded, reviewer: day.targets.reviewersNeeded, onSite: day.targets.onSiteNeeded };
+        assert.ok(Object.values(needed).every(Number.isInteger), "the answer has the three targets");
+        const openHours = Array.from({ length: day.hours.close - day.hours.open }, (_, i) => day.hours.open + i);
+        const counted = (hour, counts) => day.shifts.filter((s) => s.counts === counts && s.startHour <= hour && hour < s.endHour).length;
+        assert.ok(
+          openHours.some((hour) => Object.entries(needed).some(([counts, n]) => counted(hour, counts) < n)),
+          "a Saturday hour has a gap",
+        );
 
         // An admin adds a shift of their own; a re-run keeps it and one seeded set.
         const maya = (await f.sql("select person_id from public.volunteer_profiles where workspace_id=$1 and email=$2", [f.workspaceId, SEED_VALUES.SEED_VOLUNTEERS[0].email])).rows[0].person_id;

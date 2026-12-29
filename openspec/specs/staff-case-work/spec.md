@@ -677,7 +677,6 @@ The document checklist SHALL show each document as one row, with whose it is und
 - **WHEN** a volunteer who is not on the case opens its Documents tab
 - **THEN** each status is text and no menu shows
 
-
 ### Requirement: The case page offers each draft form as one menu
 Staff who can open a case's drafts SHALL have two menus on its Intake answers: "Draft 13614-C", with English, 简体中文 and 繁體中文, and "Draft 14446", with English and 繁體中文. Choosing a language SHALL open that draft in a new tab, with the waiting page, the file name and the errors the drafts have. The menus SHALL follow the keyboard rules of the filter menus (capability `staff-page-layout`), and a screen reader SHALL hear the form and the language of each choice. On a phone the two menus SHALL be side by side.
 
@@ -821,3 +820,17 @@ When several live changes ask for the open case, or for the list, at about the s
 - **WHEN** a client opens their own case
 - **THEN** only the tables and columns a client reads are asked for
 
+### Requirement: Staff see PCDC's own questions with the other intake answers
+"What the client told us" SHALL show the answers to PCDC's own questions (the states the client worked in, and the bank-account question) in their sub-steps, in English, in the wording that client saw. A required one that shows but has no answer SHALL read "Not answered". An answer with several choices that includes "I'm not sure" SHALL be flagged "Not sure" and counted once, as a single "Not sure" answer is.
+
+#### Scenario: The answers show
+- **WHEN** staff open the answers of a tax-year-2026 client who worked in Pennsylvania and New Jersey and answered Yes to the bank-account question
+- **THEN** the states row reads both states, and the bank-account row reads "Yes"
+
+#### Scenario: A state and not sure
+- **WHEN** staff open the answers of a client who chose Pennsylvania and "I'm not sure"
+- **THEN** the row shows both, is flagged "Not sure", and adds one to the "Not sure" count
+
+#### Scenario: A case submitted before the questions existed
+- **WHEN** staff open the answers of a tax-year-2026 case submitted without them, whose client chose Direct deposit
+- **THEN** both rows read "Not answered"

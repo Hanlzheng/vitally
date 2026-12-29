@@ -49,6 +49,7 @@ function versionTwoAnswers(seed, married) {
     addr_zip: "19107",
     marital_status: "never_married",
     multi_state: "no",
+    work_states: ["pa"],
     claimed_by_other: "no",
     us_citizen: ["me"],
     on_visa: ["none"],
@@ -113,6 +114,7 @@ function versionTwoAnswers(seed, married) {
     evt_brought_prior_return: "no",
     refund_method: "direct_deposit",
     payment_method: "bank_account",
+    same_bank_account: "yes",
     irs_language_pref: ["none"],
     pecf: ["none"],
     // Form 14446 is not optional (openspec change add-form-14446-consent):

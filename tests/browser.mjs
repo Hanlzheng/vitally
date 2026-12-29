@@ -3140,7 +3140,7 @@ async function runPermutation(t, roles) {
         !duringCorrections.includes(FINDINGS),
         "the reviewer's findings reached the client window",
       );
-      // The Reviewer keeps the case through the corrections (074): they read
+      // The Reviewer keeps the case through the corrections (076): they read
       // it, with the reason, and the Contacts tab offers no form.
       const readOnlyReason = "The preparer is making corrections.";
       await waitForText(staff, readOnlyReason, RENDER_MS);
@@ -10513,12 +10513,13 @@ test(
 // phase to either order. Chrome only, on a fixture of its own, so the shift it
 // adds goes with the fixture and a re-run starts clean. The Site Coordinator
 // saves Saturday 10 am to 4 pm in Season settings and opens the Schedule on the
-// next Saturday; the Preparer, whose window is open on the same day, sees the
-// shift the Site Coordinator adds with "+ Add shift" arrive without a reload
-// (no tags, no coverage row). The Site Coordinator drags its end one cell to
-// the right with the pointer: the coverage row changes, the drag does not open
-// the drawer, and the next press on the shift does. The Preparer opens My profile
-// and sees the shift under "Your shifts this week". Fictional people only.
+// Saturday; the Preparer, whose window is open on the same day, sees the
+// shift the Site Coordinator adds with "+ Add shift" arrive without a reload,
+// in the grid and in the strip's count (no tags). The Site Coordinator drags
+// its end one cell to the right with the pointer: the bar covers one more
+// hour, the drag does not open the drawer, and the next press on the shift
+// does. The Preparer opens My profile and sees the shift under "Your shifts
+// this week". Fictional people only.
 test(
   "A site coordinator schedules a volunteer, and the volunteer sees it",
   { timeout: 300_000 },
@@ -10552,28 +10553,33 @@ test(
     const dayLine = (hours) =>
       `${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })
         .format(dayDate)} · ${hours} · Preparer`;
+    const walkDate = dayDate.toISOString().slice(0, 10);
+    const weekLater = new Date(dayDate.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
+    const weekEarlier = new Date(dayDate.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
+    // The date is chosen on the strip and in the day's header, its hours have
+    // loaded, and the strip counts these shifts on it.
+    const waitForDay = (page, date, shifts) =>
+      waitFor(
+        page,
+        `${date} to be the open day on screen, with ${shifts}`,
+        ([wanted, name, count]) => {
+          const day = document.querySelector(`#schedule-date-${wanted}[aria-pressed="true"]`);
+          return (
+            [...(day?.querySelectorAll("span") ?? [])].at(-1)?.textContent === count &&
+            document.querySelector("#schedule-day")?.textContent.startsWith(name) &&
+            document.querySelector(".schedule-open-hours")?.textContent === "Open 10 am – 4 pm"
+          );
+        },
+        [date, dayName, shifts],
+        ARRIVAL_MS,
+      );
+    // The page opens in this week whatever today is, because this week's
+    // Saturday and Sunday are open. So the walk's day is on the strip.
     const openSaturday = async (page) => {
       await clickAction(page, "open-schedule");
       await page.getByRole("heading", { name: "Schedule", exact: true }).waitFor({ timeout: ARRIVAL_MS });
-      await waitFor(page, "the Schedule's day", () => Boolean(document.querySelector("#schedule-day")?.textContent), undefined, ARRIVAL_MS);
-      for (let i = 0; i < stepsToDay; i += 1) {
-        const before = await page.locator("#schedule-day").innerText();
-        await clickAction(page, "schedule-next");
-        await waitFor(
-          page,
-          "the next day",
-          (was) => (document.querySelector("#schedule-day")?.textContent ?? "") !== was,
-          before,
-          ARRIVAL_MS,
-        );
-      }
-      await waitFor(
-        page,
-        `the day to be a ${dayName}`,
-        (name) => (document.querySelector("#schedule-day")?.textContent ?? "").startsWith(name),
-        dayName,
-        ARRIVAL_MS,
-      );
+      await clickAction(page, "schedule-select", { attributes: `[data-date="${walkDate}"]` });
+      await waitForDay(page, walkDate, "0 shifts");
     };
     // The sidebar is an overlay at the evidence widths: closed for the shot.
     const shootDay = async (page, name) => {
@@ -10600,7 +10606,18 @@ test(
         RENDER_MS,
       );
     };
-    const coverageText = (page, hour) => page.locator(`.coverage-cell[data-hour="${hour}"]`).innerText();
+    // The open hours whose middle the shift's bar covers.
+    const barHours = (shift) =>
+      shift.evaluate((element) => {
+        const bar = element.querySelector(".schedule-bar").getBoundingClientRect();
+        return [...element.closest(".schedule-row").querySelectorAll(".schedule-cell")]
+          .filter((cell) => {
+            const box = cell.getBoundingClientRect();
+            const middle = box.left + box.width / 2;
+            return bar.left < middle && middle < bar.right;
+          })
+          .map((cell) => Number(cell.dataset.hour));
+      });
     const started = Date.now();
     try {
       const engine = await fixture.launch("chrome");
@@ -10643,12 +10660,15 @@ test(
         "the stored Saturday and Sunday hours",
       );
 
-      // 2. Both windows on the same day's Schedule.
+      // 2. Both windows on the same day's Schedule. The Site Coordinator's
+      // goes a week on and back first.
       await openSaturday(admin);
+      await clickAction(admin, "schedule-next");
+      await waitForDay(admin, weekLater, "0 shifts");
+      await clickAction(admin, "schedule-prev");
+      await waitForDay(admin, walkDate, "0 shifts");
       await openSaturday(preparer);
       assert.equal(await preparer.locator(".schedule-closed").count(), 0, "the Preparer sees Saturday closed");
-      assert.equal(await admin.locator(".schedule-grid.can-drag").count(), 1, "the Site Coordinator's grid cannot be dragged");
-      assert.equal(await preparer.locator(".schedule-grid.can-drag").count(), 0, "the Preparer's grid can be dragged");
 
       // 3. Add a Preparer shift for the Preparer, 10 am to 1 pm.
       await pressControl(admin, admin.locator('[data-action="open-add-shift"]'), { selector: "button", what: "+ Add shift" });
@@ -10663,28 +10683,34 @@ test(
       const shiftButton = admin.locator(`button.schedule-shift[aria-label="${shiftLabel("1 pm")}"]`);
       await shiftButton.waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
-      const hour13Before = await coverageText(admin, 13);
-      const hour12Before = await coverageText(admin, 12);
-      assert.notEqual(hour12Before, hour13Before, "the shift changes hour 12 but not hour 13");
+      await waitForDay(admin, walkDate, "1 shift");
+      assert.deepEqual(await barHours(shiftButton), [10, 11, 12], "the shift's bar covers 10 am to 1 pm");
+      assert.equal(await admin.locator(".schedule-coverage, .schedule-gaps").count(), 0, "the Site Coordinator sees coverage");
+      assert.equal(await admin.locator(".schedule-grid.can-drag").count(), 1, "the Site Coordinator's grid cannot be dragged");
 
-      // 4. The Preparer's window shows it without a reload: no tags, no
-      // coverage row, no gap line.
-      await waitFor(
-        preparer,
-        "the shift to arrive in the Preparer's window",
-        () => [...document.querySelectorAll(".schedule-shift")].some((s) => s.textContent.includes("10 am – 1 pm")),
-        undefined,
-        ARRIVAL_MS,
-      );
+      // 4. The Preparer's window shows it without a reload, in the grid and on
+      // the strip: no tags, no coverage row, no gap line, nothing to drag.
+      const preparerSees = (end, what) =>
+        waitFor(
+          preparer,
+          what,
+          (label) => [...document.querySelectorAll("span.schedule-shift")].some((s) => s.title === label && s.textContent === label),
+          shiftLabel(end),
+          ARRIVAL_MS,
+        );
+      await preparerSees("1 pm", "the shift to arrive in the Preparer's window");
+      await waitForDay(preparer, walkDate, "1 shift");
       assert.equal(
         await preparer.locator(".schedule-coverage, .schedule-gaps, .schedule-tags, button.schedule-shift").count(),
         0,
         "the Preparer sees admin parts",
       );
+      assert.equal(await preparer.locator(".schedule-grid").count(), 1, "the Preparer has no grid");
+      assert.equal(await preparer.locator(".schedule-grid.can-drag").count(), 0, "the Preparer's grid can be dragged");
       await shootDay(preparer, "schedule-day-preparer");
 
-      // 5. Drag the shift's end one cell to the right. The coverage row moves,
-      // the drag opens no drawer, and the next press on the shift does.
+      // 5. Drag the shift's end one cell to the right. The bar covers one more
+      // hour, the drag opens no drawer, and the next press on the shift does.
       // The six Saturday hours fit the desktop window, so the grid is not
       // scrolled: the shift's end and the next cell are both on screen.
       assert.equal(await admin.locator(".schedule-scroll").evaluate((el) => el.scrollLeft), 0, "the Schedule grid is scrolled");
@@ -10704,20 +10730,16 @@ test(
       const longer = admin.locator(`button.schedule-shift[aria-label="${shiftLabel("2 pm")}"]`);
       await longer.waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
-      assert.notEqual(await coverageText(admin, 13), hour13Before, "the coverage row did not change for the 1 pm hour");
+      assert.deepEqual(await barHours(longer), [10, 11, 12, 13], "the bar did not grow by the 1 pm hour");
+      await waitForDay(admin, walkDate, "1 shift");
       assert.equal(await admin.locator("#shift-form").count(), 0, "the drag opened the drawer");
       // The next press works, so the finished drag left nothing held.
       await longer.click({ position: { x: 30, y: 10 }, timeout: CLICK_MS });
       await admin.locator("#shift-form").waitFor({ timeout: ARRIVAL_MS });
       await clickAction(admin, "close-dialog");
       await waitFor(admin, "the shift drawer to close", () => !document.querySelector("#shift-form"), undefined, ARRIVAL_MS);
-      await waitFor(
-        preparer,
-        "the longer shift in the Preparer's window",
-        () => [...document.querySelectorAll(".schedule-shift")].some((s) => s.textContent.includes("10 am – 2 pm")),
-        undefined,
-        ARRIVAL_MS,
-      );
+      await preparerSees("2 pm", "the longer shift in the Preparer's window");
+      await waitForDay(preparer, walkDate, "1 shift");
       await shootDay(admin, "schedule-day-admin");
 
       // 6. The cleared Preparer opens main's My profile from the account row
@@ -10765,12 +10787,15 @@ test(
       await preparer.screenshot({ path: path.join(SHOTS, `check-in-control-${MOBILE_WIDTH}.png`) });
 
       // 8. Today's Schedule in the Site Coordinator's window: the Preparer's
-      // check-in is a bar. The walk's day is today only on a weekend, and then
-      // the Preparer has a shift today, so "Not scheduled" is tagged only on
-      // other days.
+      // check-in is a bar, and its tags are only in its label and tooltip. The walk's day is today only on a weekend, and then
+      // the Preparer has a shift today, so "Not scheduled" is said only on
+      // other days. On a weekday the site is closed and the page opens on
+      // Saturday, so Today is pressed first.
       const scheduledToday = stepsToDay === 0;
       await clickAction(admin, "open-schedule");
       await admin.getByRole("heading", { name: "Schedule", exact: true }).waitFor({ timeout: ARRIVAL_MS });
+      await clickAction(admin, "schedule-today");
+      await admin.locator('.schedule-strip [aria-current="date"][aria-pressed="true"]').waitFor({ timeout: ARRIVAL_MS });
       const checkInBar = admin.locator(`button.check-in-bar[aria-label^="${ROLE_NAMES.preparer}, checked in "]`);
       await checkInBar.waitFor({ timeout: ARRIVAL_MS });
       await waitForQuiet(admin);
@@ -10781,6 +10806,8 @@ test(
         `the check-in bar is ${scheduledToday ? "" : "not "}tagged Not scheduled: ${await barTags()}`,
       );
       assert.ok(!(await barTags()).includes("Corrected"), "a fresh check-in is tagged Corrected");
+      assert.equal(await checkInBar.getAttribute("title"), await barTags(), "the check-in's tooltip is not its label");
+      assert.equal(await admin.locator(".schedule-panel .badge").count(), 0, "the Schedule shows a tag");
       // Checked in one 5-minute step earlier, then Save.
       await pressControl(admin, checkInBar, { selector: ".check-in-bar", what: "the Preparer's check-in bar" });
       await admin.locator("#check-in-form").waitFor({ timeout: ARRIVAL_MS });
@@ -10791,7 +10818,7 @@ test(
       await waitFor(admin, "the check-in drawer to close", () => !document.querySelector("#check-in-form"), undefined, ARRIVAL_MS);
       await waitFor(
         admin,
-        "the bar to be tagged Corrected",
+        "the check-in to be Corrected",
         (name) =>
           [...document.querySelectorAll("button.check-in-bar")].some((bar) => {
             const label = bar.getAttribute("aria-label") ?? "";
@@ -10801,6 +10828,61 @@ test(
         ARRIVAL_MS,
       );
       await shootDay(admin, "check-in-bars");
+
+      // On the walk's day a week ago, which is open whatever today is, a
+      // check-in from 9:50 am is a thin bar with no text. The hours start at
+      // 9 am for it, all fit on a 390 px phone, and it is easy to press.
+      await clickAction(admin, "schedule-select", { attributes: `[data-date="${walkDate}"]` });
+      await waitForDay(admin, walkDate, "1 shift");
+      await clickAction(admin, "schedule-prev");
+      await waitForDay(admin, weekEarlier, "0 shifts");
+      await clickAction(admin, "add-check-in");
+      await admin.locator("#check-in-form").waitFor({ timeout: ARRIVAL_MS });
+      await admin.locator("#check-in-form").getByText(ROLE_NAMES.preparer, { exact: true }).click({ timeout: CLICK_MS });
+      await admin.locator("#check-in-in").selectOption("09:50");
+      await admin.locator("#check-in-out").selectOption("13:05");
+      await pressControl(admin, admin.locator('#check-in-form [data-action="save-check-in"]'), { selector: "button", what: "Save" });
+      await waitFor(admin, "the check-in drawer to close", () => !document.querySelector("#check-in-form"), undefined, ARRIVAL_MS);
+      const thin = admin.locator(`.check-in-track button.check-in-bar[title^="${ROLE_NAMES.preparer}, checked in 9:50 am – 1:05 pm, Not scheduled, Corrected"]`);
+      await thin.waitFor({ timeout: ARRIVAL_MS });
+      await waitForQuiet(admin);
+      assert.equal(await thin.textContent(), "", "the check-in's bar has text");
+      assert.deepEqual(
+        await admin.locator(".schedule-hour").evaluateAll((all) => all.map((hour) => [Number(hour.dataset.hour), hour.classList.contains("closed")])),
+        [[9, true], [10, false], [11, false], [12, false], [13, false], [14, false], [15, false]],
+        "the hours of a day with an early check-in",
+      );
+      const target = async (px) => {
+        const box = await thin.boundingBox();
+        assert.ok(box && box.height >= px && box.width >= px, `the check-in's press area is ${box?.width} by ${box?.height}px, under ${px}`);
+      };
+      await target(24);
+      await admin.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+      await waitFor(
+        admin,
+        "the sidebar to be closed",
+        () => document.querySelector('[data-action="toggle-sidebar"]')?.getAttribute("aria-expanded") === "false",
+        undefined,
+        RENDER_MS,
+      );
+      await target(44);
+      assert.ok(
+        await admin.locator(".schedule-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth),
+        `seven hours with a check-in do not fit at ${MOBILE_WIDTH}px`,
+      );
+      await pressControl(admin, thin, { selector: ".check-in-bar", what: "the thin check-in bar" });
+      await admin.locator("#check-in-form").waitFor({ timeout: ARRIVAL_MS });
+      await clickAction(admin, "close-dialog");
+      await waitFor(admin, "the check-in drawer to close", () => !document.querySelector("#check-in-form"), undefined, ARRIVAL_MS);
+      await admin.setViewportSize(DESKTOP);
+      // The sidebar opens again by itself, for the next steps.
+      await waitFor(
+        admin,
+        "the sidebar to be open",
+        () => document.querySelector('[data-action="toggle-sidebar"]')?.getAttribute("aria-expanded") === "true",
+        undefined,
+        RENDER_MS,
+      );
 
       // 9. The Preparer checks out, and the header offers Check in again.
       await clickAction(preparer, "check-out");
@@ -11764,6 +11846,27 @@ test(
         `${name}: the page scrolls sideways at ${MOBILE_WIDTH}px`,
       );
     };
+    // The same page at the desktop size, which `shoot` doesn't save. No
+    // resize comes first here, so it waits for the toast's fade to be over too.
+    const keepPicture = async (page, name) => {
+      if (await page.locator("#toast.visible").count()) await clearToast(page);
+      await waitFor(
+        page,
+        "the toast to fade out",
+        () => {
+          const toast = document.querySelector("#toast");
+          return !toast || (!toast.classList.contains("visible") && getComputedStyle(toast).visibility === "hidden");
+        },
+        undefined,
+        ARRIVAL_MS,
+      );
+      await waitForQuiet(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const picture = path.join(SHOTS, `${name}-${DESKTOP.width}.png`);
+      await mkdir(SHOTS, { recursive: true });
+      await page.screenshot({ path: picture, fullPage: true });
+      shots.push(path.relative(ROOT, picture));
+    };
     // Fill and post the form, then wait for the toast and the new row.
     const postUpdate = async (page, { kind, title, message, link = "", roles = null, keep = "", confirm = false }) => {
       await page.locator(`#update-kind-${kind}`).check();
@@ -12071,6 +12174,137 @@ test(
       assert.equal(await bell(preparer), "none", "the edited unpublished update lit the bell");
       await closePanel(preparer);
       step("8b edited while unpublished");
+
+      // 8c. Published again. The table now has a draft, a posted and an
+      //     unpublished update, each with its own actions; it fits a wide
+      //     window and a phone. Publish again sends the corrected update as
+      //     new: the Preparer, who had confirmed it, is asked again, live.
+      const statuses = await admin.evaluate(() =>
+        [...document.querySelectorAll("tr.update-row")].map((row) => [
+          row.querySelector(".update-row-title").textContent.trim(),
+          row.querySelector(".update-status")?.textContent.trim() ?? "Posted",
+          [...row.querySelectorAll(".update-row-actions button")].map((node) => node.textContent.trim()),
+        ]),
+      );
+      const byTitle = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
+      assert.deepEqual(
+        statuses.sort(byTitle),
+        [
+          [DRAFT_TITLE, "Draft", ["Edit", "Post", "Delete"]],
+          [REVIEWER_TITLE, "Posted", ["Edit", "Unpublish", "Delete"]],
+          [FIXED_TITLE, "Unpublished", ["Edit", "Publish again", "Delete"]],
+        ].sort(byTitle),
+        "the table's updates, their statuses and their actions",
+      );
+      await admin.setViewportSize({ width: 1440, height: 900 });
+      await waitForQuiet(admin);
+      const wide = await admin.evaluate(() => {
+        const wrap = document.querySelector(".posted-updates .board-table-wrap");
+        return {
+          scrollWidth: wrap.scrollWidth,
+          clientWidth: wrap.clientWidth,
+          head: getComputedStyle(wrap.querySelector("thead")).display,
+          row: getComputedStyle(wrap.querySelector("tr.update-row")).display,
+        };
+      });
+      // The width is measured on the columns, not on the short lines.
+      assert.deepEqual([wide.head, wide.row], ["table-header-group", "table-row"], "the Posted updates table has no columns at 1440px");
+      assert.equal(wide.scrollWidth, wide.clientWidth, "the Posted updates table scrolls sideways at 1440px");
+      await admin.setViewportSize(DESKTOP);
+      await keepPicture(admin, "posted-updates-actions");
+      await setSidebar(false);
+      await admin.evaluate(() => window.scrollTo(0, 0));
+      await shoot(admin, "posted-updates-actions");
+      await admin.setViewportSize({ width: MOBILE_WIDTH, height: 900 });
+      await waitForQuiet(admin);
+      const phoneButtons = await rowOf(admin, FIXED_TITLE)
+        .locator(".update-row-actions button")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            return { text: node.textContent.trim(), left: box.left, right: box.right, height: box.height };
+          }),
+        );
+      assert.equal(phoneButtons.length, 3, "the unpublished row's buttons on a phone");
+      for (const { text, left, right, height } of phoneButtons) {
+        assert.ok(left >= 0 && right <= MOBILE_WIDTH, `${text} is outside the window at ${MOBILE_WIDTH}px (${left} to ${right})`);
+        assert.ok(height >= 44, `${text} is only ${height}px high at ${MOBILE_WIDTH}px`);
+      }
+      await admin.setViewportSize(DESKTOP);
+      await setSidebar(true);
+
+      await press(admin, rowOf(admin, FIXED_TITLE).locator('[data-action="open-publish-update"]'), "Publish again");
+      await waitForText(admin, "Its reads and confirmations are cleared", RENDER_MS);
+      await keepPicture(admin, "posted-updates-publish-again");
+      await shoot(admin, "posted-updates-publish-again");
+      const againMark = await alertMark(admin);
+      await clickAction(admin, "confirm-publish-update");
+      await toastSince(admin, "Update published again.", againMark);
+      await waitForBell(preparer, "Notifications, 1 unread", "the update published again");
+      await clickAction(preparer, "open-notifications");
+      await panelOpen(preparer);
+      await readLanded(fixture.database.preparerId, FIXED_TITLE);
+      await waitForQuiet(preparer);
+      assert.deepEqual(await feedTitles(preparer), [FIXED_TITLE], "the Preparer's feed after Publish again");
+      assert.equal(await preparer.locator(".modal .feed-edited").count(), 0, "the update published again says Edited");
+      const confirmAgain = preparer.locator('.modal button[data-action="confirm-update"]');
+      assert.equal((await confirmAgain.textContent()).trim(), "I've read this");
+      await press(preparer, confirmAgain, "I've read this");
+      await waitForBell(preparer, "none", "the update confirmed again");
+      step("8c published again");
+
+      // 8d. Deleted while the Preparer's panel is open: the dialog counts the
+      //     read and the confirmation, the update leaves the open panel
+      //     without a reload, and the panel keeps the keyboard. The database
+      //     keeps only the record of the delete.
+      const { rows: published } = await fixture.database.sql(
+        "select id from public.posted_updates where workspace_id=$1 and title=$2",
+        [fixture.database.workspaceId, FIXED_TITLE],
+      );
+      assert.equal(published.length, 1, "the update to delete");
+      await press(admin, rowOf(admin, FIXED_TITLE).locator('[data-action="open-delete-update"]'), "Delete");
+      await waitForText(admin, "1 person has read it and 1 has confirmed it.", ARRIVAL_MS);
+      await keepPicture(admin, "posted-updates-delete");
+      await shoot(admin, "posted-updates-delete");
+      const deleteMark = await alertMark(admin);
+      const confirmDelete = admin.locator('[data-action="confirm-delete-update"]');
+      assert.equal((await confirmDelete.textContent()).trim(), "Delete update");
+      await clickAction(admin, "confirm-delete-update");
+      await toastSince(admin, "Update deleted.", deleteMark);
+      await waitFor(
+        admin,
+        "the deleted update to leave the table",
+        (gone) => {
+          const titles = [...document.querySelectorAll("tr.update-row .update-row-title")].map((node) => node.textContent.trim());
+          return titles.length > 0 && !titles.includes(gone);
+        },
+        FIXED_TITLE,
+        ARRIVAL_MS,
+      );
+      await waitFor(
+        preparer,
+        "the deleted update to leave the open panel",
+        () =>
+          document.querySelectorAll(".modal article.feed-item").length === 0 && Boolean(document.querySelector(".modal .feed-empty")),
+        undefined,
+        ARRIVAL_MS,
+      );
+      assert.equal((await preparer.locator(".modal .feed-empty").textContent()).trim(), "No updates yet.");
+      assert.equal(
+        await preparer.evaluate(() => Boolean(document.activeElement?.closest(".modal"))),
+        true,
+        "the open panel lost the keyboard when the update was deleted",
+      );
+      await waitForBell(preparer, "none", "the deleted update");
+      const { rows: left } = await fixture.database.sql(
+        `select (select count(*)::int from public.posted_updates where id=$1) as updates,
+                (select count(*)::int from public.update_reads where update_id=$1) as reads,
+                (select count(*)::int from public.update_deletions where update_id=$1) as deletions`,
+        [published[0].id],
+      );
+      assert.deepEqual(left, [{ updates: 0, reads: 0, deletions: 1 }], "what the delete left in the database");
+      await closePanel(preparer);
+      step("8d deleted");
 
       // 9. The volunteer not yet cleared signs in to Finish your setup, with
       //    nothing to read. The admin posts a notice to all volunteers; the

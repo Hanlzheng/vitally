@@ -120,7 +120,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           questionnaire: PREPARER,
           resolution: "Corrected and rechecked in external software.",
         });
-        // The case is back with its reviewer (074), so there is nothing to claim.
+        // The case is back with its reviewer (076), so there is nothing to claim.
         await assert.rejects(
           f.act(f.siteCoordinator, id, "CLAIM_REVIEW", {}),
           (error) => error.code === "INVALID_TRANSITION",
@@ -355,7 +355,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
           () => f.act(f.reviewer, held, "APPROVE_REVIEW", { questionnaire: REVIEWER }),
           rejected("INVALID_TRANSITION"),
         );
-        // Corrections leave preparation alone and keep the reviewer (074).
+        // Corrections leave preparation alone and keep the reviewer (076).
         const corrected = await f.readStaffCase(held);
         assert.equal(corrected.stage, "corrections_required");
         assert.equal(corrected.reviewerId, f.reviewerId);
@@ -746,7 +746,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
   }
 });
 
-// Migration 074 (OpenSpec change keep-reviewer-through-corrections): the
+// Migration 076 (OpenSpec change keep-reviewer-through-corrections): the
 // reviewer keeps the case while it is corrected, can read but not change it,
 // and gets it back when the preparer resubmits.
 test("the reviewer keeps the case through corrections", async (t) => {

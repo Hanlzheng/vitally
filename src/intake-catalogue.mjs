@@ -479,7 +479,7 @@ export function canSeeContact(record, person) {
 
 /**
  * The case's reviewer while the preparer makes corrections: they read the case
- * and change nothing on it, unless they are office staff. Mirrors 074's
+ * and change nothing on it, unless they are office staff. Mirrors 076's
  * `vitally_private.reads_only`.
  */
 export function readsOnly(record, person) {
@@ -489,7 +489,7 @@ export function readsOnly(record, person) {
   return record?.stage === "corrections_required" && person.id === record.reviewerId;
 }
 
-/** Whether `person` may change a case they can see: 074's `works_on_case`. */
+/** Whether `person` may change a case they can see: 076's `works_on_case`. */
 export const canEditCase = (record, person) => canSeeContact(record, person) && !readsOnly(record, person);
 
 /** IDs of required, visible, unanswered questions. Contact fields come from `contact`.

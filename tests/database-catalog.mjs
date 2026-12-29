@@ -24,6 +24,7 @@ import { openDatabase } from "../tools/admin/database.mjs";
 // viewer policies (shifts and schedule_settings). update_reads has none.
 // 072 (add-pause-service, design D2): one restrictive paused_gate SELECT
 // policy on every table authenticated reads, except workspaces and memberships.
+// 074 adds update_deletions' two: who reads a delete record, and its paused_gate.
 const PAUSED_GATE_TABLES = Object.freeze([
   "accounts",
   "admin_followups",
@@ -57,6 +58,7 @@ const PAUSED_GATE_TABLES = Object.freeze([
   "roster_entries",
   "schedule_settings",
   "shifts",
+  "update_deletions",
   "volunteer_profiles",
 ]);
 const POLICIES = Object.freeze([
@@ -94,6 +96,7 @@ const POLICIES = Object.freeze([
   ["roster_entries", "admin_roster_entries"],
   ["schedule_settings", "viewer_schedule_settings"],
   ["shifts", "viewer_shifts"],
+  ["update_deletions", "recent_update_deletions"],
   ["volunteer_profiles", "admin_volunteer_profiles"],
   ["workspaces", "member_workspace"],
   ...PAUSED_GATE_TABLES.map((table) => [table, "paused_gate"]),

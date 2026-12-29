@@ -27,7 +27,7 @@ foundation for production too; see [key decisions](#key-decisions-and-trade-offs
 | Supabase Auth (GoTrue) | Supabase | Email one-time-code sign-in. Accounts exist only for approved addresses. |
 | PostgREST | Supabase | Exposes tables (read-only for browsers) and the fifty RPC functions over HTTP. |
 | PostgreSQL | Supabase | Schema, row-level security, and all workflow logic in `SECURITY DEFINER` functions. |
-| Realtime | Supabase | Pushes INSERT/UPDATE events on twenty-six tables, filtered by the same row-level security. |
+| Realtime | Supabase | Pushes INSERT/UPDATE events on twenty-seven tables, filtered by the same row-level security. |
 | `server.mjs` | Local machine | Serves the static files and `/public-config.json` locally. Any static host can replace it. |
 | `tools/admin/` | Operator's machine | Privileged tasks (migrations, roster) behind fail-closed target guards. Never in the browser. |
 
@@ -97,7 +97,7 @@ D5 themselves through `canSeeContact` in
 on any case, a volunteer only on a case they prepare or review. The actions that change contact
 details or materials (`UPDATE_CONTACT`, `RECORD_MATERIALS`) enforce the same rule in the database
 (`vitally_private.works_on_case`, migration 013), except that a case's reviewer only reads it while
-the preparer makes corrections (074; `canEditCase` on screen). Enforcing it on reads too is part 5 of the
+the preparer makes corrections (076; `canEditCase` on screen). Enforcing it on reads too is part 5 of the
 redesign (access and masking) and part of [staff identity](production-roadmap.md#1-staff-identity).
 
 ## The intake version
@@ -176,13 +176,14 @@ The fixed order of checks, and which error each step produces, is in
 
 ## How live updates work
 
-Realtime sends INSERT and UPDATE events for twenty-six tables. The browser uses an event only as a
+Realtime sends INSERT and UPDATE events for twenty-seven tables. The browser uses an event only as a
 hint: it takes the table and row id, decides what might be stale (the list, the open case, the
 assistance list), and **re-reads through the normal RLS-scoped queries**. It never trusts event
 payloads as data. Realtime applies RLS too, so a client never receives another client's event.
 
-Deletes are never published, because a deleted row cannot be checked against RLS. Nothing in the
-app deletes in bulk, so no event announces one.
+Deletes are never published, because a deleted row cannot be checked against RLS. Where open
+windows must hear of one, the database writes a row that is published: deleting a posted or
+unpublished update writes an `update_deletions` row.
 
 ## How sign-in works
 

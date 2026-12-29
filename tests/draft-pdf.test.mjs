@@ -19,6 +19,7 @@ import {
   draftFontsFor, draftLink, fieldsNeedFont, needsEmbeddedFont, patchSubsetPadding, printable,
 } from "../src/draft-pdf.mjs";
 import { FORM_FONTS } from "../src/form-fonts.mjs";
+import { drawnText } from "./support/flattened-draft.mjs";
 import { fontBytes } from "./support/form-fonts.mjs";
 
 // Node, with pdf-lib and fontkit from node_modules. The fonts are the
@@ -98,45 +99,6 @@ const drawnLines = (page) =>
   [...pageContent(page).matchAll(/<([0-9A-Fa-f]*)>\s*Tj/g)]
     .map((m) => Buffer.from(m[1], "hex").toString("latin1"))
     .filter((line) => !line.startsWith("DRAFT ") && !line.includes("\x00"));
-
-/**
- * Every line of text drawn on the page, whatever its font, top to bottom:
- * { y, text }. Runs in an embedded font are read back through its ToUnicode
- * map; Helvetica runs are WinAnsi. Only the draft's own fonts count (the
- * Chinese forms print text of their own), and the stamp is left out.
- */
-function drawnText(page) {
-  const fonts = page.node.Resources().lookup(PDFName.of("Font"));
-  const maps = new Map();
-  const decoderOf = (name) => {
-    if (!maps.has(name)) {
-      const toUnicode = fonts.lookup(PDFName.of(name))?.lookup(PDFName.of("ToUnicode"));
-      if (!toUnicode) maps.set(name, null);
-      else {
-        const map = new Map();
-        for (const m of decoded(toUnicode).toString("latin1").matchAll(/<([0-9A-Fa-f]{4})>\s*<([0-9A-Fa-f]{4,8})>/g))
-          map.set(m[1].toUpperCase(), String.fromCharCode(...m[2].match(/.{4}/g).map((h) => parseInt(h, 16))));
-        maps.set(name, map);
-      }
-    }
-    return maps.get(name);
-  };
-  const lines = new Map();
-  let font = null;
-  let y = null;
-  for (const m of pageContent(page).matchAll(/\/(\S+) [\d.]+ Tf|[-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+ ([-\d.]+) Tm|<([0-9A-Fa-f]*)>\s*Tj/g)) {
-    if (m[1] !== undefined) font = m[1];
-    else if (m[2] !== undefined) y = Number(m[2]);
-    else if (/^(NotoSans(SC|TC)?-Regular|Helvetica)-\d+$/.test(font)) {
-      const map = decoderOf(font);
-      const text = map
-        ? m[3].match(/.{4}/g).map((gid) => map.get(gid.toUpperCase()) ?? "\uFFFD").join("")
-        : Buffer.from(m[3], "hex").toString("latin1");
-      lines.set(y, (lines.get(y) ?? "") + text);
-    }
-  }
-  return [...lines].map(([at, text]) => ({ y: at, text })).filter((line) => !line.text.startsWith("DRAFT ")).sort((a, b) => b.y - a.y);
-}
 
 /** The embedded TrueType files (FontFile2) of a saved PDF, with their ToUnicode maps. */
 function embeddedFonts(doc) {

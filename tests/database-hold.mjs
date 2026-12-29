@@ -515,7 +515,7 @@ test("documents at intake against real Supabase", async (t) => {
       assert.deepEqual(await notices(ready), []);
     });
 
-    // 074: a case in corrections keeps its reviewer, so its notice says the
+    // 076: a case in corrections keeps its reviewer, so its notice says the
     // stage, and Follow-ups can name the preparer.
     await t.test("the stop-work text names the preparer at corrections; at screening there is no notice", async () => {
       const STOP = "The client withdrew the application: tell the volunteer to stop work.";

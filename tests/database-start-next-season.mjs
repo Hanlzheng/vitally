@@ -232,7 +232,7 @@ test("starting the next season is refused", async (t) => {
   }
 });
 
-// 074: a case in corrections keeps its reviewer, and is an open case like any
+// 076: a case in corrections keeps its reviewer, and is an open case like any
 // other.
 test("a case in corrections with its reviewer refuses the start", async () => {
   const f = await createDatabaseFixture();

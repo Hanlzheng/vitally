@@ -840,7 +840,7 @@ test("sign-in accounts against real Supabase", async (t) => {
       assert.deepEqual(await membershipOf(member.userId), { access: "staff", active: true });
     });
 
-    // 074: the reviewer keeps the case through corrections, so it is still
+    // 076: the reviewer keeps the case through corrections, so it is still
     // their open work.
     await t.test("deactivate the reviewer of a case in corrections", async () => {
       const member = await f.staff({ key: "rae_kept", name: "Rae Winslow", capabilities: ["review"] });

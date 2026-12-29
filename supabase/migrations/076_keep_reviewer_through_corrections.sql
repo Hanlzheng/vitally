@@ -1,4 +1,4 @@
--- 074: The reviewer keeps the case through corrections (change
+-- 076: The reviewer keeps the case through corrections (change
 -- keep-reviewer-through-corrections). Asking for corrections no longer clears
 -- cases.reviewer_id; the reviewer can read the case but not change it while the
 -- preparer corrects it; and the resubmission gives it back to them with a new
@@ -28,7 +28,7 @@
 -- wait on a case.
 --
 -- Each re-created function starts from its latest definition, named above it;
--- the changed lines are marked -- 074.
+-- the changed lines are marked -- 076.
 
 -- ---------------------------------------------------------------------------
 -- §1. Who reads a case without changing it: its reviewer while the preparer
@@ -47,9 +47,9 @@ create or replace function vitally_private.works_on_case(p_case public.cases,p_p
 returns boolean language sql stable security definer set search_path='' as $$
  select p_person.id is not null and (
   'followup'=any(p_person.capabilities) or 'admin'=any(p_person.capabilities)
-  or ((p_person.id is not distinct from p_case.preparer_id -- 074
-    or p_person.id is not distinct from p_case.reviewer_id) -- 074
-   and not vitally_private.reads_only(p_case,p_person))) -- 074
+  or ((p_person.id is not distinct from p_case.preparer_id -- 076
+    or p_person.id is not distinct from p_case.reviewer_id) -- 076
+   and not vitally_private.reads_only(p_case,p_person))) -- 076
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -88,9 +88,9 @@ begin
  end if;
  v_case=vitally_private.lock_case(v_member,p_case_id);
  v_person=vitally_private.contact_person(v_member,v_person.id);
- if vitally_private.reads_only(v_case,v_person) then -- 074
-  raise sqlstate 'VT001' using message='FORBIDDEN'; -- 074
- end if; -- 074
+ if vitally_private.reads_only(v_case,v_person) then -- 076
+  raise sqlstate 'VT001' using message='FORBIDDEN'; -- 076
+ end if; -- 076
  -- A contact linked to a follow-up task keeps RECORD_CONTACT's rule: the
  -- task's assignee, holding `followup`, on an open task.
  if p_followup_id is not null then
@@ -163,9 +163,9 @@ begin
   raise sqlstate 'VT002' using message='NOT_FOUND';
  end if;
  v_person=vitally_private.contact_person(v_member,v_person.id);
- if vitally_private.reads_only(v_case,v_person) then -- 074
-  raise sqlstate 'VT001' using message='FORBIDDEN'; -- 074
- end if; -- 074
+ if vitally_private.reads_only(v_case,v_person) then -- 076
+  raise sqlstate 'VT001' using message='FORBIDDEN'; -- 076
+ end if; -- 076
  if v_contact.logged_by_person_id is distinct from v_person.id and not ('admin'=any(v_person.capabilities)) then
   raise sqlstate 'VT001' using message='FORBIDDEN';
  end if;
@@ -207,7 +207,7 @@ begin
  v_review=vitally_private.lock_active_review(p_case,p_person);
  update public.reviews set status='corrections_requested',findings=p_payload->>'findings',decided_at=now()
   where id=v_review.id;
- update public.cases set stage='corrections_required' where id=p_case.id; -- 074
+ update public.cases set stage='corrections_required' where id=p_case.id; -- 076
  return jsonb_build_object('detail',jsonb_build_object('reviewId',v_review.id,'preparationVersion',v_review.preparation_version),
   'message','The reviewer asked your preparer to make corrections. No action is needed from you right now.');
 end;
@@ -219,7 +219,7 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_review public.reviews;
  v_version bigint;
  v_q jsonb=p_payload->'questionnaire'; -- 033
- v_reviewer_id uuid; -- 074
+ v_reviewer_id uuid; -- 076
 begin
  if p_case.stage<>'corrections_required' then
   raise sqlstate 'VT004' using message='INVALID_TRANSITION';
@@ -238,23 +238,23 @@ begin
  perform vitally_private.check_taxslayer_date(p_case,vitally_private.payload_date(v_q,'readyForReviewOn')); -- 033
  insert into public.preparer_questionnaires(workspace_id,case_id,preparation_version,submitted_by_person_id,confirmed_by,confirmed_by_name,confirmed_method,shaded_parts_completed,state_forgiveness_set,ready_for_review_on) -- 033
  values(p_case.workspace_id,p_case.id,v_version,p_person.id,v_q->>'confirmedBy',btrim(v_q->>'confirmedByName'),v_q->>'confirmedMethod',true,true,vitally_private.payload_date(v_q,'readyForReviewOn')); -- 033
- -- The case goes back to its reviewer when they can still take it; otherwise -- 074
- -- it stays at Pending review for anyone (design D2). Their roster entry is -- 074
- -- locked FOR SHARE, after the case, before the checks read it (066). -- 074
- if p_case.reviewer_id is not null then -- 074
-  perform vitally_private.lock_roster_entry(p_case.workspace_id,p_case.reviewer_id); -- 074
-  if vitally_private.cleared(p_case.workspace_id,p_case.reviewer_id) -- 074
-   and 'review'=any(vitally_private.effective_capabilities(p_case.workspace_id,p_case.reviewer_id)) -- 074
-   and not exists(select 1 from public.preparation_participants p -- 074
-    where p.case_id=p_case.id and p.person_id=p_case.reviewer_id) then -- 074
-   v_reviewer_id=p_case.reviewer_id; -- 074
-   update public.cases set stage='reviewing',reviewer_id=v_reviewer_id where id=p_case.id; -- 074
-   insert into public.reviews(workspace_id,case_id,preparation_version,reviewer_person_id,status) -- 074
-   values(p_case.workspace_id,p_case.id,v_version,v_reviewer_id,'active'); -- 074
-  end if; -- 074
- end if; -- 074
- return jsonb_build_object('detail',jsonb_build_object('reviewId',v_review.id,'preparationVersion',v_version, -- 074
-   'reviewerPersonId',v_reviewer_id), -- 074
+ -- The case goes back to its reviewer when they can still take it; otherwise -- 076
+ -- it stays at Pending review for anyone (design D2). Their roster entry is -- 076
+ -- locked FOR SHARE, after the case, before the checks read it (066). -- 076
+ if p_case.reviewer_id is not null then -- 076
+  perform vitally_private.lock_roster_entry(p_case.workspace_id,p_case.reviewer_id); -- 076
+  if vitally_private.cleared(p_case.workspace_id,p_case.reviewer_id) -- 076
+   and 'review'=any(vitally_private.effective_capabilities(p_case.workspace_id,p_case.reviewer_id)) -- 076
+   and not exists(select 1 from public.preparation_participants p -- 076
+    where p.case_id=p_case.id and p.person_id=p_case.reviewer_id) then -- 076
+   v_reviewer_id=p_case.reviewer_id; -- 076
+   update public.cases set stage='reviewing',reviewer_id=v_reviewer_id where id=p_case.id; -- 076
+   insert into public.reviews(workspace_id,case_id,preparation_version,reviewer_person_id,status) -- 076
+   values(p_case.workspace_id,p_case.id,v_version,v_reviewer_id,'active'); -- 076
+  end if; -- 076
+ end if; -- 076
+ return jsonb_build_object('detail',jsonb_build_object('reviewId',v_review.id,'preparationVersion',v_version, -- 076
+   'reviewerPersonId',v_reviewer_id), -- 076
   'message','Your volunteer recorded the requested corrections in the tax software. An independent reviewer will check the updated return.');
 end;
 $$;
@@ -283,7 +283,7 @@ begin
    else p_case.stage in ('preparing','corrections_required','review_ready','reviewing') end;
  else
   v_allowed=case when v_holder is null then p_case.stage='review_ready'
-   else p_case.stage in ('reviewing','corrections_required') end; -- 074
+   else p_case.stage in ('reviewing','corrections_required') end; -- 076
  end if;
  if not v_allowed or v_holder is not distinct from v_person_id then
   raise sqlstate 'VT004' using message='INVALID_TRANSITION';
@@ -329,19 +329,19 @@ begin
   values(p_case.workspace_id,p_case.id,p_case.preparation_version,v_assignee.id,'active');
  else
   update public.cases set reviewer_id=v_assignee.id where id=p_case.id;
-  -- At Corrections in progress there is no active review to hand over, and -- 074
-  -- the finished one keeps the person who wrote its findings (design D4). -- 074
-  if p_case.stage='reviewing' then -- 074
-   -- The same active review passes to the new reviewer: its id, start time and -- 074
-   -- preparation version are kept. -- 074
-   update public.reviews set reviewer_person_id=v_assignee.id -- 074
-    where workspace_id=p_case.workspace_id and case_id=p_case.id and status='active'; -- 074
-   -- A reviewing case always has its active review; without one the invariant -- 074
-   -- is broken, and the handover fails rather than leaving the case half moved. -- 074
-   if not found then -- 074
-    raise sqlstate 'VT004' using message='INVALID_TRANSITION'; -- 074
-   end if; -- 074
-  end if; -- 074
+  -- At Corrections in progress there is no active review to hand over, and -- 076
+  -- the finished one keeps the person who wrote its findings (design D4). -- 076
+  if p_case.stage='reviewing' then -- 076
+   -- The same active review passes to the new reviewer: its id, start time and -- 076
+   -- preparation version are kept. -- 076
+   update public.reviews set reviewer_person_id=v_assignee.id -- 076
+    where workspace_id=p_case.workspace_id and case_id=p_case.id and status='active'; -- 076
+   -- A reviewing case always has its active review; without one the invariant -- 076
+   -- is broken, and the handover fails rather than leaving the case half moved. -- 076
+   if not found then -- 076
+    raise sqlstate 'VT004' using message='INVALID_TRANSITION'; -- 076
+   end if; -- 076
+  end if; -- 076
  end if;
  return jsonb_build_object('detail',jsonb_build_object('slot',v_slot,'personId',v_assignee.id,'previousPersonId',v_holder))
   || case when v_holder is not null then '{}'::jsonb
@@ -376,10 +376,10 @@ begin
  perform vitally_private.close_case_steps(p_case,'withdrawn');
  if v_assignee.id is not null then
   insert into public.admin_followups(workspace_id,case_id,request_id,purpose,assignee_person_id,reason,created_by_person_id)
-  values(p_case.workspace_id,p_case.id,null,'withdrawal_notice',v_assignee.id, -- 074
-   case when p_case.stage='corrections_required' -- 074
-    then 'The client withdrew the application during corrections: tell the preparer to stop work.' -- 074
-    else 'The client withdrew the application: tell the volunteer to stop work.' end,v_assignee.id); -- 074
+  values(p_case.workspace_id,p_case.id,null,'withdrawal_notice',v_assignee.id, -- 076
+   case when p_case.stage='corrections_required' -- 076
+    then 'The client withdrew the application during corrections: tell the preparer to stop work.' -- 076
+    else 'The client withdrew the application: tell the volunteer to stop work.' end,v_assignee.id); -- 076
  end if;
  return jsonb_build_object('detail','{}'::jsonb,
   'message','You withdrew your application. Your return was not filed.');
