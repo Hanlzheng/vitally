@@ -23,15 +23,16 @@ const CLIENTS = Object.freeze({
 const EVERY_CASE = [1, 2, 3, 4, 5, 6];
 const NO = "FORBIDDEN";
 
+// A Reviewer's role includes preparing.
 // What each person's screens are given: the case list, the help requests, and
 // what each function answers (or the refusal, for a list their role hasn't).
 const EXPECTED = Object.freeze({
   preparer: { cases: [1, 3, 4], opens: [1, 3, 4], help: [], waiting: ["2 preparation"], owing: NO, openHelp: NO, search: NO, documents: NO },
-  reviewer: { cases: [4], opens: [4], help: [], waiting: ["3 review"], owing: NO, openHelp: NO, search: NO, documents: NO },
-  intaker: { cases: [6], opens: [6], help: ["Fir help"], waiting: NO, owing: [5], openHelp: ["1 Ash help"], search: ["5 Elm"], documents: ["5 W-2", "5 1099-INT"] },
+  reviewer: { cases: [4], opens: [4], help: [], waiting: ["2 preparation", "3 review"], owing: NO, openHelp: NO, search: NO, documents: NO },
+  intaker: { cases: [6], opens: [6], help: ["Fir help"], waiting: NO, owing: [5], openHelp: ["1 Ash help"], search: ["5 Elm"], documents: ["5 1099-INT", "5 W-2"] },
   greeter: { cases: [], opens: [], help: [], waiting: NO, owing: NO, openHelp: NO, search: NO, documents: NO },
-  admin: { cases: EVERY_CASE, opens: EVERY_CASE, help: ["Ash help", "Fir help"], waiting: NO, owing: [5], openHelp: ["1 Ash help"], search: ["5 Elm"], documents: ["5 W-2", "5 1099-INT"] },
-  siteCoordinator: { cases: EVERY_CASE, opens: EVERY_CASE, help: ["Ash help", "Fir help"], waiting: NO, owing: [5], openHelp: ["1 Ash help"], search: ["5 Elm"], documents: ["5 W-2", "5 1099-INT"] },
+  admin: { cases: EVERY_CASE, opens: EVERY_CASE, help: ["Ash help", "Fir help"], waiting: NO, owing: [5], openHelp: ["1 Ash help"], search: ["5 Elm"], documents: ["5 1099-INT", "5 W-2"] },
+  siteCoordinator: { cases: EVERY_CASE, opens: EVERY_CASE, help: ["Ash help", "Fir help"], waiting: NO, owing: [5], openHelp: ["1 Ash help"], search: ["5 Elm"], documents: ["5 1099-INT", "5 W-2"] },
 });
 
 const orRefused = async (read) => {
@@ -56,13 +57,14 @@ async function screensOf(store, caseIds) {
     }
   const requests = async () => {
     const { clientNumber, requests: open } = await store.clientDocuments(caseIds[5]);
-    return open.map(({ title }) => `${clientNumber} ${title}`);
+    // Asked for in one action, so their order is not fixed.
+    return open.map(({ title }) => `${clientNumber} ${title}`).toSorted();
   };
   return {
     cases: byNumber(await store.listCases(me)),
     opens,
     help: (await store.listAssistance(me)).map((item) => item.title).toSorted(),
-    waiting: await orRefused(async () => (await store.listWaiting()).map((entry) => `${entry.clientNumber} ${entry.queue}`)),
+    waiting: await orRefused(async () => (await store.listWaiting()).map((entry) => `${entry.clientNumber} ${entry.queue}`).toSorted()),
     owing: await orRefused(async () => byNumber(await store.listDocumentsWaiting())),
     openHelp: await orRefused(async () => (await store.listOpenHelp()).map((entry) => `${entry.clientNumber} ${entry.title}`)),
     search: await orRefused(async () => (await store.findClient("Elm")).clients.map((entry) => `${entry.clientNumber} ${entry.lastName}`)),
@@ -135,7 +137,7 @@ test("the site shows each person the same before and after access narrows", asyn
       const { myContacts, lastContact, revision, missing } = await mine();
       assert.deepEqual(myContacts.map((entry) => [entry.id, entry.outcome]), [[logged.id, "left_voicemail"]]);
       assert.equal(lastContact.outcome, "left_voicemail");
-      assert.deepEqual(missing, ["W-2", "1099-INT"]);
+      assert.deepEqual(missing.toSorted(), ["1099-INT", "W-2"]);
       await store.act({
         actionId: randomUUID(),
         caseId: caseIds[5],
