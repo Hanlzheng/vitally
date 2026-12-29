@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { caseLink, caseName, nameMatches } from "../src/case-names.mjs";
 
 const named = (first, last) => ({ id: "c1", reference: "VT-AAAA-1111", clientNumber: 1044, answers: { tp_first_name: first, tp_last_name: last } });
@@ -55,4 +56,13 @@ test("a name stored in both scripts is found by its Chinese characters alone", (
 test("a case with no name is found by no name", () => {
   for (const answers of [undefined, null, {}, { tp_first_name: " ", tp_last_name: 7 }])
     for (const q of ["no", "李", "7", ""]) assert.equal(nameMatches(answers, q), false);
+});
+
+// The database's client search (vitally_find_client) runs the same rows in
+// tests/database-case-visibility.mjs, so the two searches can't drift apart.
+test("nameMatches agrees with the shared name-search fixture", async () => {
+  const rows = JSON.parse(await readFile(new URL("./fixtures/name-search.json", import.meta.url), "utf8"));
+  assert.ok(rows.some((row) => row.matches) && rows.some((row) => !row.matches));
+  for (const { first, last, query, matches } of rows)
+    assert.equal(nameMatches({ tp_first_name: first, tp_last_name: last }, query), matches, `${first} ${last}: ${query}`);
 });
