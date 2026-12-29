@@ -93,7 +93,20 @@ jobs:
 
       - run: npm ci
 
+      # Change limit-case-visibility (#162, design D8): the site is deployed
+      # between migrations 077 and 078, so its lists must be the same at both.
       - uses: ./.github/actions/test-stack
+        with:
+          migrate-through: 077_case_visibility_reads.sql
+
+      - name: Case visibility before the second migration
+        run: node --env-file=.env.test --test tests/rollout-case-visibility.mjs
+
+      - name: Apply the second migration
+        run: npm run db:migrate:test
+
+      - name: Case visibility after the second migration
+        run: node --env-file=.env.test --test tests/rollout-case-visibility.mjs
 
       - name: Database suite
         run: npm run test:database

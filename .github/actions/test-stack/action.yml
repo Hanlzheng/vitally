@@ -9,6 +9,12 @@
 name: Local Supabase test stack
 description: Start an isolated local Supabase stack, write .env.test from its status, and apply the migrations.
 
+inputs:
+  migrate-through:
+    description: Stop after this migration file, for a job that applies the rest itself. Every migration when left out.
+    required: false
+    default: ""
+
 runs:
   using: composite
   steps:
@@ -71,4 +77,11 @@ runs:
 
     - name: Apply the migrations
       shell: bash
-      run: npm run db:migrate:test
+      env:
+        THROUGH: ${{ inputs.migrate-through }}
+      run: |
+        if [ -n "$THROUGH" ]; then
+          npm run db:migrate:test -- --through "$THROUGH"
+        else
+          npm run db:migrate:test
+        fi
