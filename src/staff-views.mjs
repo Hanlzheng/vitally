@@ -7,6 +7,8 @@ import {
   CONTACT_FIELDS,
   MATERIALS_ITEMS,
   canSeeContact,
+  canEditCase,
+  readsOnly,
   stepsFor,
   substepsFor,
   substepQuestions,
@@ -316,6 +318,9 @@ const MATERIALS_NOT_RECORDED =
 const CARDS_NOT_MARKED =
   "Documents are marked by the office, and by the preparer and reviewer once the case is claimed.";
 
+export const CORRECTIONS_READ_ONLY =
+  "The preparer is making corrections. You can read this case; it comes back to you when they finish.";
+
 const allowed = { allowed: true, reason: "" };
 const refused = (reason) => ({ allowed: false, reason });
 
@@ -413,15 +418,20 @@ export function staffEligibility(caseRecord, person) {
   };
 
   // Contact details and materials follow the database's works_on_case: office
-  // staff on any case, a volunteer only as its preparer or reviewer.
+  // staff on any case, a volunteer only as its preparer or reviewer, and that
+  // reviewer not while the preparer makes corrections (076). They still see them.
   const seesContact = canSeeContact(record, person);
-  const editContact = () => (seesContact ? allowed : refused(CONTACT_NOT_SHOWN));
-  const recordMaterials = () => (seesContact ? allowed : refused(MATERIALS_NOT_RECORDED));
+  const reading = readsOnly(record, person);
+  const editRight = (refusal) =>
+    canEditCase(record, person) ? allowed : refused(reading ? CORRECTIONS_READ_ONLY : refusal);
+  const editContact = () => editRight(CONTACT_NOT_SHOWN);
+  const recordMaterials = () => editRight(MATERIALS_NOT_RECORDED);
 
-  // Document marks and moves (migration 018): the same people who see contact
+  // Document marks and moves (migration 018): the same people who edit contact
   // details, on an open case. One rule under the two action names.
   const documentWork = () => {
-    if (!seesContact) return refused(CARDS_NOT_MARKED);
+    const edit = editRight(CARDS_NOT_MARKED);
+    if (!edit.allowed) return edit;
     if (stage === "closed") return refused("This case is closed.");
     return allowed;
   };
@@ -456,6 +466,7 @@ export function staffEligibility(caseRecord, person) {
     reviewDecision: reviewDecision(),
     reviewContact: reviewContact(),
     seesContact,
+    readsOnly: reading,
     editContact: editContact(),
     recordMaterials: recordMaterials(),
     markDocumentCard: documentWork(),
@@ -1290,6 +1301,9 @@ export function contactCard(record, rights, ui = {}) {
     "Best time to reach",
     shown("best_contact_time", contact.bestContactTime),
   )}${detailRow("Note", shown("best_contact_note", contact.bestContactNote))}${when(
+    rights.readsOnly,
+    explain({ reason: CORRECTIONS_READ_ONLY }),
+  )}${when(
     canEdit && !open,
     button("Edit best time", "toggle-edit-contact", "secondary", 'aria-expanded="false"'),
   )}${when(canEdit && open, form)}</section>`;
@@ -1711,7 +1725,7 @@ export function nextStep(record, rights, ui = {}) {
               "primary",
               blockers.length || ui.busy ? "disabled" : "",
             )}</form>`
-          : explain(rights.preparationWork)
+          : explain(rights.readsOnly ? refused(CORRECTIONS_READ_ONLY) : rights.preparationWork)
       }`;
       break;
     case "review_ready":
@@ -2348,12 +2362,13 @@ export function logContactForm(
 }
 
 // One entry in the Contacts tab: its line, Copy, Edit for the logger or an
-// admin, "edited", its task, and its earlier versions, read-only. The edit
-// form is drawn only for a persona who may edit, so a persona chosen while
-// somebody else's form was open never sees it (Review Focus 3).
+// admin, "edited", its task, and its earlier versions, read-only. The case's
+// reviewer has no Edit during corrections (076). The edit form is drawn only
+// for a persona who may edit, so a persona chosen while somebody else's form
+// was open never sees it (Review Focus 3).
 function contactItem(record, contact, person, view) {
   const id = esc(contact?.id ?? "");
-  const editable = mayEditContact(contact, person);
+  const editable = mayEditContact(contact, person) && !readsOnly(record, person);
   const editing = editable && (view.openPanels ?? []).includes(`contact-edit:${contact?.id}`);
   const task = contact?.followupId
     ? (record.followups ?? []).find((followup) => followup?.id === contact.followupId)
@@ -2403,7 +2418,11 @@ export function contactsPanel(record, person, ui = {}) {
     contacts.length,
     button("Copy all", "copy-all-contacts", "secondary"),
   )}</div>${
-    person ? logContactForm(record, person, view) : explain({ allowed: false, reason: NO_LINKED_VOLUNTEER })
+    !person
+      ? explain({ allowed: false, reason: NO_LINKED_VOLUNTEER })
+      : readsOnly(record, person)
+        ? explain({ allowed: false, reason: CORRECTIONS_READ_ONLY })
+        : logContactForm(record, person, view)
   }${
     contacts.length
       ? `<ol class="contact-list">${contacts.map((contact) => contactItem(record, contact, person, view)).join("")}</ol>`

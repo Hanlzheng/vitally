@@ -1133,6 +1133,35 @@ test("volunteer roster records against real Supabase", async (t) => {
         );
     });
 
+    // 076: the reviewer keeps the case through corrections, so it is still
+    // their open work (spec "The kept reviewer's role can't be taken away").
+    await t.test("open work: unticking the Reviewer role during corrections is refused", async () => {
+      const kept = await f.staff({ key: "kit_kept_reviewer", name: "Kit Larsen", capabilities: ["review"] });
+      const caseId = await f.preparedCase();
+      await f.act(kept.client, caseId, "CLAIM_REVIEW", {});
+      await f.act(kept.client, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+      const caseNow = () => one(f, "select * from public.cases where id=$1", [caseId]);
+      const [entry, revision, heldCase] = [
+        await entryOf(f, kept.personId),
+        await revisionOf(f, kept.personId),
+        await caseNow(),
+      ];
+      assert.equal(heldCase.stage, "corrections_required");
+      assert.equal(heldCase.reviewer_id, kept.personId);
+      const reviewing = `reviewing client ${await clientOf(f, caseId)}`;
+      const certificates = ["vsc", "itqr", "advanced"];
+      for (const [label, change] of [
+        ["without the Reviewer role", { roles: ["preparer"], certificates }],
+        ["new, with no photo ID check", { roles: ["reviewer"], certificates, isNew: true }],
+      ]) {
+        const args = await editOf(f, kept.personId, { name: "Kit Larsen", ...change });
+        assert.deepEqual(await refusedForOpenWork(f, admin, args), [reviewing], label);
+      }
+      assert.deepEqual(await entryOf(f, kept.personId), entry);
+      assert.equal(await revisionOf(f, kept.personId), revision);
+      assert.deepEqual(await caseNow(), heldCase);
+    });
+
     await t.test("the roster links a matching volunteer", async () => {
       const account = await f.provision();
       const { personId } = await save(

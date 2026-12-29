@@ -477,6 +477,21 @@ export function canSeeContact(record, person) {
   return Boolean(person.id) && (person.id === record?.preparerId || person.id === record?.reviewerId);
 }
 
+/**
+ * The case's reviewer while the preparer makes corrections: they read the case
+ * and change nothing on it, unless they are office staff. Mirrors 076's
+ * `vitally_private.reads_only`.
+ */
+export function readsOnly(record, person) {
+  if (!person?.id) return false;
+  const capabilities = Array.isArray(person.capabilities) ? person.capabilities : [];
+  if (capabilities.includes("followup") || capabilities.includes("admin")) return false;
+  return record?.stage === "corrections_required" && person.id === record.reviewerId;
+}
+
+/** Whether `person` may change a case they can see: 076's `works_on_case`. */
+export const canEditCase = (record, person) => canSeeContact(record, person) && !readsOnly(record, person);
+
 /** IDs of required, visible, unanswered questions. Contact fields come from `contact`.
  * An answer the tax year doesn't offer counts as unanswered (offeredAnswers). */
 export function missingToSubmit(version, answers = {}, contact = {}) {

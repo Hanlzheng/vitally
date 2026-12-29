@@ -32,6 +32,8 @@ export const STALLED_DAYS = 5;
 
 const PREPARING_STAGES = Object.freeze(["preparing", "corrections_required"]);
 const REVIEW_STAGES = Object.freeze(["reviewing"]);
+// A reviewer keeps the case here, with nothing to do until it comes back.
+const WAITING_STAGES = Object.freeze(["corrections_required"]);
 
 const timeOf = (value) => {
   const at = Date.parse(value ?? "");
@@ -69,19 +71,22 @@ const holdsWork = (capabilities) => capabilities.includes("prepare") || capabili
 const SLOT_NEEDS = Object.freeze({ preparer: "prepare", reviewer: "review" });
 
 // One row per volunteer whose effective capabilities include prepare or review,
-// and one for anyone else who still holds an open case: a volunteer whose role
-// was removed (a certificate unticked, say), or a person no longer on this
-// season's roster. Such a row has `roleRemoved`: it holds at least one case in
+// and one for anyone else who still holds an open case, or reviews one that is
+// in corrections: a volunteer whose role was removed (a certificate unticked,
+// say), or a person no longer on this season's roster. Such a row has `roleRemoved`: it holds at least one case in
 // a slot whose capability its person no longer has, so an admin can reassign it.
+// A reviewer's case in corrections follows their open cases, marked `waiting`
+// and in none of the counts, so that an admin can reach Reassign.
 export function workloadRows({ volunteers = [], people = [], cases = [], now = Date.now(), hours = [] } = {}) {
   const personById = new Map(people.map((p) => [p.id, p]));
   const listed = new Set(volunteers.map((volunteer) => volunteer.id));
-  // Holders of an open case who are not on the roster, as the people list names them.
+  // Holders of an open or waiting case who are not on the roster, as the people list names them.
   const unlisted = [];
   for (const record of cases) {
     for (const [id, stages] of [
       [record.preparerId, PREPARING_STAGES],
       [record.reviewerId, REVIEW_STAGES],
+      [record.reviewerId, WAITING_STAGES],
     ]) {
       if (!id || listed.has(id) || !stages.includes(record.stage)) continue;
       listed.add(id);
@@ -122,7 +127,13 @@ export function workloadRows({ volunteers = [], people = [], cases = [], now = D
       row.cases.push({ record, slot, stalled, roleRemoved });
     }
     row.open = row.preparing + row.review;
-    if (!holdsWork(capabilities) && row.open === 0) continue;
+    for (const record of cases) {
+      if (record.reviewerId !== volunteer.id || !WAITING_STAGES.includes(record.stage)) continue;
+      const roleRemoved = !capabilities.includes(SLOT_NEEDS.reviewer);
+      if (roleRemoved) row.roleRemoved = true;
+      row.cases.push({ record, slot: "reviewer", stalled: false, roleRemoved, waiting: true });
+    }
+    if (!holdsWork(capabilities) && row.cases.length === 0) continue;
     rows.push(row);
   }
   return rows;

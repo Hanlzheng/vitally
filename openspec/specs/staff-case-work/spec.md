@@ -191,6 +191,8 @@ Every staff persona SHALL be able to log a contact on any case staff can read (e
 
 Direction, with, method, purpose and outcome SHALL be dropdowns, in a grid with the contact time, the note and the button. The grid SHALL have as many columns as the form's own width can hold without cutting a choice short: at most three in a window wider than 800 px, at most two at 800 px or less, and one in a form 480 px wide or less. Direction and method SHALL start on their defaults; with, purpose and outcome SHALL start at "Choose". When no outcome is offered, no outcome dropdown SHALL show. The same form SHALL be used on the Contacts tab, in Follow-up tasks, in the office drawer and for editing an entry. The stored values SHALL be the keys `outgoing`, `incoming`; `phone`, `text`, `email`, `in_person`, `video`; `go_over_return`, `ask_question`, `request_documents`, `schedule_appointment`, `other`; `reached`, `no_answer`, `left_voicemail`, `wrong_number`, `sent`, `replied`, `failed`. The database SHALL refuse an entry that breaks any of these rules. Logging a contact SHALL NOT change the case's stage, revision or history, and SHALL send the client nothing.
 
+There SHALL be one exception: the reviewer of a case at Corrections in progress can't log on it (capability `review-and-corrections`).
+
 #### Scenario: Each staff persona logs a contact
 - **WHEN** Alex, Morgan and Sam each log a phone call on a case in a different stage
 - **THEN** each entry shows its contact time and the persona's name, and none of them typed the name or the logged-at time
@@ -225,8 +227,12 @@ Direction, with, method, purpose and outcome SHALL be dropdowns, in a grid with 
 - **WHEN** a persona logs a contact on a case that is a client's private draft
 - **THEN** the database refuses it as not found
 
+#### Scenario: The reviewer during corrections
+- **WHEN** the reviewer of a case at Corrections in progress, without `admin` or `followup`, logs a contact on it
+- **THEN** the database refuses it with `FORBIDDEN` (capability `review-and-corrections`)
+
 ### Requirement: Only the logger or an admin can edit a contact, and every version is kept
-The persona that logged an entry, and any persona with the `admin` capability, SHALL be able to edit the entry's direction, contact time, with, name, method, purpose, outcome and note, under the same rules as logging. Any other persona SHALL be refused by the database. Each edit SHALL keep every earlier version unchanged, with who saved it and when. An edited entry SHALL show "edited" and the time of its latest edit, and its earlier versions SHALL be openable from the entry, read-only. An edit sent against a version that is no longer current SHALL be refused as a conflict, and the newest version SHALL be shown. Editing SHALL NOT change the entry's logger, logged-at time or follow-up task.
+The persona that logged an entry, and any persona with the `admin` capability, SHALL be able to edit the entry's direction, contact time, with, name, method, purpose, outcome and note, under the same rules as logging. Any other persona SHALL be refused by the database, and so SHALL the logger while they are the reviewer of a case at Corrections in progress without `admin` or `followup` (capability `review-and-corrections`). Each edit SHALL keep every earlier version unchanged, with who saved it and when. An edited entry SHALL show "edited" and the time of its latest edit, and its earlier versions SHALL be openable from the entry, read-only. An edit sent against a version that is no longer current SHALL be refused as a conflict, and the newest version SHALL be shown. Editing SHALL NOT change the entry's logger, logged-at time or follow-up task.
 
 #### Scenario: A sent text is answered
 - **WHEN** Alex logged a text as "Sent" at 10:00 and, after the client answers, edits it to "Client replied" at 11:30
@@ -247,6 +253,10 @@ The persona that logged an entry, and any persona with the `admin` capability, S
 #### Scenario: Two edits at once
 - **WHEN** Morgan and Sam both open the same entry for editing and Morgan saves first
 - **THEN** Sam's save is refused as a conflict and Sam sees Morgan's version
+
+#### Scenario: The logger is the reviewer during corrections
+- **WHEN** a reviewer logged a contact, asked for corrections, and then edits that contact
+- **THEN** the database refuses it with `FORBIDDEN`, and no Edit button is offered until the case comes back to them
 
 ### Requirement: No one can delete a contact
 The contact log SHALL offer no way to delete an entry or any of its versions, on screen or in the database. A wrong entry SHALL be corrected by editing it.
@@ -422,8 +432,12 @@ The independence rule SHALL hold between staff accounts: a staff member whose pe
 - **THEN** the claim is refused, and the case stays waiting for review
 
 #### Scenario: Another reviewer can claim it
-- **WHEN** a different staff member with `review` claims the same case's review
+- **WHEN** the case is at Pending review with no reviewer, and a different staff member with `review` claims it
 - **THEN** the claim succeeds
+
+#### Scenario: A resubmitted case is not up for claiming
+- **WHEN** the preparer resubmits a case whose reviewer can still review
+- **THEN** the case is at Review in progress with that reviewer, and any other reviewer's claim is refused
 
 ### Requirement: Staff see every case except a client's private draft
 A cleared `staff` member (capability `volunteer-clearance`) SHALL be able to read every row of its own workspace in every table the staff screens use, except the rows of a client's private draft. Those tables are:

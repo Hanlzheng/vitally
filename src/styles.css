@@ -3233,6 +3233,14 @@ textarea::placeholder {
   flex-wrap: wrap;
   gap: 10px;
 }
+/* The row's gap spaces the buttons. A margin on one of them would stretch the
+   other over the note that follows the form. */
+.next-step-actions .btn.secondary {
+  margin-bottom: 0;
+}
+.next-step > .staff-form:has(.next-step-actions) + .field-note {
+  margin-top: 10px;
+}
 /* Case details: the facts in a grid, then the milestones and the review. */
 .case-details .section-head {
   margin-bottom: 14px;

@@ -455,9 +455,9 @@ test("seed command against real Supabase", async (t) => {
             assert.equal(row(scenario).preparer_id, f.preparerId, scenario);
           for (const scenario of ["review_approved", "rejected", "accepted"])
             assert.equal(row(scenario).reviewer_id, f.reviewerId, scenario);
-          // REQUEST_CORRECTIONS clears cases.reviewer_id (migration 006); the
-          // Reviewer stays named on the review that asked for the corrections.
-          assert.equal(row("corrections_required").reviewer_id, null);
+          // The Reviewer stays on the case through corrections (migration 076),
+          // and on the review that asked for them.
+          assert.equal(row("corrections_required").reviewer_id, f.reviewerId);
           const correctionReviews = (
             await f.sql(
               "select reviewer_person_id from public.reviews where case_id=$1 and status='corrections_requested'",

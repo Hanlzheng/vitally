@@ -515,18 +515,30 @@ test("documents at intake against real Supabase", async (t) => {
       assert.deepEqual(await notices(ready), []);
     });
 
-    await t.test("withdraw at corrections names the stop-work text; at screening there is no notice", async () => {
-      const caseId = await preparingCase();
-      await f.sql("update public.cases set stage='corrections_required' where id=$1", [caseId]);
-      await withdraw(caseId);
-      assert.equal((await columns(caseId)).stage, "closed");
-      const rows = await f.sql(
-        "select status, reason from public.admin_followups where case_id=$1 and purpose='withdrawal_notice'",
-        [caseId],
-      );
-      assert.deepEqual(rows.rows, [
-        { status: "open", reason: "The client withdrew the application: tell the volunteer to stop work." },
-      ]);
+    // 076: a case in corrections keeps its reviewer, so its notice says the
+    // stage, and Follow-ups can name the preparer.
+    await t.test("the stop-work text names the preparer at corrections; at screening there is no notice", async () => {
+      const STOP = "The client withdrew the application: tell the volunteer to stop work.";
+      const corrections = await reviewingCase();
+      await f.act(f.reviewer, corrections, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+      for (const [caseId, stage, reason] of [
+        [
+          corrections,
+          "corrections_required",
+          "The client withdrew the application during corrections: tell the preparer to stop work.",
+        ],
+        [await preparingCase(), "preparing", STOP],
+        [await reviewingCase(), "reviewing", STOP],
+      ]) {
+        assert.equal((await columns(caseId)).stage, stage);
+        await withdraw(caseId);
+        assert.equal((await columns(caseId)).stage, "closed");
+        const rows = await f.sql(
+          "select status, reason from public.admin_followups where case_id=$1 and purpose='withdrawal_notice'",
+          [caseId],
+        );
+        assert.deepEqual(rows.rows, [{ status: "open", reason }], stage);
+      }
       const screening = await atScreening();
       await withdraw(screening);
       assert.equal((await columns(screening)).closing_reason, "withdrawn");

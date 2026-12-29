@@ -1233,7 +1233,9 @@ test("assignees must be cleared against real Supabase", async (t) => {
           "act_claim_review",
           "act_close_case",
           "act_escalate_contact",
-          "act_request_corrections",
+          // Gives the case back to its own reviewer (076), only when they are
+          // cleared and can review; otherwise it assigns nobody.
+          "act_resubmit_review",
           "act_withdraw",
           "hand_to_review",
           "set_default_followup",

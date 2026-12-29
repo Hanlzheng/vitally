@@ -395,12 +395,13 @@ test("the catalog after the sample-case tools and presenter access are removed",
         act_claim_review: ["vitally_apply_action", "v_person=vitally_private.check_authority("],
         act_close_case: ["act_close_case", "vitally_private.can_be_default_followup("],
         act_escalate_contact: ["act_escalate_contact", "vitally_private.can_be_default_followup("],
+        act_resubmit_review: ["act_resubmit_review", "vitally_private.cleared("],
         act_withdraw: ["act_withdraw", "vitally_private.can_be_default_followup("],
         set_default_followup: ["set_default_followup", "vitally_private.can_be_default_followup("],
       });
       // These take work away, or give it to the site coordinator who starts
       // the season, under the workspace lock that Save also takes.
-      const NOT_GIVING = ["act_request_corrections", "hand_to_review", "vitally_start_next_season"];
+      const NOT_GIVING = ["hand_to_review", "vitally_start_next_season"];
       const { rows } = await sql(
         `select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid=p.pronamespace
           where n.nspname in ('vitally_private','public') and p.prokind='f'

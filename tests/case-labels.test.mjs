@@ -26,6 +26,13 @@ test("canLabelCase: admin, follow-up, preparer and reviewer; not others; never c
   assert.equal(canLabelCase(closed, { id: "p1", capabilities: [] }), false);
 });
 
+test("canLabelCase: not the reviewer while the preparer makes corrections", () => {
+  const correcting = { ...record, stage: "corrections_required" };
+  assert.equal(canLabelCase(correcting, { id: "r1", capabilities: ["review"] }), false);
+  assert.equal(canLabelCase(correcting, { id: "p1", capabilities: ["prepare"] }), true);
+  assert.equal(canLabelCase(correcting, { id: "r1", capabilities: ["review", "admin"] }), true);
+});
+
 test("canManageLabels is admin only", () => {
   assert.equal(canManageLabels({ capabilities: ["admin"] }), true);
   assert.equal(canManageLabels({ capabilities: ["followup"] }), false);

@@ -17,6 +17,7 @@ import {
   waitingDays,
   waitingLabel,
 } from "../src/office-views.mjs";
+import { CORRECTIONS_NOTICE_REASON } from "../src/domain.mjs";
 import { followupForms } from "../src/admin-views.mjs";
 import { logContactForm } from "../src/staff-views.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
@@ -1259,6 +1260,44 @@ test("Withdrawn row: an admin's withdrawn close before filing reads the TaxSlaye
     assert.match(row, /The case was closed before filing; make sure the return is not transmitted in TaxSlayer\./);
     assert.doesNotMatch(row, /The client withdrew/);
   }
+});
+
+test("Withdrawn row: the notice from corrections names the preparer, though the case keeps its reviewer", () => {
+  const STOP = "The client withdrew the application: tell the volunteer to stop work.";
+  assert.equal(
+    CORRECTIONS_NOTICE_REASON,
+    "The client withdrew the application during corrections: tell the preparer to stop work.",
+  );
+  // The office reads the sentence the database stores.
+  const sql = readFileSync(
+    new URL("../supabase/migrations/076_keep_reviewer_through_corrections.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(sql.includes(`'${CORRECTIONS_NOTICE_REASON}'`));
+  const closed = (id, over) =>
+    filed(id, "closed", {
+      closingReason: "withdrawn",
+      preparerId: "p-alex",
+      preparerName: "Alex Rivera",
+      reviewerId: "p-morgan",
+      reviewerName: "Morgan Lee",
+      ...over,
+    });
+  const summary = (reason) => ({ openFollowups: 1, openWithdrawalNotices: 1, withdrawalNoticeReason: reason });
+  const opened = (reason) => ({ followups: [{ id: "f1", status: "open", purpose: "withdrawal_notice", reason }] });
+  const html = page([
+    closed("c1", summary(CORRECTIONS_NOTICE_REASON)),
+    closed("c2", opened(CORRECTIONS_NOTICE_REASON)),
+    closed("r1", summary(STOP)),
+    closed("r2", opened(STOP)),
+  ]);
+  for (const id of ["c1", "c2"]) {
+    const row = kindRow(html, id, "withdrawn");
+    assert.match(row, /The client withdrew; tell Alex Rivera to stop work\./);
+    assert.doesNotMatch(row, /tell Morgan Lee/);
+  }
+  for (const id of ["r1", "r2"])
+    assert.match(kindRow(html, id, "withdrawn"), /The client withdrew; tell Morgan Lee to stop work\./);
 });
 
 test("a case on hold with a call task keeps its Call the client row beside the Hold row", () => {
