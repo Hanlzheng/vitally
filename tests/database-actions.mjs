@@ -834,11 +834,11 @@ test("installed entry points deny anonymous callers and serve members", async (t
             "select p.proname||'('||array_to_string(array(select format_type(t,null) from unnest(p.proargtypes) t),',')||')' as signature,p.proname as name,has_function_privilege('anon',p.oid,'EXECUTE') as anon,has_function_privilege('authenticated',p.oid,'EXECUTE') as browser from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'vitally\\_%' order by p.proname",
           )
         ).rows;
+        // One order for both: the database's puts "(" before "_".
+        const byName = (a, b) => a.localeCompare(b);
         assert.deepEqual(
-          installed.map((row) => row.signature),
-          [...RPC_SIGNATURES]
-            .map((entry) => entry.signature)
-            .sort((a, b) => a.localeCompare(b)),
+          installed.map((row) => row.signature).sort(byName),
+          RPC_SIGNATURES.map((entry) => entry.signature).sort(byName),
         );
         for (const row of installed) {
           assert.equal(row.anon, false, `${row.name} anon EXECUTE`);
