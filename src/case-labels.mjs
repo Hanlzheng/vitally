@@ -1,6 +1,8 @@
 // Case labels: the browser's eligibility rules. They only decide what is
 // shown; the database decides what is allowed.
 
+import { canEditCase } from "./intake-catalogue.mjs";
+
 export const LABEL_COLORS = Object.freeze(["sky", "amber", "pink", "green", "violet", "slate"]);
 
 const capabilitiesOf = (person) => (Array.isArray(person?.capabilities) ? person.capabilities : []);
@@ -8,13 +10,7 @@ const capabilitiesOf = (person) => (Array.isArray(person?.capabilities) ? person
 export const canManageLabels = (person) => capabilitiesOf(person).includes("admin");
 
 export function canLabelCase(record, person) {
-  if (!record || !person || record.stage === "closed") return false;
-  const capabilities = capabilitiesOf(person);
-  return (
-    capabilities.includes("admin") ||
-    capabilities.includes("followup") ||
-    (person.id != null && (person.id === record.preparerId || person.id === record.reviewerId))
-  );
+  return Boolean(record) && record.stage !== "closed" && canEditCase(record, person);
 }
 
 export const sortLabels = (labels) =>

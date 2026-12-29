@@ -9,6 +9,8 @@ import {
   renderUpdatePeople,
   unpublishConfirm,
   deleteDraftConfirm,
+  deleteUpdateConfirm,
+  publishAgainConfirm,
   updateFormFromValues,
   UPDATE_TOASTS,
   saveToast,
@@ -59,7 +61,9 @@ const row = (over = {}) => ({
   revision: 2,
   audienceSize: 8,
   readCount: 7,
+  readTotal: 7,
   confirmedCount: 6,
+  confirmedTotal: 6,
   people: [
     { personId: "p-1", name: "Mira Patel", readAt: "2025-12-02T16:00:00Z", confirmedAt: "2025-12-03T16:00:00Z" },
     { personId: "p-2", name: "Noor Haddad", readAt: null, confirmedAt: null },
@@ -327,7 +331,7 @@ test("editing an unpublished update says it stays unpublished, offers Save chang
   assert.match(html, /<h2 id="update-form-title">Edit update<\/h2>/);
   assert.match(
     html,
-    /<p class="notice amber" role="note" id="update-unpublished-note">[\s\S]*?This update is unpublished\. Saving changes keeps it unpublished: volunteers don&#39;t see it, and it doesn&#39;t come back to their feed\.<\/span><\/p>/,
+    /<p class="notice amber" role="note" id="update-unpublished-note">[\s\S]*?This update is unpublished\. Saving changes keeps it unpublished: volunteers don&#39;t see it, and it doesn&#39;t come back to their feed\. To send it out, use Publish again in the table\.<\/span><\/p>/,
   );
   assert.match(html, /<button type="submit" class="btn primary" name="intent" value="post"[^>]*>Save changes<\/button>/);
   assert.doesNotMatch(html, /Ask everyone to read it again|update-ask-again|>Save draft<|Post update<\/button>/);
@@ -358,9 +362,20 @@ test("after a save conflict the form keeps the typed text and shows the other ad
   assert.match(html, /id="update-title"[^>]*value="My title"/);
   assert.match(html, />My message<\/textarea>/);
   assert.match(html, /data-action="cancel-update-edit"[^>]*>Cancel<\/button>/);
+  // It didn't go live meanwhile, so nothing says it did.
+  assert.doesNotMatch(html, /It is posted now/);
   // No conflict, no note.
   const plain = renderPostUpdatePage(adminState({ updateEditing: { id: "r-1", revision: 3, status: "posted" } }));
   assert.doesNotMatch(plain, /update-conflict-note/);
+});
+
+test("the conflict note says when saving now shows the changes to volunteers", () => {
+  const html = renderPostUpdatePage(
+    adminState({
+      updateEditing: { id: "r-1", revision: 4, status: "posted", conflict: { title: "T", message: "M", nowPosted: true } },
+    }),
+  );
+  assert.match(html, /Cancel keeps theirs\. It is posted now, so saving shows your changes to volunteers\.<\/p>/);
 });
 
 test("editing a draft keeps Save draft and Post update, with Cancel, and no ask-again box", () => {
@@ -503,12 +518,17 @@ test("each status has its own actions", () => {
   );
   const [posted, draft, gone] = rowsOf(html);
   const actions = (part) => [...part.matchAll(/data-action="((?:edit|post|open)-[a-z-]+)" data-id="[^"]+"/g)].map((m) => m[1]).filter((a) => a !== "open-update-people");
-  assert.deepEqual(actions(posted), ["edit-update", "open-unpublish-update"]);
+  assert.deepEqual(actions(posted), ["edit-update", "open-unpublish-update", "open-delete-update"]);
   assert.deepEqual(actions(draft), ["edit-update", "post-draft", "open-delete-update"]);
-  assert.deepEqual(actions(gone), ["edit-update"], "an unpublished update is edited, never re-posted or deleted");
+  assert.deepEqual(actions(gone), ["edit-update", "open-publish-update", "open-delete-update"]);
   assert.match(posted, />Edit<\/button>/);
   assert.match(posted, />Unpublish<\/button>/);
+  assert.match(posted, />Delete<\/button>/);
+  assert.match(gone, />Publish again<\/button>/);
+  assert.match(gone, />Delete<\/button>/);
   assert.match(draft, />Post<\/button>/);
+  // Post opens no dialog, so its button carries the revision on screen.
+  assert.match(draft, /data-action="post-draft" data-id="draft" data-revision="2"/);
   assert.match(draft, />Delete<\/button>/);
   assert.match(draft, /<span class="update-status draft">Draft<\/span>/);
   assert.match(gone, /<span class="update-status unpublished">Unpublished<\/span>/);
@@ -549,11 +569,131 @@ test("the confirms name the update and send nothing until confirmed", () => {
   assert.match(unpublishConfirm(row(), { busy: true }), /data-action="confirm-unpublish-update" data-id="r-1" disabled/);
 });
 
+const LEFT_ROSTER = "This includes anyone who has left the roster, so it can be higher than the table&#39;s count.";
+
+test("Delete says how many read and confirmed, everyone counted", () => {
+  const html = deleteUpdateConfirm(row({ readCount: 2, readTotal: 7, confirmedCount: 1, confirmedTotal: 6 }));
+  assert.match(html, /<p>Delete “Sign this year&#39;s Volunteer Standards of Conduct”\?<\/p>/);
+  // The whole note, in order.
+  assert.ok(
+    html.includes(
+      `<p>7 people have read it and 6 have confirmed it. ${LEFT_ROSTER} Deleting removes it for good, with every read and confirmation. This can&#39;t be undone. If PCDC should keep a record of it, use Unpublish instead: volunteers no longer see it, and it stays in your table.</p>`,
+    ),
+    html,
+  );
+  assert.match(html, /data-action="confirm-delete-update" data-id="r-1"[^>]*>Delete update<\/button>/);
+  assert.match(html, /data-action="close-dialog"[^>]*>Keep it<\/button>/);
+  const counts = [
+    [{ readTotal: 0, confirmedTotal: 0 }, "Nobody has read it yet."],
+    [{ readTotal: 0, confirmedTotal: 0, askConfirm: false }, "Nobody has read it yet."],
+    [{ readTotal: 1, confirmedTotal: 0, askConfirm: false }, "1 person has read it."],
+    [{ readTotal: 7, confirmedTotal: 0, askConfirm: false }, "7 people have read it."],
+    [{ readTotal: 7, confirmedTotal: 1 }, "7 people have read it and 1 has confirmed it."],
+    [{ readTotal: 7, confirmedTotal: 0 }, "7 people have read it and nobody has confirmed it."],
+    [{ readTotal: 1, confirmedTotal: 1 }, "1 person has read it and 1 has confirmed it."],
+    // Asked once, not any more: the confirmations are still removed.
+    [{ readTotal: 7, confirmedTotal: 6, askConfirm: false }, "7 people have read it and 6 have confirmed it."],
+  ];
+  for (const [over, sentence] of counts) {
+    const said = deleteUpdateConfirm(row(over));
+    const next = over.readTotal ? ` ${LEFT_ROSTER} Deleting` : " Deleting";
+    assert.ok(said.includes(`<p>${sentence}${next} removes it for good`), sentence);
+    assert.equal(said.includes("left the roster"), over.readTotal > 0, sentence);
+  }
+  // An unpublished one is already out of the feed.
+  const gone = dialog(
+    adminState({ dialog: "delete-update", dialogContext: { updateId: "r-1", revision: 2 }, postedUpdates: [row({ status: "unpublished" })] }),
+  );
+  assert.match(gone, /<h2 id="modal-title">Delete this update\?<\/h2>/);
+  assert.match(gone, /If PCDC should keep a record of it, keep it unpublished: volunteers don&#39;t see it, and it stays in your table\.<\/p>/);
+  assert.doesNotMatch(gone, /use Unpublish instead/);
+  // A draft keeps its own words.
+  const draft = dialog(
+    adminState({ dialog: "delete-update", dialogContext: { updateId: "r-1", revision: 2 }, postedUpdates: [row({ status: "draft" })] }),
+  );
+  assert.match(draft, /<h2 id="modal-title">Delete this draft\?<\/h2>/);
+  assert.match(draft, />Delete draft<\/button>/);
+  // Busy: the confirm waits.
+  assert.match(deleteUpdateConfirm(row(), { busy: true }), /data-action="confirm-delete-update" data-id="r-1" disabled/);
+});
+
+test("Publish again says who gets it and what is cleared", () => {
+  const html = dialog(
+    adminState({ dialog: "publish-update", dialogContext: { updateId: "r-1", revision: 2 }, postedUpdates: [row({ status: "unpublished" })] }),
+  );
+  assert.match(html, /<span class="overline">OFFICE · ADMIN<\/span><h2 id="modal-title">Publish this update again\?<\/h2>/);
+  assert.match(html, /<p>Publish “Sign this year&#39;s Volunteer Standards of Conduct” again\?<\/p>/);
+  assert.match(
+    html,
+    /<p>It goes to all volunteers as a new update, with today&#39;s date and your name\. Its reads and confirmations are cleared, which can&#39;t be undone\.<\/p>/,
+  );
+  assert.match(html, /data-action="confirm-publish-update" data-id="r-1"[^>]*>Publish again<\/button>/);
+  assert.match(html, /data-action="close-dialog"[^>]*>Not now<\/button>/);
+  const gone = (over) => publishAgainConfirm(row({ status: "unpublished", ...over }));
+  assert.match(gone({ audience: "roles", roles: ["reviewer", "preparer"] }), /It goes to Preparers and Reviewers as a new update/);
+  // A calendar day, never the day before it in New York.
+  assert.match(
+    gone({ keepTopUntil: "2025-12-02" }),
+    /which can&#39;t be undone\. Its “keep at the top until” date \(Dec 2\) has passed, so it won&#39;t be pinned\. To pin it, choose Not now and change the date with Edit\.<\/p>/,
+  );
+  // Its last day is still pinned.
+  for (const keepTopUntil of ["2099-12-02", nowInput().slice(0, 10), null])
+    assert.doesNotMatch(gone({ keepTopUntil }), /won&#39;t be pinned/, String(keepTopUntil));
+  assert.match(publishAgainConfirm(row(), { busy: true }), /data-action="confirm-publish-update" data-id="r-1" disabled/);
+});
+
+test("Publish again waits for an open edit", () => {
+  const open = (id) =>
+    dialog(
+      adminState({
+        dialog: "publish-update",
+        dialogContext: { updateId: "r-1", revision: 2 },
+        postedUpdates: [row({ status: "unpublished" })],
+        updateEditing: { id, revision: 2, status: "unpublished" },
+      }),
+    );
+  const own = open("r-1");
+  assert.match(own, /You&#39;re editing this update\. Save your changes or press Cancel in the form, then publish it again\./);
+  assert.match(own, /data-action="close-dialog"[^>]*>Close<\/button>/);
+  assert.doesNotMatch(own, /confirm-publish-update|Not now/);
+  assert.match(open("r-2"), /confirm-publish-update/);
+});
+
+test("a confirmation whose update changed offers nothing", () => {
+  const changed = (name, over, revision) =>
+    dialog(adminState({ dialog: name, dialogContext: { updateId: "r-1", revision }, postedUpdates: [row(over)] }));
+  for (const [name, html] of [
+    ["publish-update", changed("publish-update", { status: "unpublished", revision: 3 }, 2)],
+    ["delete-update", changed("delete-update", { revision: 3 }, 2)],
+    // Opened to delete a draft that another admin has posted since.
+    ["delete-update", changed("delete-update", { status: "posted", revision: 2 }, 1)],
+    ["unpublish-update", changed("unpublish-update", { revision: 3 }, 2)],
+  ]) {
+    assert.match(html, /This update changed while this was open\. Close this and check the table\./, name);
+    assert.match(html, /data-action="close-dialog"[^>]*>Close<\/button>/, name);
+    assert.doesNotMatch(html, /confirm-(unpublish|publish|delete)-update/, name);
+  }
+});
+
+test("a confirmation doesn't call this window's own action a change while it runs", () => {
+  for (const [name, action, status] of [
+    ["publish-update", "confirm-publish-update", "posted"],
+    ["unpublish-update", "confirm-unpublish-update", "unpublished"],
+    ["delete-update", "confirm-delete-update", "posted"],
+  ]) {
+    const html = dialog(
+      adminState({ dialog: name, dialogContext: { updateId: "r-1", revision: 2 }, postedUpdates: [row({ status, revision: 3 })], busy: true }),
+    );
+    assert.doesNotMatch(html, /This update changed while this was open/, name);
+    assert.match(html, new RegExp(`data-action="${action}" data-id="r-1" disabled`), name);
+  }
+});
+
 test("a confirm or who dialog for an update no longer in the table says so", () => {
-  for (const name of ["unpublish-update", "delete-update", "update-people"]) {
+  for (const name of ["unpublish-update", "publish-update", "delete-update", "update-people"]) {
     const html = dialog(adminState({ dialog: name, dialogContext: { updateId: "missing" }, postedUpdates: [] }));
     assert.match(html, /This update is no longer in the table\./, name);
-    assert.doesNotMatch(html, /confirm-(unpublish|delete)-update/, name);
+    assert.doesNotMatch(html, /confirm-(unpublish|publish|delete)-update/, name);
   }
 });
 
@@ -561,7 +701,7 @@ test("a confirm or who dialog for an update no longer in the table says so", () 
 // Review Focus 5: HTML and quotes in a title show as text everywhere
 // ---------------------------------------------------------------------------
 
-test("a title with HTML and quotes is escaped in the panel, preview, table, who dialog and both confirms", () => {
+test("a title with HTML and quotes is escaped in the panel, preview, table, who dialog and every confirm", () => {
   const raw = /Office <closed>|"early"/;
   const panel = dialog(panelState({ updates: [feedItem({ title: NASTY, message: NASTY, postedByName: NASTY, irsLink: `https://www.irs.gov/"x"` })] }));
   const preview = renderUpdatePreview({ ...emptyUpdateForm(), title: NASTY, message: NASTY }, { posterName: NASTY });
@@ -569,7 +709,9 @@ test("a title with HTML and quotes is escaped in the panel, preview, table, who 
   const who = dialog(adminState({ dialog: "update-people", dialogContext: { updateId: "r-1" }, postedUpdates: [row({ title: NASTY, people: [{ personId: "p", name: NASTY, readAt: null, confirmedAt: null }] })] }));
   const unpublish = dialog(adminState({ dialog: "unpublish-update", dialogContext: { updateId: "r-1" }, postedUpdates: [row({ title: NASTY })] }));
   const del = dialog(adminState({ dialog: "delete-update", dialogContext: { updateId: "r-1" }, postedUpdates: [row({ title: NASTY, status: "draft" })] }));
-  for (const [name, html] of Object.entries({ panel, preview, page, who, unpublish, del })) {
+  const publish = dialog(adminState({ dialog: "publish-update", dialogContext: { updateId: "r-1" }, postedUpdates: [row({ title: NASTY, status: "unpublished" })] }));
+  const delPosted = dialog(adminState({ dialog: "delete-update", dialogContext: { updateId: "r-1" }, postedUpdates: [row({ title: NASTY })] }));
+  for (const [name, html] of Object.entries({ panel, preview, page, who, unpublish, del, publish, delPosted })) {
     assert.doesNotMatch(html, raw, name);
     assert.ok(html.includes(NASTY_ESCAPED), name);
   }
@@ -588,6 +730,8 @@ test("the toasts follow what was saved or done", () => {
     changed: "Changes saved.",
     unpublished: "Update unpublished.",
     deleted: "Draft deleted.",
+    postedAgain: "Update published again.",
+    removed: "Update deleted.",
   });
   assert.equal(saveToast({ status: "posted" }, { id: "x", status: "posted" }), "Changes saved.");
   assert.equal(saveToast({ status: "unpublished" }, { id: "x", status: "unpublished" }), "Changes saved.");
@@ -599,6 +743,14 @@ test("the toasts follow what was saved or done", () => {
   assert.equal(actionToast("UNPUBLISH", { status: "whatever" }), "Update unpublished.");
   assert.equal(actionToast("DELETE", { status: "deleted" }), "Draft deleted.");
   assert.equal(actionToast("DELETE", null), null);
+  // With the row's status before the action.
+  assert.equal(actionToast("POST", { status: "posted" }, "unpublished"), "Update published again.");
+  assert.equal(actionToast("POST", { status: "posted" }, "draft"), "Update posted.");
+  assert.equal(actionToast("DELETE", { status: "deleted" }, "posted"), "Update deleted.");
+  assert.equal(actionToast("DELETE", { status: "deleted" }, "unpublished"), "Update deleted.");
+  assert.equal(actionToast("DELETE", { status: "deleted" }, "draft"), "Draft deleted.");
+  assert.equal(actionToast("UNPUBLISH", { status: "unpublished" }, "posted"), "Update unpublished.");
+  assert.equal(actionToast("DELETE", null, "posted"), null);
 });
 
 // ---------------------------------------------------------------------------
@@ -614,7 +766,9 @@ test("app.mjs handles every posted-update action", () => {
     "edit-update",
     "post-draft",
     "open-unpublish-update",
+    "open-publish-update",
     "open-delete-update",
+    "confirm-publish-update",
     "confirm-unpublish-update",
     "confirm-delete-update",
     "open-update-people",
@@ -629,4 +783,21 @@ test("app.mjs handles every posted-update action", () => {
   assert.match(app, /controller\.closeNotifications\(\)/);
   assert.match(app, /controller\.setUpdateForm\(/);
   assert.match(app, /#update-preview/);
+});
+
+test("app.mjs opens a confirmation at the row's revision, and reads the row's status before it acts", () => {
+  const app = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  const between = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
+  const open = between('case "open-unpublish-update"', 'case "confirm-unpublish-update"');
+  assert.match(open, /\{ updateId: target\.dataset\.id, revision: row\?\.revision \}/);
+  // Delete's counts are read again, after its dialog is up.
+  assert.match(open, /openDialog\([\s\S]*if \(action === "open-delete-update"\) void controller\.loadPostedUpdates\(\);/);
+  const confirm = between('case "confirm-unpublish-update"', 'case "open-update-people"');
+  assert.match(confirm, /const from = [\s\S]*?\.status;[\s\S]*actionToast\(type, receipt, from\)/);
+  // The table's Post goes with the revision on its button.
+  const post = between('case "post-draft"', 'case "open-unpublish-update"');
+  assert.match(post, /actionToast\("POST", receipt\)/);
+  assert.match(post, /updateAction\(target\.dataset\.id, "POST", \{ shownRevision: target\.dataset\.revision \}\)/);
+  // The revision the dialog showed goes with it.
+  assert.match(confirm, /const shownRevision = [^;]*dialogContext\?\.revision[^;]*;[\s\S]*updateAction\(target\.dataset\.id, type, \{ shownRevision \}\)/);
 });

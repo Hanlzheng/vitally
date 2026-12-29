@@ -232,6 +232,45 @@ test("starting the next season is refused", async (t) => {
   }
 });
 
+// 076: a case in corrections keeps its reviewer, and is an open case like any
+// other.
+test("a case in corrections with its reviewer refuses the start", async () => {
+  const f = await createDatabaseFixture();
+  try {
+    const season = await seasonOf(f);
+    const caseId = await f.preparedCase();
+    await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
+    await f.act(f.reviewer, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+    const held = await one(f, "select stage,reviewer_id from public.cases where id=$1", [caseId]);
+    assert.deepEqual(held, { stage: "corrections_required", reviewer_id: f.reviewerId });
+    const now = async () => ({
+      state: await f.stateSnapshot(),
+      season: await seasonOf(f),
+      starts: await startsOf(f),
+      entries: await seasonRows(f, "roster_entries", season),
+      nextEntries: await seasonRows(f, "roster_entries", season + 1),
+      account: await accountOf(f, f.reviewerUserId),
+      membership: await membershipOf(f, f.reviewerUserId),
+      defaultFollowup: await defaultFollowupOf(f),
+    });
+    const before = await now();
+    const actionId = randomUUID();
+    const { data, error } = await start(f.siteCoordinator, { actionId, expected: season, typed: season + 1 });
+    assert.equal(data, null);
+    assert.deepEqual(refusal(error), { code: "VT004", message: "SEASON_NOT_FINISHED" });
+    assert.deepEqual(JSON.parse(error.details), {
+      openCases: 1,
+      openFollowups: 0,
+      claimedHelp: 0,
+      unclaimedHelpOnCases: 0,
+    });
+    assert.equal(await f.receiptsFor(actionId), 0);
+    assert.deepEqual(await now(), before);
+  } finally {
+    await f.close();
+  }
+});
+
 test("a start moves the season and resets staff", async (t) => {
   const f = await createDatabaseFixture();
   try {

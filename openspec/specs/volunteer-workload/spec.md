@@ -25,9 +25,9 @@ The Volunteers page SHALL have a Workload tab next to the Roster tab. The Worklo
 - **THEN** there is no Volunteers link and no Workload
 
 ### Requirement: The Workload has one row per volunteer who can prepare or review
-The Workload SHALL list, one row each, every volunteer with a roster entry for the workspace's current season whose effective capabilities include `prepare` or `review`. A volunteer whose effective capabilities include neither, and who holds no Open case, SHALL NOT have a row, even with the Admin role. A volunteer with a row who is not cleared SHALL be tagged "Not cleared".
+The Workload SHALL list, one row each, every volunteer with a roster entry for the workspace's current season whose effective capabilities include `prepare` or `review`. A volunteer whose effective capabilities include neither, and who holds no Open case and no case waiting for corrections as its reviewer, SHALL NOT have a row, even with the Admin role. A volunteer with a row who is not cleared SHALL be tagged "Not cleared".
 
-Anyone who holds an Open case in a slot whose capability they lack (`prepare` for a preparer, `review` for a reviewer) SHALL also have a row, so an admin can reassign the case: for example a volunteer whose role was removed by mistake, or a person with no roster entry for the current season (shown under their name, and tagged "Not cleared"). Such a row SHALL be tagged "Holds cases without the role", and each such case in its list SHALL say "No prepare role" or "No review role". Each row SHALL show:
+Anyone who holds an Open case, or a case waiting for corrections as its reviewer, in a slot whose capability they lack (`prepare` for a preparer, `review` for a reviewer) SHALL also have a row, so an admin can reassign the case: for example a volunteer whose role was removed by mistake, or a person with no roster entry for the current season (shown under their name, and tagged "Not cleared"). Such a row SHALL be tagged "Holds cases without the role", and each such case in its list SHALL say "No prepare role" or "No review role". Each row SHALL show:
 - the volunteer's name;
 - Open;
 - a breakdown bar of Preparing and Review, with both numbers available to screen readers;
@@ -51,8 +51,12 @@ The Workload SHALL NOT show an hours column.
 - **THEN** they have no row
 
 #### Scenario: A role removed while holding a case
-- **WHEN** an admin unticks the Preparer role of a volunteer who is preparing VT-ABCD-EFGH, leaving them only Greeter
-- **THEN** the volunteer keeps a row tagged "Holds cases without the role", with Open 1, and expanding it lists VT-ABCD-EFGH with "No prepare role" and Reassign
+- **WHEN** a volunteer whose only role is Greeter is already the preparer of VT-ABCD-EFGH, which is at Filing in progress
+- **THEN** the volunteer has a row tagged "Holds cases without the role", with Open 1, and expanding it lists VT-ABCD-EFGH with "No prepare role" and Reassign
+
+#### Scenario: A former reviewer with a case in corrections
+- **WHEN** a volunteer whose only role is Greeter is already the reviewer of a case at Corrections in progress
+- **THEN** the volunteer has a row tagged "Holds cases without the role", with Open 0, and expanding it lists the case with "No review role" and Reassign
 
 ### Requirement: The Workload counts what each volunteer is holding
 For each volunteer the Workload SHALL count:
@@ -62,7 +66,7 @@ For each volunteer the Workload SHALL count:
 - **Waiting on client**: the volunteer's Preparing cases with at least one document request whose status is `open`;
 - **Stalled**: the volunteer's Open cases whose last activity was 5 or more calendar days ago.
 
-A case's last activity SHALL be the later of when its last accepted case action was committed (`cases.updated_at`) and when its newest contact-log entry was logged. Editing an existing contact SHALL NOT count as activity. Cases at any other stage, including after approval, SHALL NOT count for the preparer or reviewer. Waiting on client and Stalled SHALL be parts of Open, not added to it. The counts SHALL update without a reload when another window changes a case.
+A case's last activity SHALL be the later of when its last accepted case action was committed (`cases.updated_at`) and when its newest contact-log entry was logged. Editing an existing contact SHALL NOT count as activity. Cases at any other stage, including after approval, SHALL NOT count for the preparer or reviewer. A case at Corrections in progress SHALL count for its preparer only, although it keeps its reviewer. Waiting on client and Stalled SHALL be parts of Open, not added to it. The counts SHALL update without a reload when another window changes a case.
 
 #### Scenario: Counting a volunteer's cases
 - **WHEN** a volunteer prepares two cases at Filing in progress, one of them with an open document request, prepares one at Corrections in progress, and reviews one at Review in progress
@@ -88,6 +92,10 @@ A case's last activity SHALL be the later of when its last accepted case action 
 - **WHEN** an admin has the Workload open and a preparer claims a case in another window
 - **THEN** that preparer's Preparing and Open counts go up by one without a reload
 
+#### Scenario: Corrections count for the preparer only
+- **WHEN** a case at Corrections in progress has preparer Alex Chen and reviewer Morgan Lee, and neither holds another case
+- **THEN** Alex Chen's row shows Preparing 1 and Open 1, and Morgan Lee's shows Review 0 and Open 0
+
 ### Requirement: The Workload can be sorted and searched
 The Workload SHALL sort by Open, highest first, and then by name, by default. Each column (name, Open, Preparing, Review, Waiting on client, Stalled, Hours this week) SHALL sort when its header is pressed, and pressing it again SHALL reverse the order. A search box SHALL show only the volunteers whose name contains the typed text, ignoring case. The Unassigned row SHALL stay first, whatever the sort or search.
 
@@ -104,7 +112,7 @@ The Workload SHALL sort by Open, highest first, and then by name, by default. Ea
 - **THEN** the rows are 9, 6, 0 below the Unassigned row, and pressing it again reverses them
 
 ### Requirement: A volunteer's row lists their cases
-Expanding a volunteer's row SHALL list their Open cases. Each case SHALL show:
+Expanding a volunteer's row SHALL list their Open cases, and then the cases at Corrections in progress whose reviewer they are. Those cases SHALL say "Reviewer, waiting for corrections" as the slot, SHALL NOT be marked Stalled, and SHALL NOT be in the row's counts. Each case SHALL show:
 - its case #;
 - the primary taxpayer's full name (first and last name from the intake answers, "—" when neither is given);
 - its staff stage name;
@@ -116,6 +124,10 @@ Expanding a volunteer's row SHALL list their Open cases. Each case SHALL show:
 #### Scenario: Expanding a row
 - **WHEN** an admin expands the row of a volunteer preparing VT-ABCD-EFGH for the fictional client Lena Ortiz
 - **THEN** the list shows VT-ABCD-EFGH, "Lena Ortiz", "Filing in progress (preparing)", Preparer, Open and Reassign
+
+#### Scenario: A reviewer waiting for corrections
+- **WHEN** an admin expands the row of the reviewer of a case at Corrections in progress
+- **THEN** the case is listed with "Reviewer, waiting for corrections", Open and Reassign, and Reassign opens the reviewer slot
 
 ### Requirement: The Unassigned row lists cases waiting for a preparer or a reviewer
 The first row of the Workload SHALL be "Unassigned". Its counts SHALL be how many cases wait for a preparer and how many wait for a reviewer. Expanded, it SHALL list:
@@ -174,7 +186,7 @@ A staff member whose effective capabilities include `admin` SHALL be able to sen
 - preparer, no preparer yet: at Pending intake / filing (an Assign);
 - preparer, already held: at Filing in progress, Corrections in progress, Pending review and Review in progress (a Reassign);
 - reviewer, no reviewer yet: at Pending review (an Assign);
-- reviewer, already held: at Review in progress (a Reassign).
+- reviewer, already held: at Review in progress and Corrections in progress (a Reassign).
 
 A slot whose holder is not the one named SHALL be refused with `CONFLICT`, whatever revision is sent, so an Assign never becomes a Reassign. Any other stage, or assigning the slot's current holder again, SHALL be refused with `INVALID_TRANSITION`. A caller without effective `admin` SHALL be refused with `FORBIDDEN`. A person not in the workspace SHALL be refused with `FORBIDDEN`. A person who is not cleared, or whose effective capabilities lack `prepare` (preparer) or `review` (reviewer), SHALL be refused with `INELIGIBLE`. A preparation participant as reviewer, or the case's current reviewer as preparer, SHALL be refused with `SELF_REVIEW`. On any refusal nothing SHALL be written and no receipt SHALL be stored. A stale revision SHALL be refused with `CONFLICT`.
 
@@ -206,6 +218,18 @@ A slot whose holder is not the one named SHALL be refused with `CONFLICT`, whate
 - **WHEN** an admin's `ASSIGN_CASE` carries the case's current revision but names no holder for a preparer slot that is held
 - **THEN** it is refused with `CONFLICT`, and the case is unchanged
 
+#### Scenario: Reassigning the reviewer during corrections
+- **WHEN** an admin reassigns the reviewer of a case at Corrections in progress to a cleared Reviewer who did not prepare it
+- **THEN** it is accepted, and the case stays at Corrections in progress
+
+#### Scenario: No reviewer to replace during corrections
+- **WHEN** an admin sends `ASSIGN_CASE` for the reviewer of a case at Corrections in progress that has none
+- **THEN** it is refused with `INVALID_TRANSITION`
+
+#### Scenario: The kept reviewer as preparer
+- **WHEN** an admin reassigns the preparer of a case at Corrections in progress to its reviewer
+- **THEN** it is refused with `SELF_REVIEW`
+
 ### Requirement: Assigning an empty slot has the effects of the person's own claim
 Assigning a preparer to a case at Pending intake / filing SHALL move it to Filing in progress, set the person as preparer and record them as a preparation participant, as their own claim would. Assigning a reviewer to a case at Pending review SHALL move it to Review in progress, set the person as reviewer and open an active review at the case's current preparation version, as their own claim would. The client SHALL see the same progress line as for a claim: "A volunteer has started preparing your return." or "An independent reviewer is checking your return."
 
@@ -221,6 +245,8 @@ Assigning a preparer to a case at Pending intake / filing SHALL move it to Filin
 Reassigning a case's preparer SHALL set the new preparer and record them as a preparation participant. The previous preparer SHALL stay a preparation participant, so they can never be assigned or claim the case's review. The stage SHALL NOT change. Open corrections SHALL pass to the new preparer: the reviewer's findings stay on the case, and the new preparer resubmits as the preparer.
 
 Reassigning a case's reviewer at Review in progress SHALL hand the active review to the new reviewer. Its preparation version and start time SHALL be kept, no new review SHALL be opened, and the new reviewer SHALL be able to request corrections or approve it. A reviewer questionnaire that the previous reviewer filled in but did not send exists only in their browser and SHALL NOT carry over.
+
+Reassigning a case's reviewer at Corrections in progress SHALL change only who the reviewer is. The finished review SHALL keep the name of the person who wrote its findings, and no review SHALL open until the preparer resubmits. The resubmitted case SHALL then go to the new reviewer.
 
 A reassignment SHALL add no client progress line. The previous holder's screens SHALL drop the case from their own work without a reload. An action they send from a screen that was already open SHALL be refused as it is today for a case that is not theirs.
 
@@ -239,6 +265,10 @@ A reassignment SHALL add no client progress line. The previous holder's screens 
 #### Scenario: No client line
 - **WHEN** an admin reassigns a case's preparer
 - **THEN** the client's progress gains no new line
+
+#### Scenario: A new reviewer during corrections
+- **WHEN** an admin reassigns the reviewer of a case at Corrections in progress from Morgan Lee to Riley Quinn, and the preparer resubmits
+- **THEN** the case is at Review in progress with Riley Quinn, the first review still names Morgan Lee, and Morgan Lee can't approve it
 
 ### Requirement: Every assignment is in the case history
 Each accepted `ASSIGN_CASE` SHALL add a case event with the admin as the actor and the slot, the person and the previous holder (none for an Assign). The staff history SHALL read "<admin> assigned <person> as preparer" or "as reviewer", followed by " (was <previous holder>)" for a reassignment.

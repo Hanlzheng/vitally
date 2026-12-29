@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   CATALOGUE, stepsFor, questionsFor, findQuestion, wording, isVisible, checkValue,
   missingToSubmit, isAnswered, CONTACT_FIELDS, serviceLabel, languageLabel, MATERIALS_ITEMS,
-  canSeeContact, substepsFor, findSubstep, substepOfQuestion, substepQuestions, visibleAnswers, isMemberId,
+  canSeeContact, canEditCase, readsOnly, substepsFor, findSubstep, substepOfQuestion, substepQuestions, visibleAnswers, isMemberId,
   memberNameParts, spouseShown, spouseOnReturn, substepTitleOf, leadOf, introOf,
   LANGUAGE_LETTERS, clientLanguages, languageLetters, languageNames, speaksLanguage, languageFilterLabels, languageSummary, languageOptions,
   resolveCatalogue, catalogueFor, useTaxYear, withTaxYear, activeTaxYear, CATALOGUE_SOURCE, offeredAnswers, isQuestionId,
@@ -14,7 +14,7 @@ import { makeSampleAnswers } from "../src/sample-data.mjs";
 import { INTAKE_VALUE_CASES, VALUE_CASES_TAX_YEAR } from "./support/intake-value-cases.mjs";
 import { setHantMap } from "../src/hant.mjs";
 import HANT_MAP from "../src/zh-hant.mjs";
-import { withholdInvalid } from "../src/intake-form.mjs";
+import { renderQuestion, withholdInvalid } from "../src/intake-form.mjs";
 
 const q = (id) => findQuestion(2, id);
 
@@ -198,6 +198,27 @@ test("empty strings and arrays are unanswered everywhere", () => {
     for (const empty of [null, "", []]) assert.equal(checkValue(q(id), empty), null, id);
 });
 
+test("canEditCase: the reviewer reads but does not edit during corrections", () => {
+  const at = (stage) => ({ stage, preparerId: "p", reviewerId: "r" });
+  const reviewer = { id: "r", capabilities: ["prepare", "review"] };
+  assert.equal(canEditCase(at("reviewing"), reviewer), true);
+  assert.equal(canEditCase(at("corrections_required"), reviewer), false);
+  assert.equal(canSeeContact(at("corrections_required"), reviewer), true);
+  assert.equal(canEditCase(at("corrections_required"), { id: "p", capabilities: ["prepare"] }), true);
+  assert.equal(canEditCase(at("corrections_required"), { id: "r", capabilities: ["review", "admin"] }), true);
+  assert.equal(canEditCase(at("preparing"), { id: "x", capabilities: ["prepare"] }), false);
+});
+
+test("readsOnly: only the case's reviewer, without office access, during corrections (076's reads_only)", () => {
+  const record = { stage: "corrections_required", preparerId: "p", reviewerId: "r" };
+  assert.equal(readsOnly(record, { id: "r", capabilities: ["review"] }), true);
+  assert.equal(readsOnly(record, { id: "r", capabilities: ["review", "followup"] }), false);
+  assert.equal(readsOnly(record, { id: "p", capabilities: ["prepare"] }), false);
+  assert.equal(readsOnly({ ...record, stage: "review_approved" }, { id: "r", capabilities: ["review"] }), false);
+  assert.equal(readsOnly({ ...record, reviewerId: null }, { id: null, capabilities: [] }), false);
+  assert.equal(readsOnly(record, null), false);
+});
+
 test("canSeeContact: office staff always, a volunteer only on their own case (D5, 013's works_on_case)", () => {
   const record = { preparerId: "p-prep", reviewerId: "p-rev" };
   assert.equal(canSeeContact(record, { id: "p-office", capabilities: ["followup"] }), true);
@@ -257,7 +278,7 @@ test("every step has a sub-step, and every top-level question of the year is in 
     });
   assert.deepEqual(withTaxYear(2025, () => findSubstep("income.business").questions), ["inc_self_employed", "inc_self_employed_prior_loss"]);
   assert.deepEqual(withTaxYear(2026, () => findSubstep("income.business").questions), ["inc_self_employed", "inc_self_employed_prior_loss", "inc_gig"]);
-  assert.deepEqual(withTaxYear(2026, () => findSubstep("refund.payment").questions), ["refund_method", "refund_method_other", "payment_method", "payment_method_other"]);
+  assert.deepEqual(withTaxYear(2026, () => findSubstep("refund.payment").questions), ["refund_method", "refund_method_other", "payment_method", "payment_method_other", "same_bank_account"]);
   assert.ok(!withTaxYear(2026, () => findSubstep("expenses.events").questions).includes("evt_energy"));
   assert.ok(withTaxYear(2025, () => findSubstep("expenses.events").questions).includes("evt_energy"));
 });
@@ -1000,3 +1021,76 @@ test("a stale option is unanswered", () => {
     assert.ok(!missingToSubmit(2, { refund_method: "check" }).includes("refund_method"));
   });
 });
+
+test("tax year 2026 asks the work states", () => withTaxYear(2026, () => {
+  assert.deepEqual(findSubstep("about.situation").questions.slice(0, 4), ["multi_state", "work_states", "work_states_other", "claimed_by_other"]);
+  const work = q("work_states");
+  assert.deepEqual(work.options.map((o) => o.value), ["pa", "nj", "de", "ny", "other", "none", "not_sure"]);
+  assert.equal(wording(work, { answers: { marital_status: "married" } }), "In which states did you or your spouse work in 2026?");
+  assert.equal(wording(work, { answers: {} }), "In which states did you work in 2026?");
+  assert.equal(wording(work, { variant: "senior", answers: { marital_status: "married" } }), "In 2026, which states did you or your spouse work in?");
+  const jointTip = /Include the states where you and your spouse worked\. If neither of you worked, choose &quot;Did not work\.&quot;/;
+  for (const variant of ["general", "senior"]) {
+    assert.match(renderQuestion(work, null, { variant, answers: { marital_status: "married" } }), jointTip, variant);
+    assert.doesNotMatch(renderQuestion(work, null, { variant, answers: { marital_status: "never_married" } }), jointTip, variant);
+  }
+  const missing = missingToSubmit(2, {});
+  assert.ok(missing.includes("work_states"));
+  assert.ok(!missing.includes("work_states_other"));
+  assert.equal(isVisible(q("work_states_other"), { work_states: ["pa", "other"] }), true);
+  assert.equal(isVisible(q("work_states_other"), { work_states: ["pa"] }), false);
+}));
+
+test("the bank question follows the refund and payment choices", () => withTaxYear(2026, () => {
+  const rows = [
+    ["direct_deposit", "bank_account", true], ["direct_deposit", "other", true], ["direct_deposit", undefined, true],
+    ["split", "bank_account", true], ["split", "other", false], ["split", undefined, false],
+    ["other", "bank_account", true], ["other", "other", false], ["other", undefined, false],
+  ];
+  for (const [refund_method, payment_method, shown] of rows) {
+    const choices = { refund_method, ...(payment_method ? { payment_method } : {}) };
+    const label = `${refund_method} / ${payment_method}`;
+    assert.equal(Object.hasOwn(visibleAnswers(2, { ...choices, same_bank_account: "yes" }), "same_bank_account"), shown, label);
+    assert.equal(missingToSubmit(2, choices).includes("same_bank_account"), shown, label);
+  }
+}));
+
+test("the split tip shows only for a split refund", () => withTaxYear(2026, () => {
+  const { tips } = q("same_bank_account");
+  for (const variant of ["general", "senior"]) {
+    assert.equal(tips[variant][0].showIf, undefined, variant);
+    assert.deepEqual(tips[variant][1].showIf, [{ field: "refund_method", op: "eq", value: "split" }], variant);
+  }
+  const hints = {
+    general: {
+      en: "This is only your preference, not permission to take money from your account. Staff will confirm the amount and date with you before any payment.",
+      zh: "这只是您的意愿，并不是授权我们扣款。在任何付款之前，工作人员都会先与您确认金额和日期。",
+    },
+    senior: {
+      en: "This only tells us what you prefer. It does not let us take money from your account. Before any payment, staff will check the amount and date with you.",
+      zh: "这只是问问您的想法，不是同意我们扣钱。付钱之前，工作人员会先和您确认金额和日期。",
+    },
+  };
+  for (const [variant, hint] of Object.entries(hints))
+    for (const lang of ["en", "zh"]) assert.equal(tips[variant][0][lang], hint[lang], `${variant} ${lang}`);
+}));
+
+test("tax year 2025 asks neither", () => withTaxYear(2025, () => {
+  for (const id of ["work_states", "work_states_other", "same_bank_account"]) assert.equal(findQuestion(2, id), null, id);
+}));
+
+test("the work-states tip asks a remote worker for both states", () => withTaxYear(2026, () => {
+  const { tips } = q("work_states");
+  const endings = {
+    general: {
+      en: "If you worked from home for an employer in another state, choose both states: the one you worked from and the one where your employer is.",
+      zh: "如果您在家为外州的公司工作，两个州都要选：您在家工作的州，和公司所在的州。",
+    },
+    senior: {
+      en: "If you worked from home and your employer is in another state, choose both states: the one you lived in and the one where your employer is.",
+      zh: "如果您在家上班，公司在别的州，请把两个州都选上：您住的州，和公司在的州。",
+    },
+  };
+  for (const [variant, ending] of Object.entries(endings))
+    for (const lang of ["en", "zh"]) assert.ok(tips[variant][0][lang].endsWith(ending[lang]), `${variant} ${lang}`);
+}));

@@ -101,7 +101,7 @@ No RPC and no screen SHALL delete a label. A browser role SHALL have no grant to
 ### Requirement: Staff who work on a case add and remove its labels
 `vitally_set_case_label(p_action_id, p_case_id, p_label_id, p_on)` SHALL set whether a label is on a case.
 
-- **Who may call it.** The caller SHALL be a cleared `staff` member who works on the case: a person whose effective capabilities include `admin` or `followup`, or the case's current preparer or reviewer.
+- **Who may call it.** The caller SHALL be a cleared `staff` member who works on the case: a person whose effective capabilities include `admin` or `followup`, or the case's current preparer or reviewer. The reviewer SHALL NOT count while the case is at Corrections in progress (capability `review-and-corrections`).
 - **Checks, in this order:**
   1. An uncleared staff member SHALL get `NOT_CLEARED`.
   2. A client SHALL get `FORBIDDEN`.
@@ -134,6 +134,10 @@ No RPC and no screen SHALL delete a label. A browser role SHALL have no grant to
 #### Scenario: A client's private draft
 - **WHEN** an admin sets a label on a client's unsubmitted application
 - **THEN** it is refused with `NOT_FOUND`
+
+#### Scenario: The reviewer during corrections
+- **WHEN** the reviewer of a case at Corrections in progress, without `admin` or `followup`, sets a label on it
+- **THEN** it is refused with `FORBIDDEN`, and the case's labels do not change
 
 ### Requirement: Setting a label's current state changes nothing
 Setting a label that a case already carries, or removing one it does not carry, SHALL succeed and return a receipt. It SHALL write no link change and no history.

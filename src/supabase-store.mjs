@@ -51,6 +51,7 @@ const STAFF_TABLES = Object.freeze([
   "case_labels",
   "case_label_links",
   "posted_updates",
+  "update_deletions",
   "shifts",
   "schedule_settings",
   "check_ins",
@@ -64,7 +65,8 @@ export const SUBSCRIBED_TABLES = Object.freeze({
 const isStaffAccess = (access) => access === "staff";
 
 // INSERT and UPDATE only. A deleted row is never announced, and a refresh is
-// how the browser learns that.
+// how the browser learns that. A deleted posted update is announced by the
+// `update_deletions` row written with the delete.
 const WATCHED_EVENTS = Object.freeze(["INSERT", "UPDATE"]);
 
 const CONNECTION_STATES = Object.freeze({
@@ -1294,6 +1296,10 @@ export function createStore(client) {
           // Whose check-in moved, so a window re-reads its check-in control only
           // for its own (design D9).
           ...(table === "check_ins" ? { personId: row.person_id ?? null } : {}),
+          // The day it belongs to, so an open Schedule re-reads that day alone
+          // (change show-schedule-by-week, design D4).
+          ...(table === "shifts" ? { date: row.shift_date ?? null } : {}),
+          ...(table === "check_ins" ? { date: row.check_in_date ?? null } : {}),
           // Whether the workspace is paused, so a window switches at once or
           // reloads on resume (change add-pause-service, design D6).
           ...(table === "workspaces" && "paused_at" in row ? { pausedAt: row.paused_at } : {}),

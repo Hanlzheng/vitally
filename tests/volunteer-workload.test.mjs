@@ -474,6 +474,101 @@ test("A holder who is not on this season's roster gets a tagged row under the pe
   assert.equal(rows.length, 3, "each holder once");
 });
 
+// ---- Cases in corrections (change keep-reviewer-through-corrections, D5) ----
+
+test("Corrections count for the preparer only", () => {
+  const volunteers = [volunteer("alex", "Alex Chen", ["preparer"]), volunteer("morgan", "Morgan Lee", ["reviewer"])];
+  const people = volunteers.map((v) => person(v.id, v.name));
+  const record = kase({
+    stage: "corrections_required",
+    preparerId: "alex",
+    reviewerId: "morgan",
+    openRequests: 1,
+    updatedAt: daysAgo(9),
+  });
+  const rows = workloadRows({ volunteers, people, cases: [record], now: NOW });
+  const alex = rowOf(rows, "alex");
+  assert.deepEqual([alex.preparing, alex.review, alex.open, alex.waiting, alex.stalled], [1, 0, 1, 1, 1]);
+  const morgan = rowOf(rows, "morgan");
+  assert.deepEqual(
+    [morgan.preparing, morgan.review, morgan.open, morgan.waiting, morgan.stalled],
+    [0, 0, 0, 0, 0],
+  );
+  assert.equal(morgan.roleRemoved, false);
+  assert.deepEqual(morgan.cases, [{ record, slot: "reviewer", stalled: false, roleRemoved: false, waiting: true }]);
+});
+
+test("a case waiting for corrections follows the reviewer's Open cases", () => {
+  const volunteers = [volunteer("v", "Vera Lind", ["reviewer"])];
+  const waiting = kase({ stage: "corrections_required", preparerId: "other", reviewerId: "v" });
+  const open = kase({ stage: "reviewing", preparerId: "other", reviewerId: "v" });
+  const [row] = workloadRows({ volunteers, people: [person("v", "Vera Lind")], cases: [waiting, open], now: NOW });
+  assert.deepEqual(
+    row.cases.map((entry) => [entry.record.id, entry.waiting === true]),
+    [
+      [open.id, false],
+      [waiting.id, true],
+    ],
+  );
+  assert.equal(row.open, 1);
+});
+
+test("a case in corrections with no reviewer is on no reviewer's row and not Unassigned", () => {
+  const volunteers = [volunteer("alex", "Alex Chen", ["preparer"]), volunteer("morgan", "Morgan Lee", ["reviewer"])];
+  const cases = [kase({ stage: "corrections_required", preparerId: "alex" })];
+  const rows = workloadRows({ volunteers, people: volunteers.map((v) => person(v.id, v.name)), cases, now: NOW });
+  assert.deepEqual(rowOf(rows, "morgan").cases, []);
+  assert.deepEqual(
+    rowOf(rows, "alex").cases.map((entry) => entry.slot),
+    ["preparer"],
+  );
+  assert.deepEqual(unassignedCases(cases), { preparer: [], reviewer: [] });
+});
+
+test("A former reviewer with a case in corrections keeps a tagged row", () => {
+  const volunteers = [volunteer("g", "Gil Hart", ["greeter"])];
+  const cases = [kase({ stage: "corrections_required", preparerId: "other", reviewerId: "g" })];
+  const gil = rowOf(workloadRows({ volunteers, people: [person("g", "Gil Hart")], cases, now: NOW }), "g");
+  assert.equal(gil.roleRemoved, true);
+  assert.equal(gil.open, 0);
+  assert.deepEqual(
+    gil.cases.map((entry) => [entry.slot, entry.roleRemoved, entry.waiting]),
+    [["reviewer", true, true]],
+  );
+});
+
+test("a reviewer off this season's roster gets a tagged row for a case in corrections", () => {
+  const cases = [kase({ stage: "corrections_required", preparerId: "p", reviewerId: "gone" })];
+  const rows = workloadRows({
+    volunteers: [volunteer("p", "Pia Marsh", ["preparer"])],
+    people: [person("p", "Pia Marsh"), person("gone", "Otto Brink")],
+    cases,
+    now: NOW,
+  });
+  const otto = rowOf(rows, "gone");
+  assert.equal(otto.name, "Otto Brink");
+  assert.equal(otto.cleared, false);
+  assert.equal(otto.roleRemoved, true);
+  assert.equal(otto.open, 0);
+  assert.equal(otto.cases.length, 1);
+});
+
+test("a case in corrections does not move its reviewer in the drawer's least-busy order", () => {
+  const volunteers = [volunteer("a", "Ann", ["reviewer"]), volunteer("b", "Bo", ["reviewer"])];
+  const people = volunteers.map((v) => person(v.id, v.name));
+  const cases = [kase({ stage: "corrections_required", preparerId: "x", reviewerId: "a" })];
+  const rows = workloadRows({ volunteers, people, cases, now: NOW });
+  const record = kase({ stage: "review_ready", preparerId: "x", participants: ["x"] });
+  const { list } = candidates({ record, slot: "reviewer", volunteers, people, rows });
+  assert.deepEqual(
+    list.map((entry) => [entry.name, entry.open]),
+    [
+      ["Ann", 0],
+      ["Bo", 0],
+    ],
+  );
+});
+
 // ---- Hours this week (change add-volunteer-check-in, design D8) --------------
 
 test("weekMinutes finds a person's minutes and is 0 for anyone else", () => {

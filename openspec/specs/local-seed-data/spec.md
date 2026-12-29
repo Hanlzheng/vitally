@@ -68,7 +68,7 @@ In the target workspace the seed SHALL create:
   - one at `preparing`, held by the Preparer, with one open document request;
   - one at `preparing`, held by the Preparer, whose document request has been escalated into an open follow-up assigned to the Site Coordinator;
   - one at `review_ready`, held by the Preparer, with no reviewer;
-  - one at `corrections_required`, held by the Preparer, whose correction round was written by the Reviewer (the case has no current reviewer until it is resubmitted);
+  - one at `corrections_required`, held by the Preparer, whose correction round was written by the Reviewer, who is still the case's reviewer;
   - one at `review_approved`, with the Preparer and Reviewer named;
   - one at `rejected`, with the state return rejected;
   - one at `accepted`, with both returns accepted;
@@ -82,7 +82,7 @@ In the target workspace the seed SHALL create:
 
 #### Scenario: Each login has its own work
 - **WHEN** the Preparer, the Reviewer and the Site Coordinator each read their cases after a seed
-- **THEN** the Preparer holds the cases in preparation and corrections, the Reviewer is the named reviewer on the cases from review approved on and wrote the correction round on the corrections case, and the Site Coordinator has the escalated follow-up and the help request waiting
+- **THEN** the Preparer holds the cases in preparation and corrections, the Reviewer is the named reviewer on the corrections case and on the cases from review approved on, and the Site Coordinator has the escalated follow-up and the help request waiting
 
 ### Requirement: Running the seed again replaces the previous set
 Each run SHALL record the ids of the cases and help request it creates in a run file under `.vitally-runs/`, named by workspace, writing it as each item is created. A run SHALL first delete exactly the rows listed in that workspace's run file, limited to that workspace, and then seed a fresh set. Rows not listed in the run file SHALL NOT be deleted.
@@ -204,14 +204,14 @@ A re-run SHALL first delete the people with no sign-in whose email is on the pre
 The `seed:local` command, acting as the Site Coordinator account and only through the public RPCs, SHALL:
 - **Site hours:** save Tuesday and Thursday 5 pm – 8 pm and Saturday 10 am – 4 pm, with the default targets, when the workspace's site hours were never saved. It SHALL leave saved site hours as they are.
 - **Usual days:** give at least four of the fictional volunteers usual days. At least two of them SHALL usually come on Saturdays.
-- **Shifts:** add about six shifts in the current week in America/New_York, on open days, across the role accounts and at least one fictional volunteer with no sign-in. At least one open Saturday hour SHALL be left with a gap.
+- **Shifts:** add about six shifts in the current week in America/New_York, on open days, across the role accounts and at least one fictional volunteer with no sign-in. At least one open Saturday hour SHALL be left with fewer people than the default targets.
 - **Check-ins:** add about four check-ins through the admin check-in save (capability `volunteer-check-in`), on the most recent open days before today. Most SHALL match a seeded shift. At least one SHALL have no check-out, and at least one SHALL be for a role account with no shift that day.
 
 The ids of the shifts and check-ins it adds SHALL be written to the run file. A re-run SHALL first remove exactly those, through the shift removal RPC and the check-in removal RPC, and SHALL leave every other shift and check-in alone. The browser story's use of the seed module SHALL add no site hours, usual days, shifts or check-ins. Every value SHALL be fictional.
 
 #### Scenario: The seed runs
 - **WHEN** an operator runs `npm run seed:local` on a workspace with no saved site hours
-- **THEN** Season settings shows the seeded site hours, and the Schedule for this week's Saturday shows shifts with at least one gap in its coverage row
+- **THEN** Season settings shows the seeded site hours, and the Schedule for this week's Saturday shows shifts that leave some of its open hours free
 
 #### Scenario: Saved hours are kept
 - **WHEN** a site coordinator has saved Saturday as 9 am – 1 pm, and the seed runs
@@ -223,7 +223,7 @@ The ids of the shifts and check-ins it adds SHALL be written to the run file. A 
 
 #### Scenario: Seeded check-ins
 - **WHEN** the seed has run and an admin opens the most recent open day before today
-- **THEN** the Schedule shows check-in bars tagged "Corrected", including one tagged "No check-out" or, on another seeded day, one tagged "Not scheduled"
+- **THEN** the Schedule shows check-in bars whose tooltips say "Corrected", including one that says "No check-out" or, on another seeded day, one that says "Not scheduled"
 
 #### Scenario: The browser story
 - **WHEN** the browser story seeds its workspace

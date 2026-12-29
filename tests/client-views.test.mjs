@@ -2129,6 +2129,24 @@ test("sign-in text, the reference card and the progress page name the case's tax
   assert.ok(old.includes("2025"));
 });
 
+// PCDC's own bank-account question (#334): a stored answer to a question that
+// no longer shows stays stored, and the summary doesn't print it.
+test("the summary shows the bank-account answer only while the question shows (#334)", () => withTaxYear(2026, () => {
+  const ask = escHtml(wording(findQuestion(2, "same_bank_account")));
+  const summary = (choices) => {
+    const html = form({
+      formSubstep: "review.summary",
+      visitedSubsteps: ["review.check", "review.summary"],
+      draftAnswers: { ...sample(), same_bank_account: "yes", ...choices },
+    });
+    assert.ok(html.includes('<div class="summary-print">'), "the summary is open");
+    return html;
+  };
+  assert.ok(summary({ refund_method: "direct_deposit" }).includes(`<span>${ask}</span><strong>Yes</strong>`));
+  const hidden = summary({ refund_method: "other", payment_method: "other", payment_method_other: "Money order" });
+  assert.ok(!hidden.includes(ask));
+}));
+
 // A choice the tax year doesn't offer counts as unanswered (add-13614c-rev-10-2026,
 // design D2): the summary and the submitted page (both answerSteps) and the
 // conflict form never print its raw value, in any language.

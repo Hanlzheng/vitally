@@ -109,7 +109,7 @@ Season settings SHALL have a "Site hours" card after the season card. The hours 
 - each a whole number from 0 to 9;
 - defaults 2, 1 and 1.
 
-The page SHALL NOT show or change the targets. Saving the site hours SHALL send the targets the page read, unchanged.
+No page SHALL show, change or use the targets. Saving the site hours SHALL send the targets the page read, unchanged.
 
 A site coordinator SHALL see the rows, the hour pickers and Save. Any other workspace admin SHALL see the same values as text, such as "Saturday · 10 am – 4 pm" and "Tuesday · Closed", with no inputs. The save SHALL be refused with `VALIDATION`, naming the field, for:
 - an open day whose close hour is not after its open hour;
@@ -129,7 +129,7 @@ Changing site hours SHALL NOT change or remove any shift.
 
 #### Scenario: The defaults
 - **WHEN** an admin opens Season settings in a workspace that never saved this card
-- **THEN** every day reads Closed, nothing on the page names a target, and the Schedule counts 2 preparers, 1 reviewer and 1 on site as needed
+- **THEN** every day reads Closed, nothing on the page names a target, and the settings read gives 2 preparers, 1 reviewer and 1 on site
 
 #### Scenario: An admin who is not a site coordinator
 - **WHEN** a staff member with the Admin role who is not a site coordinator opens Season settings

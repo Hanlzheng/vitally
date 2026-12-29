@@ -1212,3 +1212,10 @@ test("a stale option is missing, never invalid, in the review alerts, the submit
     "the real catalogue is back",
   );
 });
+
+// PCDC's bank-account question (#334) asks for no account number: no answer opens a box.
+test('answering "no" to the bank-account question opens no text box', () => withTaxYear(2026, () => {
+  const html = client(q("same_bank_account"), "no", { answers: { refund_method: "direct_deposit", same_bank_account: "no" } });
+  assert.match(html, /value="no"[^>]*checked/);
+  assert.doesNotMatch(html, /<textarea|type="(text|tel|number)"/);
+}));

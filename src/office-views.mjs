@@ -46,7 +46,7 @@ import {
   remindedNote,
   waitingKinds,
 } from "./admin-views.mjs";
-import { describeStage, returnedToSigning, latestFixNote, holdKind, BEFORE_FILING_NOTICE_REASONS } from "./domain.mjs";
+import { describeStage, returnedToSigning, latestFixNote, holdKind, BEFORE_FILING_NOTICE_REASONS, CORRECTIONS_NOTICE_REASON } from "./domain.mjs";
 import {
   when,
   explain,
@@ -135,6 +135,13 @@ const noticeReason = (record) =>
   Array.isArray(record?.followups)
     ? (record.followups.find(isOpenNotice)?.reason ?? null)
     : (record?.withdrawalNoticeReason ?? null);
+// Who the client's own notice says to tell. A case closed from corrections keeps
+// its reviewer, so its stored text picks the preparer; otherwise a reviewer is
+// set only when the client withdrew at Review in progress.
+const stopWorkName = (record) =>
+  (noticeReason(record) === CORRECTIONS_NOTICE_REASON ? null : record.reviewerName) ??
+  record.preparerName ??
+  "the volunteer";
 // The tasks that are calls to the client: the notice is the office's own job.
 const callTasks = (record) => Math.max(0, openFollowupCount(record) - openWithdrawalNotices(record));
 
@@ -278,12 +285,10 @@ function needed(row) {
   if (kind === "withdrawn")
     return esc(
       // An admin's close before filing stores its own sentence (withdrawn, or any other
-      // reason from a signing hold). The client's own notice names the volunteer:
-      // reviewer_id is set on a closed case with that notice only when the client
-      // withdrew at Review in progress.
+      // reason from a signing hold). The client's own notice names the volunteer.
       BEFORE_FILING_NOTICE_REASONS.includes(noticeReason(record))
         ? noticeReason(record)
-        : `The client withdrew; tell ${record.reviewerName ?? record.preparerName ?? "the volunteer"} to stop work.`,
+        : `The client withdrew; tell ${stopWorkName(record)} to stop work.`,
     );
   if (kind === "signing")
     return esc(

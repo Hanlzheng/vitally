@@ -323,6 +323,21 @@ test("season export runs under its own season's tax year and restores the window
   }
 });
 
+test("PCDC's own questions are exported", () => {
+  const rowsFor = (answers) => {
+    const a = { ...empty(), season: 2027, cases: [{ ...answer().cases[0], answers }] };
+    return file(seasonExportCsvs(a), "intake-answers.csv");
+  };
+  const asked = { work_states: ["pa", "nj"], refund_method: "direct_deposit", same_bank_account: "yes" };
+  const rows = rowsFor(asked);
+  assert.equal(rows.find((r) => r[2] === "work_states")[4], "Pennsylvania (PA); New Jersey (NJ)");
+  assert.equal(rows.find((r) => r[2] === "same_bank_account")[4], "Yes");
+  const elsewhere = rowsFor({ ...asked, work_states: ["pa", "other"], work_states_other: "Maryland" });
+  assert.equal(elsewhere.find((r) => r[2] === "work_states_other")?.[4], "Maryland");
+  const hidden = rowsFor({ ...asked, refund_method: "other", payment_method: "other" });
+  assert.equal(hidden.find((r) => r[2] === "same_bank_account"), undefined);
+});
+
 test("season export uses its own season's tax year", () => {
   useTaxYear(2025);
   try {

@@ -281,6 +281,46 @@ test("a holder without the role keeps a tagged row, and the cases say which role
   assert.doesNotMatch(casesOf(html, "v-pia"), /No prepare role/);
 });
 
+test("a case in corrections is listed for its reviewer after the Open cases, with Reassign", () => {
+  const cases = [
+    ...CASES,
+    kase("c-7", "VT-HHHH-7777", { stage: "corrections_required", preparerId: "v-alex", reviewerId: "v-jordan" }),
+  ];
+  const html = renderWorkload(
+    args({ rows: workloadRows({ volunteers: VOLUNTEERS, people: PEOPLE, cases, now: NOW }), expanded: ["v-jordan"] }),
+  );
+  const items = casesOf(html, "v-jordan").split('<li class="workload-case">').slice(1);
+  const last = items.at(-1);
+  assert.match(last, /VT-HHHH-7777/);
+  assert.match(last, /<span class="workload-slot">Reviewer, waiting for corrections<\/span>/);
+  assert.match(last, /data-action="open-case" data-case-id="c-7"/);
+  assert.match(last, /data-action="open-assign" data-case-id="c-7" data-slot="reviewer"[^>]*>Reassign</);
+  assert.doesNotMatch(last, /workload-stalled/);
+  // The other review entry is a plain "Reviewer".
+  assert.equal(items.filter((item) => item.includes("waiting for corrections")).length, 1);
+});
+
+test("a case in corrections with no reviewer offers no reviewer button", () => {
+  const cases = [kase("c-8", "VT-JJJJ-8888", { stage: "corrections_required", preparerId: "v-alex" })];
+  const html = renderWorkload(
+    args({
+      rows: workloadRows({ volunteers: VOLUNTEERS, people: PEOPLE, cases, now: NOW }),
+      unassigned: unassignedCases(cases),
+      expanded: ["v-jordan", "v-alex", "unassigned"],
+    }),
+  );
+  assert.match(html, /data-case-id="c-8" data-slot="preparer"/);
+  assert.doesNotMatch(html, /data-slot="reviewer"/);
+});
+
+test("the drawer during corrections reassigns the reviewer, and hides them as preparer", () => {
+  const record = { ...reviewing, stage: "corrections_required" };
+  const reviewer = drawer(record, "reviewer");
+  assert.match(reviewer, /Reassign the reviewer/);
+  assert.match(reviewer, /data-action="assign-case" data-person-id="v-riley"/);
+  assert.doesNotMatch(drawer(record, "preparer"), /Morgan Lee/);
+});
+
 test("a locked Assign drawer drops the Choose buttons, keeps the search, and says why (#190)", () => {
   const html = drawer(reviewing, "reviewer", "", { locked: true });
   assert.doesNotMatch(html, /data-action="assign-case"/);

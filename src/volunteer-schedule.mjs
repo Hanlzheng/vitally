@@ -1,5 +1,5 @@
 // The volunteer Schedule (capability `volunteer-schedule`): date helpers,
-// labels and the coverage arithmetic. Pure functions; the views render what
+// labels and the order of its rows. Pure functions; the views render what
 // they return. Dates are `YYYY-MM-DD` strings handled through UTC, never
 // parsed in the viewer's local time.
 
@@ -57,6 +57,12 @@ export function weekBounds(date) {
   return { monday, sunday: addDays(monday, 6) };
 }
 
+// The seven dates of the week that holds `date`, Monday first.
+export function weekDates(date) {
+  const { monday } = weekBounds(date);
+  return Array.from({ length: 7 }, (_, n) => addDays(monday, n));
+}
+
 export function hourLabel(h) {
   const hour = h % 24;
   const suffix = hour < 12 ? "am" : "pm";
@@ -73,45 +79,34 @@ export function dayLabel(date) {
   return `${WEEKDAYS[isoWeekday(date) - 1]}, ${month} ${day}`;
 }
 
+// "December 21 – 27", or "December 28 – January 3" across two months.
+export function weekLabel(date) {
+  const { monday, sunday } = weekBounds(date);
+  const from = monthDay(monday);
+  const to = monthDay(sunday);
+  return `${from.month} ${from.day} – ${to.month === from.month ? "" : `${to.month} `}${to.day}`;
+}
+
+// The first open date after `date`, at most six days on, or null. Site hours
+// repeat weekly, so `days`, one week's answers by date, says which weekdays
+// are open. Null too when a nearer weekday has no answer: it may be open.
+export function nextOpenDate(days, date) {
+  const answers = new Map(Object.keys(days).map((key) => [isoWeekday(key), days[key]]));
+  for (let n = 1; n <= 6; n += 1) {
+    const next = addDays(date, n);
+    const answer = answers.get(isoWeekday(next));
+    if (!answer) return null;
+    if (answer.hours) return next;
+  }
+  return null;
+}
+
 export const weekdayPlural = (weekday) => `${WEEKDAYS[weekday - 1]}s`;
 
 export function shiftLine({ date, startHour, endHour, role }) {
   const { month, day } = monthDay(date);
   const weekday = WEEKDAYS[isoWeekday(date) - 1].slice(0, 3);
   return `${weekday}, ${month.slice(0, 3)} ${day} · ${hourLabel(startHour)} – ${hourLabel(endHour)} · ${ROLE_LABELS[role]}`;
-}
-
-const missingText = ({ preparers, reviewers, onSite }) => {
-  const parts = [];
-  if (preparers) parts.push(`${preparers} more preparer${preparers === 1 ? "" : "s"}`);
-  if (reviewers) parts.push(`${reviewers} more reviewer${reviewers === 1 ? "" : "s"}`);
-  if (onSite) parts.push(`${onSite} more on site`);
-  return parts.join(", ");
-};
-
-// One row per open hour. The database decides what each shift counts toward
-// (`counts`); a shift with no count (Admin, uncleared, tagged) adds nothing.
-export function coverageRows({ hours, targets, shifts }) {
-  if (!hours) return [];
-  const rows = [];
-  for (let hour = hours.open; hour < hours.close; hour += 1) {
-    const have = { preparer: 0, reviewer: 0, onSite: 0 };
-    for (const s of shifts) {
-      if (s.counts && s.startHour <= hour && hour < s.endHour) have[s.counts] += 1;
-    }
-    const missing = {
-      preparers: Math.max(0, targets.preparersNeeded - have.preparer),
-      reviewers: Math.max(0, targets.reviewersNeeded - have.reviewer),
-      onSite: Math.max(0, targets.onSiteNeeded - have.onSite),
-    };
-    rows.push({ hour, missing, text: missingText(missing) || "OK" });
-  }
-  return rows;
-}
-
-export function gapHeader(rows) {
-  const gaps = rows.filter((r) => r.text !== "OK").length;
-  return gaps === 0 ? "No gaps" : `${gaps} of ${rows.length} hours have gaps`;
 }
 
 const byName = (a, b) => a.name.localeCompare(b.name);
