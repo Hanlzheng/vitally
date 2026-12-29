@@ -84,7 +84,7 @@ When a re-read changes which sides a cleared staff member has (see staff-workspa
 **Losing the side the window is on** SHALL move the window to the side that remains:
 - **Follow-ups** SHALL stay on the same screen, which becomes the Work board, and the reverse.
 - **All cases** SHALL move to the Work board.
-- **A case page** SHALL stay on the same case, shown as the other side's case page.
+- **A case page** SHALL stay on the same case, shown as the other side's case page, while the person can still read that case. Otherwise it SHALL close (capability `case-visibility`).
 - **The Roster, Post an update, Season settings, the Schedule and My profile** SHALL NOT move.
 
 **Gaining a side** SHALL show the switch and SHALL NOT change the screen or the workspace. The remembered side SHALL change only when the person presses the switch.
