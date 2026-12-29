@@ -14,8 +14,8 @@
 
 ## 3. Story and docs
 
-- [ ] 3.1 The story checks the starting dates, the closed groups and "Clear this section" on the reviewer form
-- [ ] 3.2 `docs/demo-script.md` and `docs/developer/frontend.md`
+- [x] 3.1 The story checks the starting dates, the closed groups and "Clear this section" on the reviewer form
+- [x] 3.2 `docs/demo-script.md` and `docs/developer/frontend.md`
 
 ## 4. Checks
 
