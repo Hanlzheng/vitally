@@ -39,7 +39,7 @@ export function formValuesWithLists(form, data = new FormData(form)) {
 
 export const isCheckable = (field) => field?.type === "checkbox" || field?.type === "radio";
 
-// The fields "Clear this section" empties: a hidden input (a settled return's
+// The fields "Clear this section" clears: a hidden input (a settled return's
 // fixed method) is not something the volunteer typed, so it stays.
 export const clearableFields = (fields) => [...fields].filter((field) => field?.type !== "hidden");
 

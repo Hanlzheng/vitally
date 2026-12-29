@@ -468,15 +468,15 @@ CSS alone, with `:has()` on the checked radio, so a redraw never loses them: `q-
 going over the return) and `q-when-in-person` (the signing appointment). The reviewer's Exit Form
 has one collapsible group each for Federal, State and every Local type (`exitGroup`), reopened
 after a redraw when the volunteer typed in it (`groupsToOpen`), and cleared in place by "Clear
-this section". The reviewer's go-over date (New York's today) and each Exit Form debit date (a week
-later) are drawn as the inputs' values, so they are no drafts, and `group()` ignores a debit date
-alone. "Clear this section" (`clearField`) puts each box back to its drawn value. The Return to
-signing… dialog shares `exitGroup` and draws its debit dates empty. Inside a group, Method and
-Result come first, and only what that Result needs follows (#108): `q-exit-when-amount` and
-`q-exit-when-refund` for Refund, `q-exit-when-amount` and `q-exit-when-owe` for Owe,
-`q-exit-when-debit` only for Owe paid by Direct debit, nothing for None. Hiding never clears a
-field: `group()` in `questionnaires.mjs` reads only the fields the Result uses, so a value left in
-a hidden field is never sent.
+this section". The reviewer's go-over date (the latest reached go-over contact's date, or New York's
+today when there is none) and each Exit Form debit date (a week later) are drawn as the inputs'
+values, so they are no drafts, and `group()` ignores a debit date alone. "Clear this section"
+(`clearField`) puts each box back to its drawn value. The Return to signing… dialog shares
+`exitGroup` and draws its debit dates empty. Inside a group, Method and Result come first, and only
+what that Result needs follows (#108): `q-exit-when-amount` and `q-exit-when-refund` for Refund,
+`q-exit-when-amount` and `q-exit-when-owe` for Owe, `q-exit-when-debit` only for Owe paid by Direct
+debit, nothing for None. Hiding never clears a field: `group()` in `questionnaires.mjs` reads only
+the fields the Result uses, so a value left in a hidden field is never sent.
 
 **Add a case** is `renderAddCaseV2` in `office-views.mjs`:
 

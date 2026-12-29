@@ -3332,6 +3332,7 @@ test("both hand-off forms ask in short labels", () => {
   for (const legend of ["Went over the return?", "How", "Way to sign Form 8879", "PA forgiveness (Schedule SP)"])
     assert.ok(rev.includes("<legend>" + legend + "</legend>"), legend);
   assert.match(rev, /name="signMethod" value="portal" checked><span>E-sign<\/span>/);
+  assert.match(rev, /<label class="field" for="field-rev-wentOverOn"><span>Date<\/span><input id="field-rev-wentOverOn" name="wentOverOn"/);
   assert.ok(rev.includes("Date completed in TaxSlayer"));
   assert.doesNotMatch(rev, /\(TSO\)|Date you went over it|Customer Portal/);
 });
@@ -3471,6 +3472,9 @@ test("review panel shows answers per version", () => {
   assert.equal((html.match(/<h5>Preparer's answers<\/h5>/g) ?? []).length, 2);
   assert.match(html, /<span>Way of interviewing<\/span><strong>In person<\/strong>/);
   assert.match(html, /<span>Way of interviewing<\/span><strong>Phone<\/strong>/);
+  assert.match(html, /<span>Intake confirmed by<\/span><strong>Client<\/strong>/);
+  assert.match(html, /<span>Shaded area of the 13614-C completed<\/span><strong>Yes<\/strong>/);
+  assert.match(html, /<span>PA State return: State Forgiveness set to Y<\/span><strong>Yes<\/strong>/);
   assert.match(html, /<span>Exit Form, Federal<\/span><strong>E-file, refund 120\.00 by direct deposit<\/strong>/);
   assert.match(html, /<span>Exit Form, Local: NPT<\/span><strong>Paper, no refund or amount owed<\/strong>/);
   assert.match(html, /<span>Remarks<\/span><strong>Looks right\.<\/strong>/);
