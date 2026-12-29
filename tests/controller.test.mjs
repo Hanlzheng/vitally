@@ -18937,6 +18937,120 @@ test("an offered Try again survives the open case being lost as well", async () 
   controller.stop();
 });
 
+// The page of case B failed to open while a write on case A lost its reply,
+// both by one dropped connection, in either order.
+const CASE_B = Object.freeze({ ...OWN_CASE, id: "case-b", reference: "VT-BBBB-0001", answers: { tp_first_name: "Bea" } });
+async function failedPageOfB(method, name, write, order) {
+  const { store, ids } = lostReplyStore(method, name);
+  store.records.set("case-b", { ...CASE_B });
+  const { controller, events } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  const send = store[method];
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  store[method] = async (request) => {
+    const sent = send(request);
+    sent.catch(() => {});
+    await held;
+    return await sent;
+  };
+  const writing = write(controller);
+  writing.catch(() => {});
+  await tick();
+  const read = store.getCase;
+  let failRead;
+  store.getCase = () => new Promise((_, reject) => (failRead = () => reject(refusedAs("OFFLINE"))));
+  const opening = controller.selectCase("case-b");
+  opening.catch(() => {});
+  const steps = [() => (answer(), assert.rejects(writing, { code: "OFFLINE" })), () => (failRead(), assert.rejects(opening, { code: "OFFLINE" }))];
+  for (const step of order === "the reply first" ? steps : steps.reverse()) await step();
+  store[method] = send;
+  store.getCase = read;
+  assert.deepEqual(controller.getState().openingCase, { id: "case-b", status: "failed" });
+  return { store, ids, controller, events };
+}
+
+for (const [name, method, write, done] of LOST_REPLIES)
+  for (const order of ["the reply first", "the open first"]) {
+    test(`a lost reply (${name}) leaves the failed page of another case its Try again: ${order}`, async () => {
+      const { controller, ids } = await failedPageOfB(method, name, write, order);
+      assert.equal(controller.getState().error.code, "OFFLINE");
+      assert.equal(controller.getState().retryable, true);
+      await controller.retryLast();
+      const state = controller.getState();
+      assert.equal(state.savedCase?.id, "case-b", "Try again opens the case the page is about");
+      assert.equal(state.openingCase, null);
+      assert.equal(state.error, null);
+      assert.equal(ids.length, 1, "and sends nothing");
+      if (done) {
+        // The same press on A is still the same request.
+        await controller.selectCase("case-own");
+        assert.ok(await write(controller));
+        assert.equal(ids.length, 2);
+        assert.equal(new Set(ids).size, 1);
+      }
+      controller.stop();
+    });
+
+    test(`a lost reply (${name}) is said once the other case opens by itself: ${order}`, async () => {
+      const { store, controller, events } = await failedPageOfB(method, name, write, order);
+      const online = goOffline(store);
+      await events.emit("focus");
+      online();
+      assert.equal(controller.getState().retryable, true, "a read that fails leaves Try again");
+      await events.emit("focus");
+      const state = controller.getState();
+      assert.equal(state.savedCase?.id, "case-b");
+      assert.equal(state.error?.code, "OFFLINE", "the only word that it may not have landed");
+      controller.stop();
+    });
+  }
+
+for (const [name, method, write, done] of LOST_REPLIES.filter(([, method]) => method !== "act"))
+  for (const order of ["the reply first", "the open first"])
+    for (const opens of ["by Try again", "by itself"])
+      test(`a lost reply (${name}) whose subject went is offered once the failed page opened ${opens}: ${order}`, async () => {
+        const { store, controller, events, ids } = await failedPageOfB(method, name, write, order);
+        // Only a request or a client leaves a list; an unopened case A isn't watched.
+        const watched = name !== "contact";
+        takeAway(store, name);
+        await store.handlers.onChange({ table: "assistance_items", eventType: "UPDATE", id: "help-2", caseId: null });
+        let state = controller.getState();
+        assert.deepEqual(state.openingCase, { id: "case-b", status: "failed" });
+        assert.equal(state.retryable, true);
+        if (opens === "by itself") await events.emit("focus");
+        else await controller.retryLast();
+        state = controller.getState();
+        assert.equal(state.savedCase?.id, "case-b", "Try again, or the refresh, opened B");
+        if (watched) {
+          assert.equal(ids.length, 1);
+          assert.equal(state.error?.code, "OFFLINE");
+          assert.equal(state.retryable, true);
+          assert.deepEqual(await controller.retryLast(), { local: true, done });
+          assert.equal(ids.length, 2);
+          assert.equal(new Set(ids).size, 1);
+          assert.equal(controller.getState().savedCase?.id, "case-b");
+        }
+        controller.stop();
+      });
+
+test("an offer held for a failed page is dropped with the page", async () => {
+  for (const leave of ["dismiss", "another case"]) {
+    const { store, controller, events } = await failedPageOfB(...LOST_REPLIES[0].slice(1, 2), "resolve", LOST_REPLIES[0][2], "the reply first");
+    takeAway(store, "resolve");
+    store.records.set("case-c", { ...CASE_B, id: "case-c" });
+    await store.handlers.onChange({ table: "assistance_items", eventType: "UPDATE", id: "help-2", caseId: null });
+    if (leave === "dismiss") {
+      controller.dismissError();
+      await events.emit("focus");
+    } else await controller.selectCase("case-c");
+    assert.equal(controller.getState().savedCase?.id, leave === "dismiss" ? "case-b" : "case-c");
+    assert.equal(controller.getState().error, null, leave);
+    controller.stop();
+  }
+});
+
 test("a real newer refusal stays, whatever reads fail around it", async () => {
   for (const [name, method, write] of LOST_REPLIES.filter(([name]) => name !== "case action")) {
     const { store, ids } = lostReplyStore(method, name);

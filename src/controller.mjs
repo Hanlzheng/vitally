@@ -1005,9 +1005,21 @@ export function createController({
     write.failure = state.error;
     if (volunteerWindow()) keepFailure(write.caseId);
   }
+  // On the page of a case that couldn't open, Try again opens that case
+  // (`openRetry`). An offer waits until it has.
+  let waitingOffer = null;
+  function offerWaiting() {
+    const write = waitingOffer;
+    waitingOffer = null;
+    if (write && write === lastUnanswered) offerAgain(write);
+  }
   function offerAgain(write) {
     state.error = write.failure;
     keepFailure(write.caseId);
+    if (state.openingCase?.status === "failed") {
+      waitingOffer = write;
+      return setLocalRetry(openRetry);
+    }
     // Not through `setLocalRetry`, which leaves this failure's Try again alone.
     localRetry = async () => {
       try {
@@ -1145,8 +1157,11 @@ export function createController({
   // noteUnloaded set it, after recording.
   let localRetry = null;
   function setLocalRetry(fn) {
-    // A failure that stays on screen keeps its own Try again, or none.
-    if (fn && (rowRetry() || (rowFailed() && saysUnanswered()))) return;
+    // A failure that stays on screen keeps its own Try again, or none. Only a
+    // row's outranks that of a page whose case couldn't open (`openRetry`).
+    const opens = fn === openRetry && !pendingAction?.about;
+    if (fn && !opens && (rowRetry() || (rowFailed() && saysUnanswered()))) return;
+    if (fn && opens && localRetry && localRetry !== fn && saysUnanswered()) waitingOffer = lastUnanswered;
     localRetry = typeof fn === "function" ? fn : null;
     state.retryable = Boolean(localRetry);
   }
@@ -1643,8 +1658,11 @@ export function createController({
         else {
           dropLocalRetry();
           clearReadError();
+          // A lost action's own Try again comes back with its failure.
+          state.retryable = rowFailed() && pendingAction !== null;
         }
       }
+      offerWaiting();
     }
   }, () => opening);
 
@@ -4832,6 +4850,7 @@ export function createController({
   }
 
   function dismissError() {
+    waitingOffer = null;
     if (state.error && state.error === scheduleWeek.failure) scheduleWeek.failure = null;
     dropLocalRetry();
     dropRowRetry();
@@ -4959,6 +4978,7 @@ export function createController({
     const from = state.screen;
     place += 1;
     if (state.selectedCaseId !== id) state.caseTab = "overview";
+    if (state.openingCase?.id !== id) waitingOffer = null;
     // The case this window holds shows at once, and is read again quietly.
     const held = state.savedCase?.id === id;
     if (!held) clearSelection();
@@ -5013,6 +5033,7 @@ export function createController({
       state.error = run.readError.before;
       state.retryable = Boolean(state.error && pendingAction);
     }
+    offerWaiting();
     persistSession();
     // Opening a case is a screen change, drawn above for a staff window; its
     // arrival is not, nor is reading a case in place (`navigate: false`, which
@@ -5851,6 +5872,7 @@ export function createController({
         if (about || volunteerWindow()) keepFailure(action.caseId);
         // After noteFailure, which drops any older local retry and its flag.
         state.retryable = true;
+        keepOpenRetry();
       } else {
         pendingAction = null;
         state.retryable = false;
@@ -6461,6 +6483,7 @@ export function createController({
         noteUnanswered(write);
         // The request, or its case, went while this was out.
         if (!itemOf(write.itemId)) noteHelpGone();
+        keepOpenRetry();
       } else answered(write);
       if (claimLost) {
         keepFailure(caseId);
@@ -6557,6 +6580,7 @@ export function createController({
         // The client, or the case, went while this was out.
         const left = chase ? !chasing(caseId) : state.accessLosses !== write.losses && state.selectedCaseId !== caseId;
         if (left) offerAgain(write);
+        keepOpenRetry();
       } else answered(write);
       if (chase && (missing || error?.code === "CONFLICT")) {
         if (missing) keepFailure(caseId);
