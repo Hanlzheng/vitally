@@ -219,11 +219,11 @@ Refusals in `questionnaires.mjs`; every other one stays:
 
 | Now | New |
 |---|---|
-| ¬Choose who confirmed the return.¬ | ¬Choose who confirmed the intake.¬ |
-| ¬Enter the name of the person who confirmed the return.¬ | ¬Enter the name of the person who confirmed the intake.¬ |
-| ¬Choose how the return was confirmed.¬ | ¬Choose the way of interviewing.¬ |
-| ¬Tick that the shaded parts of the return are completed.¬ | ¬Tick that the shaded area of the 13614-C is completed.¬ |
-| ¬Say whether you went over the return with the client.¬ | ¬Say whether you went over the return.¬ |
+| `Choose who confirmed the return.` | `Choose who confirmed the intake.` |
+| `Enter the name of the person who confirmed the return.` | `Enter the name of the person who confirmed the intake.` |
+| `Choose how the return was confirmed.` | `Choose the way of interviewing.` |
+| `Tick that the shaded parts of the return are completed.` | `Tick that the shaded area of the 13614-C is completed.` |
+| `Say whether you went over the return with the client.` | `Say whether you went over the return.` |
 
 - [ ] **Step 1: Write the failing tests.** In `tests/staff-views.test.mjs`:
 
