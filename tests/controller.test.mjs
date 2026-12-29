@@ -18833,12 +18833,13 @@ const LOST_REPLIES = [
   ["case action", "act", (c) => c.runAction("SUBMIT_REVIEW", {}), null],
   ["documents contact", "logContact", (c) => c.logContact("case-owes", CONTACT_ENTRY), { kind: "contact", type: "logged" }],
 ];
-const lostReplyStore = (method, name) => {
+const lostReplyStore = (method, name, clearance) => {
   const store = volunteerStore({
     capabilities: ["prepare", "assist", "receive_documents"],
     cases: [OWN_CASE],
     assistance: [HELD_HELP],
     owing: [OWING_ENTRY],
+    ...(clearance ? { clearance } : {}),
   });
   if (name === "documents contact") store.logContact = async (request) => ({ actionId: request.actionId });
   return { store, ids: loseFirstReply(store, method) };
@@ -18940,8 +18941,8 @@ test("an offered Try again survives the open case being lost as well", async () 
 // The page of case B failed to open while a write on case A lost its reply,
 // both by one dropped connection, in either order.
 const CASE_B = Object.freeze({ ...OWN_CASE, id: "case-b", reference: "VT-BBBB-0001", answers: { tp_first_name: "Bea" } });
-async function failedPageOfB(method, name, write, order) {
-  const { store, ids } = lostReplyStore(method, name);
+async function failedPageOfB(method, name, write, order, clearance) {
+  const { store, ids } = lostReplyStore(method, name, clearance);
   store.records.set("case-b", { ...CASE_B });
   const { controller, events } = build({ store });
   await controller.start();
@@ -18971,10 +18972,21 @@ async function failedPageOfB(method, name, write, order) {
   return { store, ids, controller, events };
 }
 
-for (const [name, method, write, done] of LOST_REPLIES)
+// Someone who sees every case is told the same: the lost reply is as unknown to them.
+const SEES_ALL = {
+  admin: { cleared: true, missing: [], capabilities: ["prepare", "assist", "admin"], isAdmin: true, isSiteCoordinator: false, siteCoordinatorName: null },
+  "site coordinator": { cleared: true, missing: [], capabilities: ["prepare", "assist"], isAdmin: false, isSiteCoordinator: true, siteCoordinatorName: null },
+};
+const WINDOWS = [["", undefined], ...Object.entries(SEES_ALL).map(([who, clearance]) => [`, for a ${who}`.replace("a admin", "an admin"), clearance])];
+
+// A client waiting for documents is a list of someone who doesn't see every case.
+const FAILED_PAGES = WINDOWS.flatMap(([who, clearance]) =>
+  LOST_REPLIES.filter(([name]) => !clearance || name !== "documents contact").map((reply) => [who, clearance, ...reply]),
+);
+for (const [who, clearance, name, method, write, done] of FAILED_PAGES)
   for (const order of ["the reply first", "the open first"]) {
-    test(`a lost reply (${name}) leaves the failed page of another case its Try again: ${order}`, async () => {
-      const { controller, ids } = await failedPageOfB(method, name, write, order);
+    test(`a lost reply (${name}) leaves the failed page of another case its Try again${who}: ${order}`, async () => {
+      const { controller, ids } = await failedPageOfB(method, name, write, order, clearance);
       assert.equal(controller.getState().error.code, "OFFLINE");
       assert.equal(controller.getState().retryable, true);
       await controller.retryLast();
@@ -18993,19 +19005,62 @@ for (const [name, method, write, done] of LOST_REPLIES)
       controller.stop();
     });
 
-    test(`a lost reply (${name}) is said once the other case opens by itself: ${order}`, async () => {
-      const { store, controller, events } = await failedPageOfB(method, name, write, order);
-      const online = goOffline(store);
+    for (const reads of ["at once", "after a read that fails"])
+      test(`a lost reply (${name}) is said once the other case opens by itself${who}: ${order}, ${reads}`, async () => {
+        const { store, controller, events, ids } = await failedPageOfB(method, name, write, order, clearance);
+        if (reads !== "at once") {
+          const online = goOffline(store);
+          await events.emit("focus");
+          online();
+          assert.equal(controller.getState().retryable, true, "a read that fails leaves Try again");
+        }
+        await events.emit("focus");
+        const state = controller.getState();
+        assert.equal(state.savedCase?.id, "case-b");
+        assert.equal(state.openingCase, null);
+        assert.equal(state.error?.code, "OFFLINE", "the only word that it may not have landed");
+        // A case action keeps no request: its own Try again sends it, with the first action id.
+        assert.equal(state.retryable, !done);
+        if (!done) {
+          await controller.retryLast();
+          assert.equal(ids.length, 2);
+          assert.equal(new Set(ids).size, 1);
+        }
+        controller.stop();
+      });
+  }
+
+// Whoever the window is for, a read that fails by itself is not what the person did next.
+for (const [who, clearance] of WINDOWS)
+  for (const [name, method, write, done] of LOST_REPLIES.filter(([name]) => name !== "documents contact"))
+    test(`a read that fails by itself leaves a lost reply (${name}) on screen${who}`, async () => {
+      const { store, ids } = lostReplyStore(method, name, clearance);
+      const { controller, events } = build({ store });
+      await controller.start();
+      await controller.selectCase("case-own");
+      await assert.rejects(write(controller), { code: "OFFLINE" });
+      const reads = ["listCases", "listAssistance", "getCase"].map((read) => [read, store[read]]);
+      for (const [read] of reads)
+        store[read] = async () => {
+          throw refusedAs("SERVER_ERROR");
+        };
       await events.emit("focus");
-      online();
-      assert.equal(controller.getState().retryable, true, "a read that fails leaves Try again");
-      await events.emit("focus");
-      const state = controller.getState();
-      assert.equal(state.savedCase?.id, "case-b");
-      assert.equal(state.error?.code, "OFFLINE", "the only word that it may not have landed");
+      await store.handlers.onChange({ table: "cases", eventType: "UPDATE", id: "case-own", caseId: "case-own" });
+      reads.forEach(([read, answer]) => (store[read] = answer));
+      for (const wakes of [0, 1]) {
+        if (wakes) await events.emit("focus");
+        const state = controller.getState();
+        assert.equal(state.error?.code, "OFFLINE", "the only word that it may not have landed");
+        assert.equal(state.retryable, !done);
+      }
+      // The same press, or the action's Try again, is the same request.
+      if (done) assert.ok(await write(controller));
+      else await controller.retryLast();
+      assert.equal(ids.length, 2);
+      assert.equal(new Set(ids).size, 1);
+      assert.equal(controller.getState().error, null);
       controller.stop();
     });
-  }
 
 for (const [name, method, write, done] of LOST_REPLIES.filter(([, method]) => method !== "act"))
   for (const order of ["the reply first", "the open first"])
@@ -19034,6 +19089,27 @@ for (const [name, method, write, done] of LOST_REPLIES.filter(([, method]) => me
         }
         controller.stop();
       });
+
+for (const [who, clearance] of WINDOWS.slice(1))
+  for (const [name, method, write] of LOST_REPLIES.filter(([name]) => name === "resolve" || name === "contact"))
+    test(`a real newer refusal takes the place of a lost reply (${name})${who}`, async () => {
+      const { store, ids } = lostReplyStore(method, name, clearance);
+      const { controller, events } = build({ store });
+      await controller.start();
+      await controller.selectCase("case-own");
+      await assert.rejects(write(controller), { code: "OFFLINE" });
+      store.failNext = refusedAs("INVALID_TRANSITION");
+      await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}), { code: "INVALID_TRANSITION" });
+      const online = goOffline(store);
+      await events.emit("focus");
+      online();
+      await events.emit("focus");
+      assert.equal(controller.getState().error.code, "INVALID_TRANSITION");
+      assert.equal(controller.getState().retryable, false);
+      await controller.retryLast();
+      assert.equal(ids.length, 1, "the older write is not sent");
+      controller.stop();
+    });
 
 test("an offer held for a failed page is dropped with the page", async () => {
   for (const leave of ["dismiss", "another case"]) {

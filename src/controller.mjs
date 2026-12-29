@@ -1003,7 +1003,8 @@ export function createController({
     unansweredWrites.set(write.key, write);
     lastUnanswered = write;
     write.failure = state.error;
-    if (volunteerWindow()) keepFailure(write.caseId);
+    // Whoever the staff window is for: nothing else says it may not have landed.
+    if (staffWindow()) keepFailure(write.caseId);
   }
   // On the page of a case that couldn't open, Try again opens that case
   // (`openRetry`). An offer waits until it has.
@@ -5868,8 +5869,9 @@ export function createController({
         // envelope so the stored receipt answers instead of a second action.
         pendingAction = { action, save, omit, about };
         noteFailure(error, { message });
-        // Kept while it is on screen: the action may be what takes the case away.
-        if (about || volunteerWindow()) keepFailure(action.caseId);
+        // Kept while it is on screen, whoever the staff window is for: nothing
+        // else says it may not have landed, and it may be what takes the case away.
+        if (about || staffWindow()) keepFailure(action.caseId);
         // After noteFailure, which drops any older local retry and its flag.
         state.retryable = true;
         keepOpenRetry();
