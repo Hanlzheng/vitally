@@ -5,6 +5,7 @@ import {
   applyArgs,
   rejected,
 } from "./support/database-fixture.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 
 // Migration 032: the main chain's three new stages (screening, ready_to_efile,
 // efiled) and the three admin-only actions that move a case into them.
@@ -49,6 +50,13 @@ test("the main chain's new stages against real Supabase", async (t) => {
           () => f.act(client, caseId, "START_SCREENING", {}),
           rejected("NOT_FOUND"),
         );
+      // One who reads the case is refused for the capability: the same action
+      // is accepted from an admin below.
+      await holdHelp(f, caseId, f.intakerId);
+      await assert.rejects(
+        () => f.act(f.intaker, caseId, "START_SCREENING", {}),
+        rejected("FORBIDDEN"),
+      );
       // The client cannot start the office's screening either.
       await assert.rejects(
         () => f.act(f.applicantA, caseId, "START_SCREENING", {}),

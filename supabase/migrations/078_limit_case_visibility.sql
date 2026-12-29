@@ -131,7 +131,7 @@ begin
   raise sqlstate 'VT002' using message='NOT_FOUND';
  end if;
  v_person=vitally_private.acting_person(p_member); -- 078
- if not vitally_private.person_sees_all(v_person.workspace_id,v_person.id) -- 078
+ if vitally_private.person_sees_all(v_person.workspace_id,v_person.id) is not true -- 078
   and (((v_item.status='assigned' and v_item.assignee_person_id=v_person.id) -- 078
     or (v_item.status='open' and 'assist'=any(v_person.capabilities))) -- 078
    and (v_item.case_id is null or exists(select 1 from public.cases c -- 078

@@ -519,6 +519,11 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
             ),
           rejected("NOT_FOUND"),
         );
+        // Once Riley reads the case, the assignment refuses them.
+        await holdHelp(f, caseId, riley.personId);
+        const rileyRecords = () =>
+          f.act(riley.client, caseId, "RECORD_REVIEW_CONTACT", REVIEW_PAYLOADS.RECORD_REVIEW_CONTACT);
+        await assert.rejects(rileyRecords, rejected("FORBIDDEN"));
         // An unanswered attempt is repeatable and keeps the task pending.
         for (const attempt of [
           "First fictional call, no answer.",
@@ -578,16 +583,7 @@ test("independent review corrects, re-reviews and approves a prepared case", asy
             ),
           rejected("INELIGIBLE"),
         );
-        await assert.rejects(
-          () =>
-            f.act(
-              riley.client,
-              caseId,
-              "RECORD_REVIEW_CONTACT",
-              REVIEW_PAYLOADS.RECORD_REVIEW_CONTACT,
-            ),
-          rejected("NOT_FOUND"),
-        );
+        await assert.rejects(rileyRecords, rejected("FORBIDDEN"));
         await assert.rejects(
           () =>
             f.act(

@@ -330,6 +330,18 @@ test("assistance items are claimed and resolved by their own helper", async (t) 
         { itemId, revision: 1, type: "CLAIM", note: "" },
         "VT002",
       );
+      const lead = await f.staff({
+        key: "lead_stale_claim",
+        name: "Riley Hart",
+        capabilities: ["prepare"],
+        siteCoordinator: true,
+      });
+      await refuseAssistance(
+        f,
+        lead.client,
+        { itemId, revision: 1, type: "CLAIM", note: "" },
+        "VT001",
+      );
       await f.actAssistance(
         f.siteCoordinator,
         itemId,

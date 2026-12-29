@@ -101,6 +101,10 @@ test("documents at intake against real Supabase", async (t) => {
         [f.applicantA, "FORBIDDEN"],
       ])
         await assert.rejects(() => ask(caseId, ["Photo ID"], client), rejected(code));
+      // One who reads the case is refused for the capability: the same request
+      // is accepted from an admin ("asking for documents at screening").
+      await holdHelp(f, caseId, f.intakerId);
+      await assert.rejects(() => ask(caseId, ["Photo ID"], f.intaker), rejected("FORBIDDEN"));
       const valid = { title: "Photo ID", message: "A fictional note." };
       for (const requests of [
         [],
@@ -133,6 +137,14 @@ test("documents at intake against real Supabase", async (t) => {
         () => f.act(f.preparer, caseId, "VERIFY_DOCUMENT", { requestId: request.id }),
         rejected("NOT_FOUND"),
       );
+      // One who reads the case is refused by the intake branch's own admin
+      // check: the very same action is accepted from an admin next.
+      await holdHelp(f, caseId, f.intakerId);
+      await assert.rejects(
+        () => f.act(f.intaker, caseId, "VERIFY_DOCUMENT", { requestId: request.id }),
+        rejected("FORBIDDEN"),
+      );
+      assert.equal((await requests(caseId))[0].status, "awaiting_verification");
       await asSiteCoordinator(caseId, "VERIFY_DOCUMENT", { requestId: request.id });
       assert.deepEqual(await columns(caseId), {
         stage: "screening",
