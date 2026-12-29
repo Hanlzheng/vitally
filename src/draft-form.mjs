@@ -370,6 +370,10 @@ export function draftFieldNames(form, taxYear) {
   return [...new Set(all)].map((name) => PREFIX + name);
 }
 
+// PCDC's own questions, which Form 13614-C doesn't ask: they print nowhere
+// on the draft, not even in the Not sure line.
+export const NOT_ON_FORM = Object.freeze(["work_states", "work_states_other", "same_bank_account"]);
+
 // ---------------------------------------------------------------------------
 // Writing values
 // ---------------------------------------------------------------------------
@@ -518,7 +522,9 @@ function commentsFor(answers, members, lang) {
 // rules inside read the window's active catalogue.
 export function draftFields(answers, { form = "en", taxYear, reference = "", today, shaded = null, version = 2 } = {}) {
   const map = mapOf(form, taxYear);
-  const visible = visibleAnswers(version, answers ?? {});
+  const visible = Object.fromEntries(
+    Object.entries(visibleAnswers(version, answers ?? {})).filter(([id]) => !NOT_ON_FORM.includes(id)),
+  );
   const text = {};
   const checks = [];
   const put = (box, value) => {

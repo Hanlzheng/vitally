@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import {
-  FORM_FILES, FORM_SHA256, FIELD_MAPS, hasForm, draftFields, draftFieldNames, draftStamp, commentsField, consentFields,
+  FORM_FILES, FORM_SHA256, FIELD_MAPS, NOT_ON_FORM, hasForm, draftFields, draftFieldNames, draftStamp, commentsField, consentFields,
 } from "../src/draft-form.mjs";
 import { FORM_TAX_YEARS } from "../src/tax-year.mjs";
 import { shadedName } from "../src/shaded-fields.mjs";
@@ -765,6 +765,26 @@ test("zh-s 2026 two states", () => withTaxYear(2026, () => {
   assert.ok(!checks.includes(F("page1[0].anyoneElseClaim[0].otherClaimYes[0]")));
   assert.deepEqual(draft({ multi_state: "no" }, OPTIONS_2026).checks, [F("page1[0].liveTwoStates[0].twoStatesNo[0]")]);
   assert.deepEqual(draft({ multi_state: "yes" }, { ...OPTIONS_2026, form: "zh-t" }).checks, [F("page1[0].liveWorkStates[0].liveWorkYes[0]")]);
+}));
+
+test("PCDC's own questions never print", () => withTaxYear(2026, () => {
+  for (const form of ["en", "zh-s", "zh-t"]) {
+    const of = (answers) => draft(answers, { ...OPTIONS_2026, form });
+    assert.equal(of({ work_states: ["not_sure"], refund_method: "direct_deposit", same_bank_account: "not_sure" }).comments, "", form);
+
+    const other = of({ work_states: ["pa", "other"], work_states_other: "Maryland" });
+    assert.doesNotMatch(JSON.stringify([other.text, other.comments]), /Maryland/, form);
+
+    const asked = { multi_state: "not_sure", refund_method: "direct_deposit" };
+    const { comments } = of({ ...asked, same_bank_account: "not_sure" });
+    assert.notEqual(comments, "", form);
+    assert.equal(comments, of(asked).comments, form);
+
+    const map = FIELD_MAPS[2026].forms[form];
+    for (const id of NOT_ON_FORM)
+      for (const table of ["text", "yesNo", "who", "choice", "yesBox", "multi"])
+        assert.ok(!Object.hasOwn(map[table], id), `${form} ${table} ${id}`);
+  }
 }));
 
 test("a married client's 2026 draft: every produced name is in the 2026 map; 2025-only answers tick nothing", () => withTaxYear(2026, () => {

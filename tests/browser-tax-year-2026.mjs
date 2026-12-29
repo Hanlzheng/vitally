@@ -31,6 +31,7 @@ import {
   clickAction,
   clickCaseActionUntil,
   continueToSubmit,
+  openAnswers,
   openCaseByReference,
   openCaseTab,
   openMenu,
@@ -46,6 +47,10 @@ import {
 } from "./support/story-pages.mjs";
 import { consent14446, draftBytes, sign14446, startApplication } from "./browser-helpers.mjs";
 import { FIELD_MAPS, FORM_FILES, FORM_SHA256, consentFields, draftFieldNames } from "../src/draft-form.mjs";
+import { t as clientText } from "../src/client-text.mjs";
+import { setHantMap } from "../src/hant.mjs";
+import { findQuestion, withTaxYear, wording } from "../src/intake-catalogue.mjs";
+import HANT_MAP from "../src/zh-hant.mjs";
 
 const SEASON = 2027;
 const TAX_YEAR = 2026;
@@ -53,10 +58,23 @@ const CLIENT = Object.freeze({ first: "Avery", last: "Testcase" });
 const PAY_OTHER = "Pay at the site";
 const TWO_STATES = `Did you live in two or more states in ${TAX_YEAR}?`;
 const FORMS = Object.freeze(["en", "zh-s", "zh-t"]);
+const FORM_LANG = Object.freeze({ en: "en", "zh-s": "zh-Hans", "zh-t": "zh-Hant" });
 const PREFIX = "form1[0].";
 
 // Enough for the fixture, the whole intake, and three drafts.
 const TEST_TIMEOUT_MS = 600_000;
+
+// The 繁體 expected below needs the map the app loads for a 繁體 draft.
+setHantMap(HANT_MAP);
+
+/** A question's catalogue wording, as the fictional client (never married) reads it. */
+const asked = (id, lang) =>
+  withTaxYear(TAX_YEAR, () =>
+    wording(findQuestion(2, id), { variant: "general", lang, answers: { marital_status: "never_married" } }),
+  );
+
+/** Drawn and expected text without the spaces that line wrapping takes and adds. */
+const squash = (text) => text.normalize("NFKC").replace(/\s+/g, "");
 
 /** The text of the intake form as drawn. */
 const formText = (page) => page.locator("#intake-v2-form").innerText();
@@ -116,11 +134,28 @@ async function fillIntake2026(page) {
   seen.twoStates = TWO_STATES;
   await chooseAnswer(page, "multi_state", "yes");
 
+  // Which states they worked in: "Did not work" clears the others, and back.
+  const unticked = (value) =>
+    waitFor(
+      page,
+      `work_states ${value} to be unticked`,
+      (id) => document.getElementById(id)?.checked === false,
+      `field-client-work_states-${value}`,
+      RENDER_MS,
+    );
+  assert.equal(await page.locator("#field-client-work_states-pa").isChecked(), true, "the fill did not tick Pennsylvania");
+  await tickBox(page, "field-client-work_states-none");
+  await unticked("pa");
+  await tickBox(page, "field-client-work_states-pa");
+  await unticked("none");
+  await tickBox(page, "field-client-work_states-nj");
+
   // Self-employment, with the 2026 gig follow-up.
   await railJump(page, "income.business");
   assert.equal(await page.locator("#field-client-inc_gig-yes").count(), 0, "inc_gig shown before self-employment is yes");
   await chooseAnswer(page, "inc_self_employed", "yes");
-  await chooseAnswer(page, "inc_self_employed_prior_loss", "no");
+  // "Not sure", so the draft's Additional Comments hold a generated line.
+  await chooseAnswer(page, "inc_self_employed_prior_loss", "not_sure");
   await chooseAnswer(page, "inc_gig", "yes");
 
   // No energy-efficient improvements in 2026.
@@ -136,8 +171,28 @@ async function fillIntake2026(page) {
   seen.paymentOptions = await page.evaluate(() =>
     [...document.querySelectorAll('input[type="radio"][name="field-client-payment_method"]')].map((radio) => radio.value),
   );
+  await chooseAnswer(page, "refund_method", "direct_deposit");
   await chooseAnswer(page, "payment_method", "other");
   await page.locator("#field-client-payment_method_other").waitFor({ state: "visible", timeout: RENDER_MS });
+
+  // The bank question: asked while the refund is Direct deposit, gone once neither choice uses a bank.
+  const bank = page.locator('#intake-v2-form fieldset[data-q="same_bank_account"]');
+  await bank.waitFor({ state: "visible", timeout: RENDER_MS });
+  assert.match(await bank.innerText(), /not permission to take money/);
+  await chooseAnswer(page, "same_bank_account", "not_sure");
+  await chooseAnswer(page, "refund_method", "other");
+  await bank.waitFor({ state: "detached", timeout: RENDER_MS });
+  await chooseAnswer(page, "refund_method", "direct_deposit");
+  await bank.waitFor({ state: "visible", timeout: RENDER_MS });
+  await waitFor(
+    page,
+    "the bank question to show the earlier answer",
+    () => document.querySelector("#field-client-same_bank_account-not_sure")?.checked === true,
+    undefined,
+    RENDER_MS,
+  );
+
+  // Typed last: the choices above redraw the sub-step.
   await page.locator("#field-client-payment_method_other").fill(PAY_OTHER);
 
   // Form 15080: consent, signed with the client's name.
@@ -222,17 +277,21 @@ test("tax year 2026: a client's intake and the staff drafts in English, 简体 a
         assert.equal(Number(row.tax_year), TAX_YEAR, "the case does not file tax year 2026");
         assert.equal(row.stage, "received");
         const picked = Object.fromEntries(
-          ["tp_first_name", "tp_last_name", "multi_state", "inc_self_employed", "inc_gig", "payment_method",
-            "payment_method_other", "gcf_consent", "gcf_tp_signature"].map((key) => [key, row.answers[key]]),
+          ["tp_first_name", "tp_last_name", "multi_state", "work_states", "inc_self_employed",
+            "inc_self_employed_prior_loss", "inc_gig", "payment_method", "payment_method_other", "same_bank_account",
+            "gcf_consent", "gcf_tp_signature"].map((key) => [key, row.answers[key]]),
         );
         assert.deepEqual(picked, {
           tp_first_name: CLIENT.first,
           tp_last_name: CLIENT.last,
           multi_state: "yes",
+          work_states: ["pa", "nj"],
           inc_self_employed: "yes",
+          inc_self_employed_prior_loss: "not_sure",
           inc_gig: "yes",
           payment_method: "other",
           payment_method_other: PAY_OTHER,
+          same_bank_account: "not_sure",
           gcf_consent: "yes",
           gcf_tp_signature: `${CLIENT.first} ${CLIENT.last}`,
         });
@@ -255,6 +314,18 @@ test("tax year 2026: a client's intake and the staff drafts in English, 简体 a
           await openCaseByReference(staff, reference);
           await waitForBadge(staff, "Screening in progress");
           await openCaseTab(staff, "intake");
+
+          // PCDC's own questions show in the intake answers.
+          await openAnswers(staff, "about");
+          await openAnswers(staff, "refund");
+          const answer = async (id) => {
+            const row = staff.locator(".staff-answers .detail-row").filter({ hasText: asked(id, "en") });
+            await row.waitFor({ state: "visible", timeout: RENDER_MS });
+            return row.innerText();
+          };
+          const states = await answer("work_states");
+          for (const state of ["Pennsylvania (PA)", "New Jersey (NJ)"]) assert.ok(states.includes(state), states);
+          assert.match(await answer("same_bank_account"), /I'm not sure/);
           await openMenu(staff, "draft-13614c");
           assert.deepEqual(
             await staff
@@ -322,6 +393,18 @@ test("tax year 2026: a client's intake and the staff drafts in English, 简体 a
               },
               `the ${form} draft`,
             );
+
+            // PCDC's own questions print nowhere. Additional Comments holds the
+            // one "Not sure" line, so the bank question's wording is absent
+            // from text that was really read.
+            const lang = FORM_LANG[form];
+            const comments = squash(draft.lines(PREFIX + map.comments).join(""));
+            assert.equal(
+              comments,
+              squash(clientText("draft.not_sure", { items: asked("inc_self_employed_prior_loss", lang) }, lang)),
+              `the ${form} draft's Additional Comments`,
+            );
+            assert.ok(!comments.includes(squash(asked("same_bank_account", lang))), `the ${form} draft asks about the bank`);
             evidence.drafts[form] = { file, pages: draft.pages, size: bytes.length };
           }
           assert.deepEqual(office.pageErrors, []);

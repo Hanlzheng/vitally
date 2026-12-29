@@ -254,6 +254,121 @@ test("the database resolves year rules with the case's tax year", async (t) => {
         await setSeason(startSeason);
       }
     });
+
+    // Change ask-work-state (#334), migration 075: work_states and
+    // same_bank_account are PCDC's own questions, not the 13614-C's.
+    const stageOf = async (caseId) =>
+      (await f.sql("select stage from public.cases where id=$1 and workspace_id=$2", [caseId, f.workspaceId])).rows[0].stage;
+
+    await t.test("PCDC's own questions from tax year 2026", async () => {
+      // intake_missing over the stored case, contacts included, at its own tax year.
+      const missingWithContacts = async (caseId) =>
+        (
+          await f.sql(
+            `select vitally_private.intake_missing(c.intake_version, c.answers, coalesce((select jsonb_strip_nulls(jsonb_build_object(
+                'tp_phone', k.phone, 'sp_phone', k.spouse_phone, 'best_contact_time', to_jsonb(k.best_contact_time),
+                'best_contact_note', k.best_contact_note)) from public.case_contacts k where k.case_id=c.id), '{}'::jsonb),
+                vitally_private.case_tax_year(c)) as missing
+               from public.cases c where c.id=$1 and c.workspace_id=$2`,
+            [caseId, f.workspaceId],
+          )
+        ).rows[0].missing;
+      const missingAt = async (answers, taxYear) =>
+        (
+          await f.sql("select vitally_private.intake_missing(2::smallint, $1::jsonb, '{}'::jsonb, $2::int) as missing", [
+            JSON.stringify(answers),
+            taxYear,
+          ])
+        ).rows[0].missing;
+      const submit = (caseId) => f.act(f.applicantA, caseId, "SUBMIT", { confirmed: true });
+      try {
+        await setSeason(2027);
+        const complete = completeAnswers({}, { taxYear: 2026 });
+        assert.deepEqual(complete.work_states, ["pa"]);
+        assert.equal(complete.same_bank_account, "yes");
+
+        const { work_states: _states, ...noStates } = complete;
+        const unanswered = await emptyDraft();
+        await save(unanswered, noStates);
+        assert.deepEqual(await missingWithContacts(unanswered), ["work_states"]);
+        await assert.rejects(submit(unanswered), rejected("VALIDATION"));
+
+        // Tax year 2025 asks none of them; 2026 asks both required ones.
+        const { same_bank_account: _same, ...neither } = noStates;
+        const of2025 = await missingAt(neither, 2025);
+        for (const id of ["work_states", "work_states_other", "same_bank_account"])
+          assert.equal(of2025.includes(id), false, `${id} at 2025`);
+        const of2026 = await missingAt(neither, 2026);
+        assert.ok(of2026.includes("work_states") && of2026.includes("same_bank_account"), "at 2026");
+
+        // same_bank_account is asked when a bank account is chosen, except for a
+        // split refund or another refund method without a bank account payment.
+        for (const [refund, payment, shown] of [
+          ["direct_deposit", "bank_account", true],
+          ["direct_deposit", "other", true],
+          ["direct_deposit", undefined, true],
+          ["split", "bank_account", true],
+          ["split", "other", false],
+          ["split", undefined, false],
+          ["other", "bank_account", true],
+          ["other", "other", false],
+          ["other", undefined, false],
+        ]) {
+          const { same_bank_account: _asked, ...answers } = complete;
+          // JSON.stringify drops an undefined payment_method: unset.
+          const missing = await missingAt({ ...answers, refund_method: refund, payment_method: payment }, 2026);
+          assert.equal(missing.includes("same_bank_account"), shown, `${refund} / ${payment ?? "unset"}`);
+        }
+
+        const unsure = await emptyDraft();
+        await save(unsure, { ...complete, work_states: ["not_sure"], same_bank_account: "no" });
+        assert.deepEqual(await missingWithContacts(unsure), []);
+        await submit(unsure);
+        assert.equal(await stageOf(unsure), "received");
+
+        // A hidden answer stays stored and doesn't block SUBMIT.
+        const changed = await emptyDraft();
+        await save(changed, complete);
+        await save(changed, { refund_method: "other", payment_method: "other" });
+        assert.equal((await storedAnswers(changed)).same_bank_account, "yes");
+        assert.deepEqual(await missingWithContacts(changed), []);
+        await submit(changed);
+        assert.equal((await storedAnswers(changed)).same_bank_account, "yes");
+
+        const refused = await emptyDraft();
+        await assert.rejects(save(refused, { work_states: ["ca"] }), rejected("VALIDATION"));
+        assert.equal((await storedAnswers(refused)).work_states, undefined, "the refused save stored nothing");
+      } finally {
+        await setSeason(startSeason);
+      }
+    });
+
+    await t.test("a case submitted before PCDC's questions moves on", async () => {
+      try {
+        await setSeason(2027);
+        // Clearance is per season (045), and the site coordinator screens the case.
+        await f.clearStaff(f.siteCoordinatorId, ["admin", "followup", "assist", "receive_documents"], f.workspaceId, {
+          siteCoordinator: true,
+        });
+        const caseId = await emptyDraft();
+        await save(caseId, completeAnswers({}, { taxYear: 2026 }));
+        await f.act(f.applicantA, caseId, "SUBMIT", { confirmed: true });
+        // As a case submitted before 075 is stored.
+        const removed = await f.sql(
+          `update public.cases set answers = answers - 'work_states' - 'same_bank_account'
+             where id=$1 and workspace_id=$2 and answers ?& array['work_states','same_bank_account']`,
+          [caseId, f.workspaceId],
+        );
+        assert.equal(removed.rowCount, 1);
+        const before = await storedAnswers(caseId);
+        assert.equal("work_states" in before || "same_bank_account" in before, false);
+        await f.act(f.siteCoordinator, caseId, "START_SCREENING", {});
+        assert.equal(await stageOf(caseId), "screening");
+        assert.deepEqual(await storedAnswers(caseId), before);
+      } finally {
+        await setSeason(startSeason);
+      }
+    });
   } finally {
     await f.close();
   }

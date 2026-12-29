@@ -530,6 +530,11 @@ print the saved section (the 14446 has none and ignores it). `buildDraftPdf` in
 Additional Comments; what does not fit goes ahead of the comments under "Continued from page
 <n>, <block> notes:" and then onto continued pages like any comment.
 
+**Questions the form doesn't ask.** `NOT_ON_FORM` in `src/draft-form.mjs` lists PCDC's own
+questions (`work_states`, `work_states_other`, `same_bank_account`). `draftFields` drops their answers
+before it fills anything, so they print nowhere, not even in the "Not sure" line of Additional
+Comments. A new question that Form 13614-C doesn't have must be added to the list.
+
 **The form for a tax year.** Everything that names a box of the 13614-C is keyed by tax year, and
 each year has three forms: English, 简体 (`zh-s`) and 繁體 (`zh-t`).
 

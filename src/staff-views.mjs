@@ -1169,7 +1169,9 @@ function answerRows(question, value, options) {
   }
   const text = formatAnswer(question, value, options);
   if (text === null) return { rows: [], notSure: 0, unanswered: true };
-  return value === NOT_SURE
+  // A multi-select that includes "not_sure" is one "Not sure" answer.
+  const unsure = Array.isArray(value) ? value.includes(NOT_SURE) : value === NOT_SURE;
+  return unsure
     ? { rows: [answerRow(wording(question, options), text, "is-not-sure", notSureFlag())], notSure: 1 }
     : { rows: [answerRow(wording(question, options), text)], notSure: 0 };
 }
