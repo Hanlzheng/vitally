@@ -590,7 +590,8 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
   f.staffStore = () => createStore(staffReader());
   // The assistance item as staff read it.
   f.readStaffAssistance = async (itemId) => {
-    const item = (await f.staffStore().listAssistance()).find(
+    const store = f.staffStore();
+    const item = (await store.listAssistance({ person: await store.getPrincipal() })).find(
       (row) => row.id === itemId,
     );
     if (!item) throw createAppError({ code: "VT002" });
