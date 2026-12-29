@@ -1666,14 +1666,16 @@ export function createController({
     // A logged contact never touches the cases row, but it moves the case's
     // lastContactAt, which the Workload's Stalled count reads from the list.
     // A label change moves the chips on every board row and the label options,
-    // so it re-reads the list (which brings the labels with it) too.
+    // so it re-reads the list (which brings the labels with it) too. A case
+    // access signal names no case: the cases this person sees may have changed.
     const touchesLabels =
       change.table === "case_labels" || change.table === "case_label_links";
     const touchesList =
       touchesWorkspace ||
       touchesLabels ||
       change.table === "cases" ||
-      change.table === "contact_log";
+      change.table === "contact_log" ||
+      change.table === "case_access_signals";
     // A label rename names no case, so it reaches the open case's header too.
     const touchesOpen =
       Boolean(state.selectedCaseId) &&

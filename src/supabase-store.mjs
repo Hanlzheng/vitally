@@ -55,6 +55,7 @@ const STAFF_TABLES = Object.freeze([
   "shifts",
   "schedule_settings",
   "check_ins",
+  "case_access_signals",
 ]);
 export const SUBSCRIBED_TABLES = Object.freeze({
   applicant: CLIENT_TABLES,
