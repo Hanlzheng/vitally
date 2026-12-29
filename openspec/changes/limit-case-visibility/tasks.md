@@ -1,9 +1,9 @@
 ## 1. The first migration: read functions and the signal
 
 - [x] 1.1 Take the two migration numbers from `main` (077 and 078; `main` ends at 076) and confirm `keep-reviewer-through-corrections` is merged
-- [ ] 1.2 Add `--through <file>` to the migration tool, with its tests
-- [ ] 1.3 Write the failing tests for the five read functions, the helpers and the signal
-- [ ] 1.4 Write the first migration
+- [x] 1.2 Add `--through <file>` to the migration tool, with its tests
+- [x] 1.3 Write the failing tests for the five read functions, the helpers and the signal
+- [x] 1.4 Write the first migration
 
 ## 2. The second migration: narrower reads and writes
 
