@@ -1,9 +1,9 @@
 ## 1. Starting dates
 
-- [ ] 1.1 Failing unit tests: both defaults (with a New York evening that is already the next day in UTC), a debit date alone, a cleared box, and that a starting date is no unsaved input, opens no group and sends no group, and gives way to a go-over contact logged while the form is open (design D1 to D4, D9)
-- [ ] 1.2 `debitDateDefault` and the empty-group rule in `src/questionnaires.mjs` (D2, D3)
-- [ ] 1.3 `clearField` in `src/form-values.mjs`, used by "Clear this section" in `src/app.mjs` (D4)
-- [ ] 1.4 The reviewer form draws both dates; the Return to signing… dialog's groups stay empty (D1)
+- [x] 1.1 Failing unit tests: both defaults (with a New York evening that is already the next day in UTC), a debit date alone, a cleared box, and that a starting date is no unsaved input, opens no group and sends no group, and gives way to a go-over contact logged while the form is open (design D1 to D4, D9)
+- [x] 1.2 `debitDateDefault` and the empty-group rule in `src/questionnaires.mjs` (D2, D3)
+- [x] 1.3 `clearField` in `src/form-values.mjs`, used by "Clear this section" in `src/app.mjs` (D4)
+- [x] 1.4 The reviewer form draws both dates; the Return to signing… dialog's groups stay empty (D1)
 
 ## 2. Labels
 
