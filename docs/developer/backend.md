@@ -180,7 +180,7 @@ so each tool must prove it is pointed at the intended target before doing anythi
 | `test-target.mjs` | Approves the local test stack: loopback only, exact container names, labels and ports from the manifest |
 | `classroom-target.mjs` | Approves the classroom project: HTTPS, the session pooler (or a verified direct connection) with `sslmode=verify-full`, a project ref the operator typed in by hand, and nothing that matches the test target |
 | `database.mjs` | `openDatabase(target)`: guard first, then connect; maps database errors |
-| `migrate.mjs` | Applies pending migrations with a SHA-256 ledger. `--target test` (default) or `--target classroom` |
+| `migrate.mjs` | Applies pending migrations with a SHA-256 ledger. `--target test` (default) or `--target classroom`. `--through <file>` stops after that migration |
 | `workspace-setup.mjs` | `initializeWorkspace`: creates a workspace, its three demo people, memberships, and staff members (038) |
 | `roster.mjs` | Reads a roster file, creates confirmed password-free accounts, and calls `initializeWorkspace`. Never prints an address ([roster format](#the-roster)) |
 | `relabel-season.mjs` | Renames the current season, keeping what is in it (roster entries, certificates, cases, the client-number counter). Not Start next season. Dry run unless `--apply`; refuses if anyone's capabilities or clearance would change, or the new season already has rows. Prints counts only |
