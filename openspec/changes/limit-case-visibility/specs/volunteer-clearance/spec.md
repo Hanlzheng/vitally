@@ -78,3 +78,49 @@ When an action in a cleared staff window is refused with `FORBIDDEN` or `INELIGI
 - **WHEN** a cleared admin assigns a case's preparer to a person who is not cleared, and the assignment is refused with `INELIGIBLE`
 - **THEN** the window re-reads its clearance once, the refusal stays on screen, and the admin's buttons are unchanged
 
+### Requirement: Losing or gaining effective Admin keeps the person in place
+When a re-read changes which sides a cleared staff member has (see staff-workspaces: the office side is any of `admin`, `followup`, `assist` or `receive_documents`; the Cases side is `prepare` or `review`), the window SHALL follow these rules without a reload.
+
+**Losing the side the window is on** SHALL move the window to the side that remains:
+- **Follow-ups** SHALL stay on the same screen, which becomes the Work board, and the reverse.
+- **All cases** SHALL move to the Work board.
+- **A case page** SHALL stay on the same case, shown as the other side's case page.
+- **The Roster, Post an update, Season settings, the Schedule and My profile** SHALL NOT move.
+
+**Gaining a side** SHALL show the switch and SHALL NOT change the screen or the workspace. The remembered side SHALL change only when the person presses the switch.
+
+**Losing the other side** SHALL remove the switch and SHALL NOT move the window.
+
+All cases SHALL stay effective Admin's: losing effective `admin` on All cases SHALL move the window to its home, even when an office side remains.
+
+#### Scenario: Losing Admin on Follow-ups
+- **WHEN** a cleared admin who is also a Preparer is on Follow-ups, loses the Admin role, and the window re-reads its clearance
+- **THEN** the same screen shows the Work board, without the All cases link and without the switch
+
+#### Scenario: Losing Admin on All cases
+- **WHEN** a cleared admin who is also a Preparer is on All cases, loses the Admin role, and the window re-reads its clearance
+- **THEN** the window shows the Work board, and a later gain of Admin does not return them to All cases by itself
+
+#### Scenario: Losing Admin on an office case page
+- **WHEN** a cleared admin who is also a Preparer has open a case they prepare, loses the Admin role, and the window re-reads its clearance
+- **THEN** the same case shows as the volunteer case page, with no office actions
+
+#### Scenario: Losing Admin on someone else's case
+- **WHEN** a cleared admin who is also a Preparer has open a case another volunteer prepares, loses the Admin role, and the window re-reads its clearance
+- **THEN** the page closes to the Work board with "You can't open this case any more. It may have been given to someone else.", and no part of the case stays on the page (capability `case-visibility`)
+
+#### Scenario: Gaining Admin on the work board
+- **WHEN** a cleared Preparer is on the Work board, gains the Admin role, and the window re-reads its clearance
+- **THEN** the Work board stays, and the switch appears at the top of the sidebar with Cases pressed
+
+#### Scenario: Gaining Admin on a case page, then reloading
+- **WHEN** a cleared Preparer who has never pressed the switch has a case open, gains the Admin role, the window re-reads its clearance, and the person then reloads without pressing the switch
+- **THEN** after the re-read the same volunteer case page stays, with Cases pressed; after the reload the window opens on the office side, because nothing was remembered and Office is the default
+
+#### Scenario: Losing Review while on the Cases side
+- **WHEN** a cleared Admin who is also a Reviewer is on the Work board on the Cases side, loses the Reviewer role, and the window re-reads its clearance
+- **THEN** the same screen shows Follow-ups, the switch is gone, and their remembered side is still Cases
+
+#### Scenario: Losing the other side
+- **WHEN** a cleared Admin who is also a Reviewer is on Follow-ups, loses the Reviewer role, and the window re-reads its clearance
+- **THEN** Follow-ups stays and the switch is gone
