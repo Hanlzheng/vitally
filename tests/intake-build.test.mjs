@@ -768,6 +768,7 @@ test("every real question states required, and the optional set is the agreed li
       "inc_wages_job_count",
       "refund_method_other",
       "payment_method_other",
+      "work_states_other",
       "inc_other_desc",
       "evt_other_desc",
       "irs_language",
@@ -967,6 +968,26 @@ test("a 'rule' clause expands to the named rule, and AND joins it with other cla
   assert.throws(() => parseDraft(unknown, { role: "standard" }), /unreadable condition/);
 });
 
+const fullShowIf = (condition) => {
+  const text = addAfter(STANDARD, "`full` · Yes / No · Required", `**Show if** ${condition}`);
+  return parseDraft(text, { role: "standard" }).sections.flatMap((s) => s.questions).find((q) => q.id === "full").showIf;
+};
+
+test("a show-if joins conditions with OR", () => {
+  assert.deepEqual(fullShowIf("`colour = red` OR `hungry = yes`"), [
+    { op: "any", groups: [[{ field: "colour", op: "eq", value: "red" }], [{ field: "hungry", op: "eq", value: "yes" }]] },
+  ]);
+});
+
+test("a show-if that mixes AND and OR is refused", () => {
+  assert.throws(() => fullShowIf("`colour = red` OR `hungry = yes` AND `colour = blue`"), /unreadable condition/);
+});
+
+test("an OR that names an unknown field or option is refused", () => {
+  assert.throws(() => fullShowIf("`colour = red` OR `hungr = yes`"), /unknown field/);
+  assert.throws(() => fullShowIf("`colour = red` OR `colour = green`"), /is not an option of/);
+});
+
 test("Year 1900–{taxYear} parses to min 1900, max {taxYear:0}, and spouse_death_year's range must end at {taxYear:0}", () => {
   const year = parseDraft(STANDARD_TEXT, { role: "standard" }).sections.flatMap((s) => s.questions).find((q) => q.id === "spouse_death_year");
   assert.deepEqual([year.type, year.min, year.max], ["year", 1900, { taxYear: 0 }]);
@@ -1076,24 +1097,27 @@ const REV_2026_IDS = new Set([
   "multi_state", "refund_method", "payment_method", "payment_method_other", "inc_tips",
   "inc_self_employed", "inc_gig", "evt_energy", "evt_other",
 ]);
+// PCDC's own questions for tax year 2026 (#334): not Rev. 10-2026 changes.
+const PCDC_2026_IDS = new Set(["work_states", "work_states_other", "same_bank_account"]);
+const changedIn2026 = (id) => REV_2026_IDS.has(id) || PCDC_2026_IDS.has(id);
 const withoutRev2026 = (catalogue) => ({
   ...catalogue,
   steps: catalogue.steps.map((step) => ({
     ...step,
     substeps: step.substeps.map((substep) =>
-      substep.questions ? { ...substep, questions: substep.questions.filter((id) => !REV_2026_IDS.has(id)) } : substep,
+      substep.questions ? { ...substep, questions: substep.questions.filter((id) => !changedIn2026(id)) } : substep,
     ),
     sections: step.sections.map((section) => {
       const { intro, ...rest } = section;
       return {
         ...(section.n === 14 ? rest : section),
-        questions: section.questions.filter((question) => !REV_2026_IDS.has(question.id)),
+        questions: section.questions.filter((question) => !changedIn2026(question.id)),
       };
     }),
   })),
 });
 
-test("catalogueFor(2026) names 2026 where the fixture names 2025, apart from the Rev. 10-2026 changes", () => {
+test("catalogueFor(2026) names 2026 where the fixture names 2025, apart from the Rev. 10-2026 changes and PCDC's own questions", () => {
   const moved = JSON.parse(
     JSON.stringify(TY2025_FIXTURE).replaceAll("2025", "2026").replaceAll("2027", "2028").replaceAll("2023", "2024"),
   );
@@ -1102,6 +1126,10 @@ test("catalogueFor(2026) names 2026 where the fixture names 2025, apart from the
   const ty2026 = flatten(catalogueFor(2026));
   for (const id of REV_2026_IDS)
     assert.notDeepEqual(findQuestion(ty2026, id), findQuestion(moved, id), id);
+  for (const id of PCDC_2026_IDS) {
+    assert.ok(findQuestion(ty2026, id), id);
+    assert.ok(!findQuestion(TY2025_FIXTURE, id), id);
+  }
 });
 
 test("the raw catalogue holds no fixed year in its text, except the inc_tips tips' 2025", () => {

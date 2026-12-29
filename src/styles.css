@@ -70,6 +70,12 @@
   --vt-label-slate-bg: #f1f5f9;
   --vt-label-slate-ink: #334155;
   --vt-label-slate-line: #cbd5e1;
+  /* The Schedule's roles: told apart with any colour blindness, 3:1 on white */
+  --vt-role-greeter: #d08400;
+  --vt-role-intaker: #a8174f;
+  --vt-role-preparer: #5b4bc4;
+  --vt-role-reviewer: #1f9ed1;
+  --vt-role-admin: #111827;
   /* Waiting time: under 3 days / 3–6 days / a week or more */
   --vt-age-fresh: #5fb37a;
   --vt-age-soon: #d69e2e;
@@ -3227,6 +3233,14 @@ textarea::placeholder {
   flex-wrap: wrap;
   gap: 10px;
 }
+/* The row's gap spaces the buttons. A margin on one of them would stretch the
+   other over the note that follows the form. */
+.next-step-actions .btn.secondary {
+  margin-bottom: 0;
+}
+.next-step > .staff-form:has(.next-step-actions) + .field-note {
+  margin-top: 10px;
+}
 /* Case details: the facts in a grid, then the milestones and the review. */
 .case-details .section-head {
   margin-bottom: 14px;
@@ -3540,7 +3554,8 @@ textarea::placeholder {
   color: var(--vt-muted);
 }
 .check-in-control .btn,
-.page-header .page-actions .btn {
+.page-header .page-actions .btn,
+.schedule-day-actions .btn {
   min-height: 40px;
   padding: 6px 16px;
 }
@@ -3603,7 +3618,8 @@ textarea::placeholder {
     margin-top: 12px;
   }
   .check-in-control .btn,
-  .page-header .page-actions .btn {
+  .page-header .page-actions .btn,
+  .schedule-day-actions .btn {
     min-height: var(--vt-tap);
   }
   .page-heading:has(> [data-action="open-board"]:not(.page-back)) > .overline {
@@ -8124,7 +8140,18 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   color: var(--vt-primary);
   padding: 8px 10px;
 }
-/* Where the seven columns don't fit (the widest row needs 1040 px), an update
+/* Three buttons a row, and counts of an audience in three digits: the wide
+   table needs 1049 px of its 1060 with every count 888/888 (measured). */
+@container updates-table (min-width: 1060px) {
+  .updates-table :is(thead, tbody) :is(th, td) {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+  .update-row-actions .btn.text {
+    padding: 8px 5px;
+  }
+}
+/* Where the seven columns don't fit (the widest row needs 1049 px), an update
    is a few short lines: its title, the facts, then its actions. The column
    headers are clipped, so each fact carries its own field name (data-label):
    Read and Confirmed show theirs, the others are only for screen readers. */
@@ -8192,6 +8219,7 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
     white-space: nowrap;
   }
   .updates-table .update-row-actions {
+    flex-wrap: wrap;
     justify-content: flex-start;
     margin-left: -10px;
   }
@@ -8508,35 +8536,154 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
   }
 }
 
-/* Volunteers: the Schedule (change add-volunteer-schedule, design D7). One
-   day: a column per open hour after the names, a row per volunteer. The grid
-   scrolls sideways inside .schedule-scroll, never the page. Each row is its
-   own grid on the same columns; its hour cells (data-hour) and its shifts
-   share the row's one track, the shifts drawn over the cells. Every colour is
-   a token, so it follows the theme. */
+/* Volunteers: the Schedule (change show-schedule-by-week). A strip of the
+   week's days, then the chosen one: a column per hour after the names, a
+   row per volunteer. The grid scrolls sideways inside .schedule-scroll, never
+   the page. Each row is its own grid on the same columns; its hour cells
+   (data-hour) and its shifts share the row's one track, the shifts drawn over
+   the cells. */
 .schedule-panel {
   min-width: 0;
+  max-width: 980px;
+  padding: 18px 24px 20px;
 }
-.schedule-daybar {
+.schedule-panel .role-greeter {
+  --role: var(--vt-role-greeter);
+}
+.schedule-panel .role-intaker {
+  --role: var(--vt-role-intaker);
+}
+.schedule-panel .role-preparer {
+  --role: var(--vt-role-preparer);
+}
+.schedule-panel .role-reviewer {
+  --role: var(--vt-role-reviewer);
+}
+.schedule-panel .role-admin {
+  --role: var(--vt-role-admin);
+}
+.schedule-week {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin: 0 0 12px;
+  gap: 4px;
+  margin: 0 0 10px;
 }
-.schedule-daybar h2 {
+.schedule-week h2 {
+  margin: 0 6px 0 0;
+  font-size: 19px;
+}
+.schedule-week .btn {
+  min-width: var(--vt-tap);
+  padding: 0 10px;
+}
+.schedule-week :is([data-action="schedule-prev"], [data-action="schedule-next"]) {
+  font-size: 22px;
+}
+.schedule-week [data-action="schedule-today"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Seven columns; with larger text the days take two or more lines. */
+.schedule-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(3.1em, 1fr));
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--vt-line);
+  font-size: 14px;
+}
+.schedule-strip-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 76px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: var(--vt-radius-sm);
+  background: transparent;
+  color: var(--vt-muted);
+  font: inherit;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+}
+.schedule-strip-day strong {
+  font-size: 20px;
+  color: var(--vt-ink);
+}
+.schedule-strip-day.closed strong {
+  font-weight: 500;
+  color: var(--vt-muted);
+}
+.schedule-strip-day[aria-current="date"] strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.schedule-strip-day:hover {
+  background: var(--vt-primary-soft);
+}
+.schedule-strip-day[aria-pressed="true"] {
+  background: var(--vt-primary);
+}
+.schedule-strip-day[aria-pressed="true"],
+.schedule-strip-day[aria-pressed="true"] strong {
+  color: var(--vt-surface);
+}
+.schedule-strip-day:focus-visible {
+  outline: 2px solid var(--vt-primary);
+  outline-offset: 2px;
+  position: relative;
+  z-index: 1;
+}
+.schedule-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 16px 0 4px;
+}
+.schedule-day-head h3 {
   margin: 0;
   font-size: 18px;
-  min-width: 12ch;
-  text-align: center;
 }
-.schedule-gaps {
-  margin: 0 0 10px;
-  font-weight: 600;
+.schedule-open-hours {
+  font-size: 15px;
+  color: var(--vt-muted);
+}
+.schedule-day-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.schedule-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 10px 0 14px;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  color: var(--vt-muted);
+}
+.schedule-key li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.schedule-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--role, var(--vt-muted));
 }
 .schedule-closed,
 .schedule-empty {
-  margin: 12px 0 0;
+  margin: 12px 0;
 }
 .schedule-notice {
   align-items: center;
@@ -8548,30 +8695,27 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 .schedule-scroll {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius-sm);
-  background: var(--vt-surface);
 }
 .schedule-scroll:focus-visible {
   outline: 2px solid var(--vt-primary);
   outline-offset: 2px;
 }
 .schedule-grid {
-  --schedule-name: 9.5rem;
-  /* As wide as the names plus the narrowest hour column, so a long day or a
-     narrow window scrolls inside the box; otherwise the hours share the box's
-     width and coverage text wraps inside its own cell. Not max-content: each
-     row is its own grid, so that would size every hour to the widest
-     coverage text. */
-  min-width: calc(var(--schedule-name) + var(--schedule-hours) * 5.5rem);
+  /* The em sizes are for larger text. */
+  --schedule-name: max(130px, 6em);
+  --schedule-hour: max(2.25rem, 3em);
+  font-size: 12px;
+  /* As wide as the names plus the narrowest hour columns, so a long day or a
+     narrow window scrolls inside the box. */
+  min-width: calc(var(--schedule-name) + var(--schedule-hours) * var(--schedule-hour));
 }
 .schedule-row {
   display: grid;
-  grid-template-columns: var(--schedule-name) repeat(var(--schedule-hours), minmax(5.5rem, 1fr));
-  border-bottom: 1px solid var(--vt-line);
+  grid-template-columns: var(--schedule-name) repeat(var(--schedule-hours), minmax(var(--schedule-hour), 1fr));
+  border-top: 1px solid var(--vt-line);
 }
-.schedule-row:last-child {
-  border-bottom: 0;
+.schedule-head {
+  border-top: 0;
 }
 .schedule-row > * {
   grid-row: 1;
@@ -8580,75 +8724,79 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
 .schedule-name {
   grid-column: 1;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  font-size: 14px;
+  align-items: center;
+  padding: 4px 10px 4px 0;
+  font-size: 15px;
   font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   position: sticky;
   left: 0;
   z-index: 2;
   background: var(--vt-surface);
-  border-right: 1px solid var(--vt-line);
 }
 .schedule-hour {
-  padding: 8px 6px;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 4px 0;
   color: var(--vt-muted);
-  border-left: 1px solid var(--vt-line);
-}
-.schedule-head {
-  background: var(--vt-background);
-}
-.schedule-head .schedule-name {
-  background: var(--vt-background);
+  white-space: nowrap;
 }
 .schedule-cell {
-  min-height: 52px;
+  min-height: 46px;
   border-left: 1px solid var(--vt-line);
 }
+/* An hour the site is closed, shown only for a shift or a check-in in it. */
+.schedule-hour.closed,
+.schedule-cell.closed {
+  background: color-mix(in srgb, var(--vt-line) 60%, var(--vt-surface));
+}
+/* A shift on the grid fills its row's height, so it is easy to press; its bar
+   is lower. */
 .schedule-shift {
+  position: relative; /* holds its hidden label, so that scrolls in the box too */
   z-index: 1;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  margin: 4px 3px;
-  padding: 6px 8px;
-  border: 1px solid var(--vt-primary-line);
+  align-items: center;
+  padding: 0 2px;
+  border: 0;
   border-radius: var(--vt-radius-sm);
-  background: var(--vt-primary-soft);
+  background: none;
   color: var(--vt-ink);
   font: inherit;
   font-size: 13px;
   text-align: left;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+}
+.schedule-bar {
+  flex: 1;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--role, var(--vt-muted));
 }
 button.schedule-shift {
   cursor: pointer;
   min-height: var(--vt-tap);
 }
-button.schedule-shift:hover {
-  border-color: var(--vt-primary);
+button.schedule-shift:hover .schedule-bar {
+  box-shadow: 0 0 0 2px var(--vt-primary);
 }
+/* Inside the button, so the scroll box doesn't cut it off. */
 button.schedule-shift:focus-visible {
   outline: 2px solid var(--vt-primary);
+  outline-offset: -2px;
+}
+/* The outline has a gap, so it shows on every colour; the padding keeps it
+   inside the shift's own hours. */
+.schedule-shift.flagged {
+  padding: 0 5px;
+}
+.schedule-shift.flagged .schedule-bar {
+  outline: 2px dashed var(--vt-office);
   outline-offset: 2px;
 }
-.schedule-shift.flagged {
-  border-style: dashed;
-  border-color: var(--vt-office);
-}
-.schedule-shift.off-hours {
-  margin: 0;
-  font-weight: 400;
-}
-/* Drag (design D7): empty cells and a shift's edge handles take the pointer
-   and stop the page scrolling under it; the page still scrolls everywhere
-   else. The edges are small zones; keyboard users change hours in the drawer. */
-.schedule-grid.can-drag .schedule-cell,
+/* Drag (change add-volunteer-schedule, design D7): empty open cells and a shift's
+   edge handles take the pointer and stop the page scrolling under it; the page
+   still scrolls everywhere else. The edges are small zones; keyboard users
+   change hours in the drawer. */
+.schedule-grid.can-drag .schedule-cell:not(.closed),
 .schedule-edge {
   touch-action: none;
 }
@@ -8660,14 +8808,13 @@ button.schedule-shift:focus-visible {
 .schedule-grid.dragging {
   user-select: none;
 }
-button.schedule-shift {
-  position: relative;
-}
 .schedule-edge {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 10px;
+  display: grid;
+  place-items: center;
   cursor: ew-resize;
 }
 .schedule-edge.start {
@@ -8676,146 +8823,124 @@ button.schedule-shift {
 .schedule-edge.end {
   right: 0;
 }
-.schedule-edge:hover {
-  background: var(--vt-primary-line);
+/* A grip on the bar's end. */
+button.schedule-shift:hover .schedule-edge::after {
+  content: "";
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--vt-surface);
 }
 .schedule-role {
   font-weight: 600;
-}
-.schedule-time {
-  color: var(--vt-muted);
-  white-space: nowrap;
 }
 .schedule-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
-/* A tag or the hours wrap inside a narrow (one-hour) shift instead of being
-   cut off at its edge; the shift's title shows the full label on hover. */
-.schedule-shift .schedule-tags {
-  max-width: 100%;
-}
-.schedule-shift .schedule-tags .badge {
-  max-width: 100%;
-  white-space: normal;
-  text-align: left;
-}
-.schedule-shift .schedule-time {
-  white-space: normal;
-}
-.schedule-off {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.schedule-coverage {
-  background: var(--vt-background);
-}
-.schedule-coverage .schedule-name {
-  background: var(--vt-background);
-  color: var(--vt-muted);
-}
-.coverage-cell {
-  padding: 8px 6px;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  border-left: 1px solid var(--vt-line);
-}
-.coverage-cell.ok {
-  color: var(--vt-progress);
-}
-.coverage-cell.gap {
-  background: var(--vt-attention-bg);
-  color: var(--vt-ink);
-  font-weight: 600;
-}
 /* Check-ins on an admin's Schedule (change add-volunteer-check-in, design
-   D7). A row with check-ins gains a second line under its cells: the track,
-   across every hour column, where each bar is placed by the minute (left and
-   width are percentages of the open hours). The track is not a cell, so a
-   bar takes no part in a drag. On a closed day they are a list instead. */
-.schedule-row.has-check-ins > .schedule-name {
+   D7). A row with check-ins gains a second line, the track, across every hour
+   column. The hour cells run behind it, but it is not a cell, so a check-in
+   takes no part in a drag. On a closed day they are a list instead. */
+.schedule-row.has-check-ins {
+  grid-template-rows: minmax(46px, auto) auto;
+}
+.schedule-row.has-check-ins > :is(.schedule-name, .schedule-cell) {
   grid-row: 1 / span 2;
 }
 .schedule-row > .check-in-track {
+  --check-in-target: 24px;
   grid-row: 2;
-  position: relative;
-  /* One grid cell that every bar shares (issue 147): a bar's left and width
-     still place it along the open hours, and the track grows when a short
-     bar's tags take two lines instead of cutting them off. */
   display: grid;
-  align-items: start;
-  padding: 4px 0;
-  min-height: var(--vt-tap);
-  box-sizing: border-box;
-  border-top: 1px dashed var(--vt-line);
+  container-type: inline-size;
 }
 .check-in-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--vt-line);
-  border-left: 3px solid var(--vt-progress);
-  border-radius: var(--vt-radius-sm);
-  background: var(--vt-background);
+  border: 0;
+  background: none;
   color: var(--vt-ink);
   font: inherit;
-  font-size: 12px;
   text-align: left;
   cursor: pointer;
-  overflow: hidden;
 }
+/* Each check-in is a thin bar at the top of its button, which is never
+   narrower than the press area. 1cqi is a hundredth of the track, so --from
+   and --long (percentages) place both. Near the last hour the button is moved
+   in, and the bar inside it stays where it was. */
 .check-in-track > .check-in-bar {
+  --from-start: calc(var(--from) * 1cqi);
+  --moved-in: calc(100cqi - var(--check-in-target));
   position: relative;
-  grid-area: 1 / 1;
-  min-height: 36px;
+  left: min(var(--from-start), var(--moved-in));
+  grid-column: 1;
+  display: flex;
+  align-items: flex-start;
+  width: max(calc(var(--long) * 1cqi), var(--check-in-target));
+  height: var(--check-in-target);
+  padding: 0;
+  border-radius: var(--vt-radius-sm);
+}
+.check-in-line {
   box-sizing: border-box;
-  flex-wrap: wrap;
+  width: max(calc(var(--long) * 1cqi), 6px);
+  height: 8px;
+  margin-left: clamp(0px, calc(var(--from-start) - var(--moved-in)), calc(var(--check-in-target) - 6px));
+  border-radius: 4px;
+  background: var(--vt-muted);
 }
-/* In a bar narrower than its time or a tag (one hour on a phone), they break
-   at their spaces rather than run out of the bar. */
-.check-in-track .check-in-time,
-.check-in-track .check-in-bar .badge {
-  white-space: normal;
+/* Still open: hollow, with no end. */
+.check-in-bar.open > .check-in-line {
+  border: 2px solid var(--vt-progress);
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+  background: var(--vt-surface);
 }
-.check-in-bar.flagged {
-  border-left-color: var(--vt-office);
+.check-in-track > .check-in-bar:hover > .check-in-line {
+  box-shadow: 0 0 0 2px var(--vt-primary);
 }
-.check-in-bar:hover {
-  border-color: var(--vt-primary);
-}
-.check-in-bar:focus-visible {
+/* Inside the button, so the scroll box doesn't cut it off. */
+.check-in-track > .check-in-bar:focus-visible {
   outline: 2px solid var(--vt-primary);
-  outline-offset: 2px;
+  outline-offset: -1px;
   z-index: 1;
 }
-.check-in-bar .schedule-tags {
-  flex-wrap: wrap;
+@media (max-width: 800px) {
+  .schedule-row > .check-in-track {
+    --check-in-target: var(--vt-tap);
+  }
 }
-.schedule-off > .check-in-bar,
+/* A closed day's shifts (#275) and check-ins, in words: one line each, name
+   first. */
+.schedule-closed-shifts .schedule-shift,
 .check-in-list .check-in-bar {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: fit-content;
+  max-width: 100%;
   min-height: var(--vt-tap);
-  font-weight: 400;
+  padding: 6px 8px;
+  border: 1px solid var(--vt-line);
+  border-radius: var(--vt-radius-sm);
+  background: var(--vt-surface);
+  font-size: 13px;
+}
+.schedule-closed-shifts .schedule-shift.flagged {
+  border: 2px dashed var(--vt-office);
+}
+:is(.schedule-closed-shifts button.schedule-shift, .check-in-list .check-in-bar):hover {
+  background: var(--vt-primary-soft);
+}
+.check-in-list .check-in-bar:focus-visible {
+  outline: 2px solid var(--vt-primary);
+  outline-offset: -2px;
 }
 .check-in-name {
   font-weight: 600;
 }
 .check-in-time {
   white-space: nowrap;
-}
-/* A closed day's shifts (#275): one line each, name first, like the check-in
-   list below them. */
-.schedule-closed-shifts .schedule-shift {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  width: fit-content;
-  max-width: 100%;
 }
 .schedule-shift-name {
   font-weight: 600;
@@ -8829,9 +8954,17 @@ button.schedule-shift {
   padding: 0;
   list-style: none;
 }
-.check-in-note,
 .shift-note {
   margin: 0 0 8px;
+}
+/* Why it is flagged, under a drawer's first line. */
+.schedule-notes {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.schedule-notes li + li {
+  margin-top: 4px;
 }
 /* The shift drawer: the volunteer picker, then role, start and end. */
 .shift-pick {
@@ -8887,14 +9020,99 @@ button.schedule-shift {
   align-items: center;
   gap: 8px 12px;
 }
-@media (max-width: 480px) {
-  .schedule-grid {
-    --schedule-name: 7rem;
+@media (max-width: 600px) {
+  .schedule-panel {
+    padding: 16px 12px;
   }
-  .schedule-daybar h2 {
-    flex: 1 0 100%;
-    order: -1;
-    text-align: left;
+  .schedule-week h2 {
+    font-size: 17px;
+  }
+  .schedule-strip {
+    gap: 0;
+    font-size: 12px;
+  }
+  .schedule-strip-day {
+    padding: 8px 0;
+  }
+  .schedule-strip-day strong {
+    font-size: 18px;
+  }
+  .schedule-day-actions {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .schedule-grid {
+    --schedule-name: max(92px, 6em);
+    /* Eight hours fit at 390 px: a six-hour day with an hour on either side for
+       someone who checks in early or leaves late. */
+    --schedule-hour: max(1.875rem, 2.7em);
+    font-size: 11px;
+  }
+  .schedule-name {
+    padding-right: 8px;
+    font-size: 14px;
+  }
+  /* "10" over "am": side by side they run into the next hour's. */
+  .schedule-hour {
+    line-height: 1.2;
+    white-space: normal;
+    word-spacing: 20em;
+  }
+}
+/* On its own line, so the arrows stay put when a week spans two months. */
+@media (max-width: 480px) {
+  .schedule-week h2 {
+    flex-basis: 100%;
+  }
+}
+/* High contrast takes backgrounds away: the role colours stay, with a border,
+   and the chosen day takes the system's own colours. */
+@media (forced-colors: active) {
+  .schedule-bar,
+  .schedule-swatch {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+  .schedule-shift.flagged .schedule-bar {
+    outline-color: CanvasText;
+  }
+  .check-in-line {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .check-in-bar.open > .check-in-line {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  /* Closed hours: stripes in place of the light shade. */
+  .schedule-cell.closed {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: repeating-linear-gradient(135deg, GrayText 0 1px, Canvas 1px 6px);
+  }
+  button.schedule-shift:hover .schedule-bar,
+  .check-in-track > .check-in-bar:hover > .check-in-line {
+    box-shadow: 0 0 0 2px Highlight;
+  }
+  button.schedule-shift:focus-visible,
+  .check-in-track > .check-in-bar:focus-visible,
+  .check-in-list .check-in-bar:focus-visible {
+    outline-color: Highlight;
+  }
+  /* Above the box the browser paints behind the next line, which hid the
+     underline of today. */
+  .schedule-strip-day[aria-current="date"] strong {
+    position: relative;
+    z-index: 1;
+  }
+  .schedule-strip-day[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    outline-color: CanvasText;
+  }
+  .schedule-strip-day[aria-pressed="true"],
+  .schedule-strip-day[aria-pressed="true"] strong {
+    color: HighlightText;
   }
 }
 /* end Schedule */

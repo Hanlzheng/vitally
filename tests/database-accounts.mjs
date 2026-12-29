@@ -840,6 +840,36 @@ test("sign-in accounts against real Supabase", async (t) => {
       assert.deepEqual(await membershipOf(member.userId), { access: "staff", active: true });
     });
 
+    // 076: the reviewer keeps the case through corrections, so it is still
+    // their open work.
+    await t.test("deactivate the reviewer of a case in corrections", async () => {
+      const member = await f.staff({ key: "rae_kept", name: "Rae Winslow", capabilities: ["review"] });
+      const caseId = await f.preparedCase();
+      await f.act(member.client, caseId, "CLAIM_REVIEW", {});
+      await f.act(member.client, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+      const entryNow = () =>
+        one(f, "select * from public.roster_entries where workspace_id=$1 and person_id=$2", [
+          f.workspaceId,
+          member.personId,
+        ]);
+      const caseNow = () => one(f, "select * from public.cases where id=$1", [caseId]);
+      const [account, entry, held] = [await accountOfPerson(member.personId), await entryNow(), await caseNow()];
+      assert.equal(held.stage, "corrections_required");
+      assert.equal(held.reviewer_id, member.personId);
+      const error = await refusedWith(
+        admin,
+        "vitally_deactivate_account",
+        changeArgs(member.personId, account.revision),
+        INVALID_TRANSITION,
+      );
+      assert.equal(error.message, "OPEN_WORK");
+      assert.deepEqual(JSON.parse(error.details), [`reviewing client ${held.client_number}`]);
+      assert.deepEqual(await accountOfPerson(member.personId), account);
+      assert.deepEqual(await membershipOf(member.userId), { access: "staff", active: true });
+      assert.deepEqual(await entryNow(), entry);
+      assert.deepEqual(await caseNow(), held);
+    });
+
     await t.test("deactivate yourself", async () => {
       const own = await accountOfPerson(f.siteCoordinatorId);
       await refusedWith(

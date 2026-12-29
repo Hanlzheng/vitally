@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkDrafts, clearableFields, forgetDrafts, formValuesWithLists, groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
+import { checkDrafts, clearableFields, forgetDrafts, forgetReviewDrafts, formValuesWithLists, groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
 
 // A form is only read through `new FormData(form)` and `querySelectorAll`, so
 // a tiny stand-in with a real FormData is enough (node has no DOM).
@@ -220,6 +220,25 @@ test("forgetDrafts drops only the cleared group's drafts", () => {
   forgetDrafts(drafts, ["field-rev-federal.amount", "field-rev-federal.method-efile", "field-rev-federal.result-refund"]);
   assert.deepEqual([...drafts.keys()], ["field-rev-state.amount"]);
   assert.deepEqual(groupsToOpen([["field-rev-federal.amount"], ["field-rev-state.amount"]], drafts), [1]);
+});
+
+// The approval form's scope is "rev" (staff-views.mjs, reviewerForm): the same
+// form comes back for the next version, which is another return to check.
+test("asking for corrections drops the approval form's drafts and nothing else", () => {
+  const drafts = new Map([
+    ["field-rev-remarks", "Checked"],
+    ["field-rev-wentOver-yes", { checked: true }],
+    ["field-rev-local.SIT.amount", "12.00"],
+    ["field-contact-new-note", "Half a note"],
+    ["field-review-note", "Another form"],
+    ["field-return-to-signing-federal.amount", "5.00"],
+    ["label-search", "City"],
+  ]);
+  forgetReviewDrafts(drafts);
+  assert.deepEqual(
+    [...drafts.keys()],
+    ["field-contact-new-note", "field-review-note", "field-return-to-signing-federal.amount", "label-search"],
+  );
 });
 
 test("Clear this section leaves a hidden fixed method alone", () => {

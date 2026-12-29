@@ -56,7 +56,7 @@ The schema `vitally_policy` SHALL hold exactly four functions:
 - `is_workspace_admin(p_workspace_id uuid)`, which answers whether the signed-in caller has an active `staff` membership in the given workspace and either their person has `admin` in `people.capabilities` (the Admin role this season, capability `volunteer-clearance`) or their account there is an active site coordinator's (capability `site-coordinators`);
 - `cleared_workspace_id()`, which returns the workspace of the caller's active `staff` membership when the caller is cleared for its current season, and null otherwise;
 - `in_update_audience(p_workspace_id uuid, p_audience text, p_roles text[])`, which answers whether the signed-in caller's person is in a posted update's audience (capability `posted-updates`);
-- `unpublished_read_window()`, which returns how long the audience still reads an unpublished update (capability `posted-updates`).
+- `unpublished_read_window()`, which returns how long the audience still reads an unpublished update, or the record of a deleted one (capability `posted-updates`).
 
 None SHALL take a user id, and each that answers about a person SHALL answer only for the signed-in caller. `is_workspace_admin`, `cleared_workspace_id` and `in_update_audience` SHALL be `security definer` and `stable` with `search_path=''`. `unpublished_read_window` reads nothing: it SHALL be `immutable`, not `security definer`, with `search_path=''`. Execute on each SHALL be granted to `authenticated` only, and SHALL NOT be held by `public`, `anon` or `service_role`.
 

@@ -4,6 +4,7 @@ import {
   timeLabel,
   barLabel,
   barPlacement,
+  checkInHours, checkInLines,
   timeOptions,
   hhmm,
   missedNote,
@@ -48,8 +49,8 @@ test("barPlacement works from the instants, not the minute of day", () => {
   // Same minute: a sliver, never a bar running to close.
   const sliver = barPlacement({ checkedInAt: "2027-02-06T16:00:10Z", endsAt: "2027-02-06T16:00:40Z" }, hours);
   assert.ok(sliver.width < 0.2);
-  // Zero length (same instant): no bar.
-  assert.equal(barPlacement({ checkedInAt: "2027-02-06T16:00:10Z", endsAt: "2027-02-06T16:00:10Z" }, hours), null);
+  // Zero length (just checked in): placed, so it can be drawn and pressed.
+  assert.deepEqual(barPlacement({ checkedInAt: "2027-02-06T16:00:10Z", endsAt: "2027-02-06T16:00:10Z" }, hours).width, 0);
   // An end at the next New York midnight reaches 100.
   const late = barPlacement({ checkedInAt: "2027-02-06T22:00:00Z", endsAt: "2027-02-07T05:00:00Z" }, { open: 17, close: 24 });
   assert.equal(late.left, 0);
@@ -58,6 +59,25 @@ test("barPlacement works from the instants, not the minute of day", () => {
   const open = barPlacement({ checkedInAt: "2027-02-06T15:00:00Z", endsAt: "2027-02-06T17:30:00Z" }, hours);
   assert.equal(Math.round(open.left * 1000) / 1000, 0);
   assert.equal(Math.round(open.width * 1000) / 1000, 41.667);
+});
+
+test("checkInHours holds the whole check-in, also when the clocks change", () => {
+  const at = (from, to) => checkInHours({ checkedInAt: from, endsAt: to });
+  assert.deepEqual(at("2027-02-06T09:52:00-05:00", "2027-02-06T13:10:00-05:00"), { from: 9, to: 14 });
+  assert.deepEqual(at("2027-02-06T16:00:10-05:00", "2027-02-06T16:00:10-05:00"), { from: 16, to: 17 });
+  assert.deepEqual(at("2027-02-06T22:30:00-05:00", "2027-02-07T00:00:00-05:00"), { from: 22, to: 24 });
+  assert.deepEqual(at("2027-03-14T00:30:00-05:00", "2027-03-14T10:00:00-04:00"), { from: 0, to: 10 });
+  assert.deepEqual(at("2027-11-07T00:30:00-04:00", "2027-11-07T10:00:00-05:00"), { from: 0, to: 10 });
+});
+
+test("checkInLines gives a check-in its own line when it starts too close to the last to press both", () => {
+  const hours = { open: 10, close: 16 };
+  const at = (from, to) => ({ checkedInAt: `2027-02-06T${from}:00-05:00`, endsAt: `2027-02-06T${to}:00-05:00` });
+  assert.deepEqual(checkInLines([at("10:00", "12:00"), at("12:00", "14:00")], hours), [1, 1]);
+  assert.deepEqual(checkInLines([at("10:00", "10:05"), at("11:00", "12:00"), at("12:00", "13:00")], hours), [1, 2, 1]);
+  // A short one at the close has its press area moved in from the edge.
+  assert.deepEqual(checkInLines([at("10:00", "14:45"), at("15:50", "16:00")], hours), [1, 2]);
+  assert.deepEqual(checkInLines([], hours), []);
 });
 
 test("timeOptions steps by five minutes and keeps an off-step saved time", () => {
@@ -73,8 +93,8 @@ test("timeOptions steps by five minutes and keeps an off-step saved time", () =>
 });
 
 test("missedNote names the counted end", () => {
-  assert.equal(missedNote({ endsAt: "2027-02-06T18:00:00Z" }), "No check-out. Counted to 1 pm.");
-  assert.equal(missedNote({ endsAt: "2027-02-06T18:30:00Z" }), "No check-out. Counted to 1:30 pm.");
+  assert.equal(missedNote({ endsAt: "2027-02-06T18:00:00Z" }), "Counted to 1 pm.");
+  assert.equal(missedNote({ endsAt: "2027-02-06T18:30:00Z" }), "Counted to 1:30 pm.");
 });
 
 test("formatHours is one decimal, half up, whole numbers bare", () => {

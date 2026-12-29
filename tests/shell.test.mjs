@@ -2612,15 +2612,29 @@ test("issue 147: on a staff screen the connection notice starts after the fixed 
   assert.match(css, /\.connection-notice:has\(~ \.app-shell\),\s*\.problem-banner:has\(~ \.app-shell\)\s*\{[^}]*padding-left:\s*68px/);
 });
 
-test("issue 147: a check-in bar grows with its tags instead of cutting them off", () => {
+test("issue 147: a check-in's thin bar has a press area of 24 px, and of 44 px up to 800 px", () => {
   const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
-  const track = /\n\.schedule-row > \.check-in-track\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.match(track, /display:\s*grid/);
-  const bar = /\n\.check-in-track > \.check-in-bar\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.match(bar, /position:\s*relative/);
-  assert.match(bar, /grid-area:\s*1 \/ 1/);
-  assert.match(bar, /flex-wrap:\s*wrap/);
-  assert.doesNotMatch(bar, /position:\s*absolute|white-space:\s*nowrap/);
+  const schedule = css.slice(css.indexOf("/* Volunteers: the Schedule"), css.indexOf("/* end Schedule */"));
+  const track = /\n\.schedule-row > \.check-in-track\s*\{([^}]*)\}/.exec(schedule)?.[1] ?? "";
+  assert.match(track, /--check-in-target:\s*24px/);
+  assert.match(schedule, /@media \(max-width: 800px\) \{\s*\.schedule-row > \.check-in-track \{\s*--check-in-target:\s*var\(--vt-tap\)/);
+  const bar = /\n\.check-in-track > \.check-in-bar\s*\{([^}]*)\}/.exec(schedule)?.[1] ?? "";
+  assert.match(bar, /width:\s*max\([^;]*var\(--check-in-target\)\)/);
+  assert.match(bar, /height:\s*var\(--check-in-target\)/);
+  // checkInLines counts 90 minutes as wide enough for the area: 44 px at the
+  // narrowest hour, 1.875rem.
+  assert.match(schedule, /--schedule-hour:\s*max\(1\.875rem, [\d.]+em\)/);
+});
+
+test("the Schedule's week row, strip and hours make room for a two-month week and for larger text", () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
+  const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).match(/\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(rule(".schedule-week"), /flex-wrap:\s*wrap/);
+  assert.match(rule(".schedule-strip"), /repeat\(auto-fit, minmax\([\d.]+em, 1fr\)\)/);
+  assert.match(rule(".schedule-grid"), /--schedule-hour:\s*max\(2\.25rem, [\d.]+em\)/);
+  const schedule = css.slice(css.indexOf("/* Volunteers: the Schedule"), css.indexOf("/* end Schedule */"));
+  assert.match(schedule, /@media \(max-width: 480px\) \{\s*\.schedule-week h2 \{\s*flex-basis:\s*100%/);
+  assert.doesNotMatch(schedule, /\.schedule-week h2 \{[^}]*nowrap/);
 });
 
 test("issue 147: up to 480 px the site coordinator picker takes its own row", () => {

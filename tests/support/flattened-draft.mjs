@@ -46,10 +46,53 @@ function widgetPageIndex(doc, widgetRef) {
 }
 
 /**
+ * Every line of text drawn on the page in the draft's own fonts, top to
+ * bottom: [{ y, text }], without the DRAFT stamp. Additional Comments is drawn
+ * this way rather than set in its field. An embedded font's runs are read back
+ * through its ToUnicode map; Helvetica's are WinAnsi. The Chinese forms print
+ * text of their own, which other fonts draw.
+ */
+export function drawnText(page) {
+  const fonts = page.node.Resources().lookup(PDFName.of("Font"));
+  const maps = new Map();
+  const decoderOf = (name) => {
+    if (!maps.has(name)) {
+      const toUnicode = fonts.lookup(PDFName.of(name))?.lookup(PDFName.of("ToUnicode"));
+      if (!toUnicode) maps.set(name, null);
+      else {
+        const map = new Map();
+        for (const m of decode(toUnicode).matchAll(/<([0-9A-Fa-f]{4})>\s*<([0-9A-Fa-f]{4,8})>/g))
+          map.set(m[1].toUpperCase(), String.fromCharCode(...m[2].match(/.{4}/g).map((h) => parseInt(h, 16))));
+        maps.set(name, map);
+      }
+    }
+    return maps.get(name);
+  };
+  const lines = new Map();
+  let font = null;
+  let y = null;
+  for (const m of pageContent(page.doc, page).matchAll(
+    /\/(\S+) [\d.]+ Tf|[-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+ ([-\d.]+) Tm|<([0-9A-Fa-f]*)>\s*Tj/g,
+  )) {
+    if (m[1] !== undefined) font = m[1];
+    else if (m[2] !== undefined) y = Number(m[2]);
+    else if (/^(NotoSans(SC|TC)?-Regular|Helvetica)-\d+$/.test(font)) {
+      const map = decoderOf(font);
+      const text = map
+        ? m[3].match(/.{4}/g).map((gid) => map.get(gid.toUpperCase()) ?? "\u{FFFD}").join("")
+        : Buffer.from(m[3], "hex").toString("latin1");
+      lines.set(y, (lines.get(y) ?? "") + text);
+    }
+  }
+  return [...lines].map(([at, text]) => ({ y: at, text })).filter((line) => !line.text.startsWith("DRAFT ")).sort((a, b) => b.y - a.y);
+}
+
+/**
  * The reader for one draft built from `templateBytes`. `checked(name)` is true
  * when the box named `name` is drawn in its "on" state; `texts(name)` are the
  * `<hex> Tj` strings drawn in the text box named `name` (Helvetica text only).
  * Both throw if the box isn't drawn exactly once where the form has it.
+ * `lines(name)` is the text drawn on the page that holds the box (see drawnText).
  */
 export async function readFlattenedDraft(draftBytes, templateBytes) {
   const [draft, template] = await Promise.all([PDFDocument.load(draftBytes), PDFDocument.load(templateBytes)]);
@@ -85,6 +128,12 @@ export async function readFlattenedDraft(draftBytes, templateBytes) {
       const onRef = on ? normal.get(on) : undefined;
       if (!(onRef instanceof PDFRef)) throw new Error(`${name} has no "on" appearance in the blank form`);
       return drawn.ref instanceof PDFRef && drawn.ref.toString() === onRef.toString();
+    },
+    lines(name) {
+      const [widget] = form.getField(name).acroField.getWidgets();
+      const index = widgetPageIndex(template, template.context.getObjectRef(widget.dict));
+      if (index < 0) throw new Error(`${name} is on no page of the blank form`);
+      return drawnText(draft.getPage(index)).map((line) => line.text);
     },
     texts(name) {
       const { drawn } = locate(name);

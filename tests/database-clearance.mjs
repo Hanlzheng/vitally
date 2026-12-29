@@ -476,7 +476,8 @@ test("volunteer clearance against real Supabase", async (t) => {
 // staff member, through the no-argument InitPlan helper
 // `vitally_policy.cleared_workspace_id()`. `people` is not gated, and neither
 // is `posted_updates` (049): it holds no case data, and its audience policy
-// lets an uncleared staff member read the updates addressed to them.
+// lets an uncleared staff member read the updates addressed to them. The same
+// goes for `update_deletions` (074), the record of a deleted update.
 
 const CASE_TABLES = Object.freeze([
   "admin_followups",
@@ -660,6 +661,12 @@ test("the read gate against real Supabase", async (t) => {
       assert.equal(updates.rows.length, 2, "posted_updates has its two policies");
       for (const row of updates.rows)
         assert.equal(row.qual.includes("cleared_workspace_id"), false, "posted_updates");
+      // 074: a delete record goes to the update's audience, cleared or not.
+      const deletions = await f.sql(
+        "select policyname,qual from pg_policies where schemaname='public' and tablename='update_deletions' and permissive='PERMISSIVE'",
+      );
+      assert.deepEqual(deletions.rows.map((row) => row.policyname), ["recent_update_deletions"]);
+      assert.equal(deletions.rows[0].qual.includes("cleared_workspace_id"), false, "update_deletions");
     });
 
     await t.test("the helper runs once per statement", async () => {
@@ -1226,7 +1233,9 @@ test("assignees must be cleared against real Supabase", async (t) => {
           "act_claim_review",
           "act_close_case",
           "act_escalate_contact",
-          "act_request_corrections",
+          // Gives the case back to its own reviewer (076), only when they are
+          // cleared and can review; otherwise it assigns nobody.
+          "act_resubmit_review",
           "act_withdraw",
           "hand_to_review",
           "set_default_followup",

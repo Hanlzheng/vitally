@@ -43,7 +43,7 @@ The database SHALL refuse any other stage. The moves along the chain SHALL be:
 | Send to review | Filing in progress | Pending review | the preparer |
 | Claim review | Pending review, no reviewer | Review in progress | a reviewer who did not prepare it |
 | Ask for corrections | Review in progress | Corrections in progress | the reviewer |
-| Resubmit | Corrections in progress | Pending review | the preparer |
+| Resubmit | Corrections in progress | Review in progress with the same reviewer, or Pending review when there is none who can take it (capability `review-and-corrections`) | the preparer |
 | Approve | Review in progress | Ready to exit | the reviewer |
 | Mark ready to e-file | Ready to exit | Ready to e-file | an admin |
 | Mark e-filed | Ready to e-file | E-filed, or Accepted when no e-filed return is left waiting | an admin |
@@ -88,6 +88,10 @@ Closing SHALL stay one move to Closed, by an admin, with a reason (see "A closed
 #### Scenario: Both on paper goes straight to Accepted
 - **WHEN** an admin marks a case at Ready to e-file as filed with both returns on paper
 - **THEN** the case is Accepted, with the staff name "Paper", and it never shows at E-filed
+
+#### Scenario: Resubmitting returns to the reviewer
+- **WHEN** the preparer resubmits a case at Corrections in progress whose reviewer is cleared and can review
+- **THEN** the case is at Review in progress with that reviewer
 
 ### Requirement: Screening starts when an admin first opens a case
 When a staff member with `admin` opens a case's page at Request sent while their window is on the office side, their window SHALL start screening for that case. It SHALL do this whether the case page was opened by its reference, the search, Follow-ups, the case pool or a reload. A list control that acts on a case without opening its page (for example Log contact on Follow-ups) SHALL NOT start screening. The window of a staff member without `admin` SHALL start nothing, and so SHALL a window on the Cases side, whatever its capabilities. When a staff member with `admin` switches from Cases to Office while a case at Request sent is open, their window SHALL start screening for it, as opening it there would. The start SHALL be sent once per case.
@@ -873,7 +877,7 @@ It SHALL have no undo. Only the case's own client SHALL be able to withdraw it, 
 
 At Draft the button SHALL not be offered. At Ready to exit, a Hold that came from Ready to exit, Ready to e-file and Rejected, the client SHALL have no Withdraw button. The button SHALL be replaced by "To withdraw now, contact PCDC." / "如需撤回，请联系 PCDC。". After the client contacts PCDC, an admin closes the case with reason `withdrawn`. At E-filed, Accepted and Closed, the client SHALL see neither the button nor the line.
 
-When the client withdraws a case at Filing in progress, Corrections in progress or Review in progress, an office follow-up with purpose `withdrawal_notice` SHALL open (capability `office-follow-up`). Follow-ups SHALL show it as "The client withdrew; tell <name> to stop work.", naming the case's preparer (or, at Review in progress, its reviewer). Withdrawing at any other stage SHALL open no follow-up.
+When the client withdraws a case at Filing in progress, Corrections in progress or Review in progress, an office follow-up with purpose `withdrawal_notice` SHALL open (capability `office-follow-up`). Follow-ups SHALL show it as "The client withdrew; tell <name> to stop work.", naming the case's preparer (or, at Review in progress, its reviewer). At Corrections in progress it SHALL name the preparer, although the case still has a reviewer. Withdrawing at any other stage SHALL open no follow-up.
 
 When an admin closes a case before filing with Close, an office follow-up with purpose `withdrawal_notice` SHALL open, because a reviewed return that hasn't been transmitted is left in TaxSlayer. Closing before filing means with reason `withdrawn` at Ready to exit or Ready to e-file, or with any reason at a Hold that came from Ready to exit. Follow-ups SHALL show it as:
 - "The client withdrew; make sure the return is not transmitted in TaxSlayer." for reason `withdrawn`;
@@ -915,6 +919,14 @@ Each notice SHALL stay open until someone resolves it, like any other follow-up.
 #### Scenario: Closed before the second filing
 - **WHEN** a case whose Pennsylvania return was accepted and federal return rejected is returned to signing, put on hold, and an admin closes the Hold with reason Dismissed
 - **THEN** the case is Closed, and Follow-ups shows "The case was closed after a return was filed; make sure the rejected return is not transmitted again in TaxSlayer." until the office resolves it
+
+#### Scenario: Withdrawing during corrections
+- **WHEN** a client withdraws a case at Corrections in progress whose preparer is Alex Rivera and whose reviewer is Morgan Lee
+- **THEN** Follow-ups shows "The client withdrew; tell Alex Rivera to stop work."
+
+#### Scenario: Withdrawing during review
+- **WHEN** a client withdraws a case at Review in progress whose reviewer is Morgan Lee
+- **THEN** Follow-ups shows "The client withdrew; tell Morgan Lee to stop work."
 
 ### Requirement: An admin closes unsigned cases at season end
 Follow-ups SHALL offer an admin **Close unsigned cases…** while Signing is the chosen type of work and at least one case is waiting for a signature. It SHALL list every case at Ready to exit and every Hold that came from Ready to exit, whatever its season. Otherwise the button SHALL NOT show. Volunteers SHALL NOT see it.

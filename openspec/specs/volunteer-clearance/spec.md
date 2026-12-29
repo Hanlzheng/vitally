@@ -117,7 +117,7 @@ Every SELECT policy that gives a `staff` member access to case data SHALL requir
 - filing_attempts, filing_notes, filing_returns;
 - preparation_participants, preparer_questionnaires, preparer_shaded_fields, reviewer_questionnaires, reviews.
 
-The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used as an uncorrelated subquery so it is evaluated once per statement. A client's access through the same policies SHALL NOT change. `people` SHALL NOT be gated, so an uncleared staff member still reads their own row and the other staff names. `posted_updates` holds no case data and SHALL NOT be gated by clearance: its audience policy (capability `posted-updates`) lets an uncleared staff member read the updates addressed to them.
+The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used as an uncorrelated subquery so it is evaluated once per statement. A client's access through the same policies SHALL NOT change. `people` SHALL NOT be gated, so an uncleared staff member still reads their own row and the other staff names. `posted_updates` holds no case data and SHALL NOT be gated by clearance: its audience policy (capability `posted-updates`) lets an uncleared staff member read the updates addressed to them. The same holds for `update_deletions`, the short record of a deleted update.
 
 #### Scenario: An uncleared staff member reads nothing
 - **WHEN** a staff member who is not cleared reads each of the 23 tables
@@ -141,7 +141,7 @@ The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used
 
 #### Scenario: Every case-data policy is gated
 - **WHEN** the database catalog is read
-- **THEN** every policy with a staff branch, except on `people` and `posted_updates`, calls `vitally_policy.cleared_workspace_id()`
+- **THEN** every policy with a staff branch, except on `people`, `posted_updates` and `update_deletions`, calls `vitally_policy.cleared_workspace_id()`
 
 #### Scenario: Evaluated once per statement
 - **WHEN** a cleared staff member reads many rows of `cases` in one statement
@@ -313,7 +313,7 @@ The staff screens SHALL decide which of the signed-in staff member's own buttons
 ### Requirement: Staff assign work only to a cleared person
 When a staff member's action puts another person on a case, a follow-up or a help request that the system did not choose, the database SHALL refuse the action with `INELIGIBLE` if that person is not cleared. Nothing SHALL be written, and no receipt SHALL be stored. Any picker that offers people for such an assignment SHALL list only cleared people.
 
-Work the system assigns to the workspace's default follow-up person SHALL never be refused because that person is not cleared, whether a staff member's action or a client's triggers it. This covers escalating a document request, approving a review, closing a case and a client's withdrawal. Claiming preparation, a review or a help request puts the caller on the work, and the caller is already checked.
+Work the system assigns to the workspace's default follow-up person SHALL never be refused because that person is not cleared, whether a staff member's action or a client's triggers it. This covers escalating a document request, approving a review, closing a case and a client's withdrawal. Claiming preparation, a review or a help request puts the caller on the work, and the caller is already checked. Resubmitting corrections gives the case back to its reviewer only if they are cleared and can review; otherwise it assigns nobody, and SHALL NOT be refused for that reason.
 
 Filters SHALL keep listing people by `people.capabilities`. An admin's assignment of a case's preparer or reviewer SHALL also require the assignee's effective capabilities to include `prepare` or `review` respectively, and its picker SHALL apply the same rule.
 
@@ -322,7 +322,8 @@ The functions that write a case's preparer or reviewer, a follow-up's or help re
 - `act_assign_case`: the person an admin chose, checked with `require_cleared_assignee`;
 - `act_escalate_contact`, `act_approve_review`, `act_close_case` and `act_withdraw`: the default follow-up person;
 - `set_default_followup`: the roster command;
-- `hand_to_review` and `act_request_corrections`, which clear the reviewer.
+- `act_resubmit_review`: the case's own reviewer, checked for clearance and effective `review`;
+- `hand_to_review`, which clears the reviewer.
 
 A new function that assigns work SHALL be added to that list together with this check.
 
@@ -345,6 +346,10 @@ A new function that assigns work SHALL be added to that list together with this 
 #### Scenario: A staff assignment to someone uncleared
 - **WHEN** an admin assigns or reassigns a case's preparer to a person who has the Preparer role but is not cleared
 - **THEN** it is refused with `INELIGIBLE`, nothing is written, no receipt is stored, and the picker offered no such person
+
+#### Scenario: A reviewer who is no longer cleared
+- **WHEN** a preparer resubmits a case whose reviewer is not cleared
+- **THEN** the resubmission succeeds, and the case is at Pending review with no reviewer
 
 ### Requirement: The migration removes unsupported roles from people with no sign-in, and refuses otherwise
 Before adding the role check, the migration SHALL find every current-season roster entry with a role that its confirmed certificates do not support. If any such entry belongs to a person with a linked account, the migration SHALL stop with SQLSTATE VT008 and the count, and change nothing. Otherwise it SHALL remove the unsupported roles from those entries, and keep their certificates and every other field. It SHALL NOT unassign any case, follow-up or help request. It SHALL give every existing roster entry `is_new` false and no photo ID check.
@@ -484,7 +489,7 @@ A drawer, dialog or Add a case page whose action needs an effective capability t
 - **THEN** the office case page stays, the switch appears with Office pressed, the Overview shows "You're preparing this case — switch to Cases", and pressing Switch to Cases shows the preparation form
 
 ### Requirement: Dialogs on the roster ceiling keep their submit
-A dialog whose RPC checks only the workspace admin answer (a site coordinator, or the Admin role this season), or only that the caller is staff (Notifications), SHALL NOT be replaced when effective capabilities change. These are the volunteer drawer, Send invitation, Cancel invitation, Deactivate account, Who has read it, Unpublish, Delete draft, Change the SIDN and Notifications.
+A dialog whose RPC checks only the workspace admin answer (a site coordinator, or the Admin role this season), or only that the caller is staff (Notifications), SHALL NOT be replaced when effective capabilities change. These are the volunteer drawer, Send invitation, Cancel invitation, Deactivate account, Who has read it, Unpublish, Publish again, Delete (a draft or an update), Change the SIDN and Notifications.
 
 #### Scenario: A ceiling drawer is not replaced
 - **WHEN** a cleared site coordinator has the volunteer drawer open, loses the Admin role, and the window re-reads its clearance

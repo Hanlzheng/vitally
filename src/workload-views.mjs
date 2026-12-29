@@ -80,6 +80,7 @@ function toggle(id, name, expanded) {
 
 const SLOT_LABEL = Object.freeze({ preparer: "Preparer", reviewer: "Reviewer" });
 const SLOT_NEEDS_WORD = Object.freeze({ preparer: "prepare", reviewer: "review" });
+const WAITING_FOR_CORRECTIONS = "Reviewer, waiting for corrections";
 const WAITING_LABEL = Object.freeze({ preparer: "Needs a preparer", reviewer: "Needs a reviewer" });
 
 function caseItem(record, { slotText, stalled = false, roleRemoved = false, action, slot }) {
@@ -142,9 +143,10 @@ function volunteerRows(row, expanded) {
     row.preparing,
   )}${cell("review", row.review)}${cell("waiting", row.waiting)}${cell("stalled", row.stalled)}${cell("hours", formatHours(row.minutes ?? 0))}</tr>`;
   if (!open) return line;
-  const items = (row.cases ?? []).map(({ record, slot, stalled, roleRemoved }) =>
-    caseItem(record, { slotText: SLOT_LABEL[slot] ?? slot, stalled, roleRemoved, action: "Reassign", slot }),
-  );
+  const items = (row.cases ?? []).map(({ record, slot, stalled, roleRemoved, waiting }) => {
+    const slotText = waiting ? WAITING_FOR_CORRECTIONS : (SLOT_LABEL[slot] ?? slot);
+    return caseItem(record, { slotText, stalled, roleRemoved, action: "Reassign", slot });
+  });
   return `${line}${casesRow(row.id, items, "No open cases.")}`;
 }
 

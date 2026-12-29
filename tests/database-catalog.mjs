@@ -24,6 +24,7 @@ import { openDatabase } from "../tools/admin/database.mjs";
 // viewer policies (shifts and schedule_settings). update_reads has none.
 // 072 (add-pause-service, design D2): one restrictive paused_gate SELECT
 // policy on every table authenticated reads, except workspaces and memberships.
+// 074 adds update_deletions' two: who reads a delete record, and its paused_gate.
 const PAUSED_GATE_TABLES = Object.freeze([
   "accounts",
   "admin_followups",
@@ -57,6 +58,7 @@ const PAUSED_GATE_TABLES = Object.freeze([
   "roster_entries",
   "schedule_settings",
   "shifts",
+  "update_deletions",
   "volunteer_profiles",
 ]);
 const POLICIES = Object.freeze([
@@ -94,6 +96,7 @@ const POLICIES = Object.freeze([
   ["roster_entries", "admin_roster_entries"],
   ["schedule_settings", "viewer_schedule_settings"],
   ["shifts", "viewer_shifts"],
+  ["update_deletions", "recent_update_deletions"],
   ["volunteer_profiles", "admin_volunteer_profiles"],
   ["workspaces", "member_workspace"],
   ...PAUSED_GATE_TABLES.map((table) => [table, "paused_gate"]),
@@ -392,12 +395,13 @@ test("the catalog after the sample-case tools and presenter access are removed",
         act_claim_review: ["vitally_apply_action", "v_person=vitally_private.check_authority("],
         act_close_case: ["act_close_case", "vitally_private.can_be_default_followup("],
         act_escalate_contact: ["act_escalate_contact", "vitally_private.can_be_default_followup("],
+        act_resubmit_review: ["act_resubmit_review", "vitally_private.cleared("],
         act_withdraw: ["act_withdraw", "vitally_private.can_be_default_followup("],
         set_default_followup: ["set_default_followup", "vitally_private.can_be_default_followup("],
       });
       // These take work away, or give it to the site coordinator who starts
       // the season, under the workspace lock that Save also takes.
-      const NOT_GIVING = ["act_request_corrections", "hand_to_review", "vitally_start_next_season"];
+      const NOT_GIVING = ["hand_to_review", "vitally_start_next_season"];
       const { rows } = await sql(
         `select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid=p.pronamespace
           where n.nspname in ('vitally_private','public') and p.prokind='f'
