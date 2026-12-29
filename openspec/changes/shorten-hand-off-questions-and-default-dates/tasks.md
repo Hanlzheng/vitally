@@ -7,10 +7,10 @@
 
 ## 2. Labels
 
-- [ ] 2.1 The form labels and the signing option (D5)
-- [ ] 2.2 The read-only answers and the submission comparison (D6)
-- [ ] 2.3 The five refusals that no longer match their question, with a test (D7)
-- [ ] 2.4 Update the tests and the `empty-states` fixture; search for leftovers (D8)
+- [x] 2.1 The form labels and the signing option (D5)
+- [x] 2.2 The read-only answers and the submission comparison (D6)
+- [x] 2.3 The five refusals that no longer match their question, with a test (D7)
+- [x] 2.4 Update the tests and the `empty-states` fixture; search for leftovers (D8)
 
 ## 3. Story and docs
 
