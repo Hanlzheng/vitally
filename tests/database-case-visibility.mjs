@@ -1,0 +1,652 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomInt, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createDatabaseFixture, PREPARER, REVIEWER, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
+import { openDatabase } from "../tools/admin/database.mjs";
+
+// OpenSpec change limit-case-visibility (#162), migration 077: the five read
+// functions that return named fields only, the helpers that say whose case is
+// whose, and the signals that tell open windows to read again. 077 only adds:
+// nothing here narrows a read yet.
+
+const names = JSON.parse(await readFile(new URL("./fixtures/name-search.json", import.meta.url), "utf8"));
+const one = async (f, text, values) => (await f.sql(text, values)).rows[0];
+const keysOf = (value) => Object.keys(value).sort();
+const millis = (value) => new Date(value).getTime();
+const refusal = ({ error }) => error && { code: error.code, message: error.message, details: error.details, hint: error.hint };
+const ok = async (promise) => {
+  const { data, error } = await promise;
+  assert.equal(error, null, `${error?.code} ${error?.message}`);
+  return data;
+};
+const refused = async (promise, message, label) => {
+  const { data, error } = await promise;
+  assert.equal(data, null, label);
+  assert.equal(error?.message, message, label);
+};
+const waiting = (client) => client.rpc("vitally_waiting_cases");
+const chase = (client) => client.rpc("vitally_documents_waiting");
+const help = (client) => client.rpc("vitally_open_help_requests");
+const find = (client, name) => client.rpc("vitally_find_client", { p_name: name });
+const documents = (client, caseId) => client.rpc("vitally_client_documents", { p_case_id: caseId });
+const entryOf = (list, caseId) => list.find((entry) => entry.caseId === caseId);
+
+const REFERENCE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const reference = () => {
+  const four = () => Array.from({ length: 4 }, () => REFERENCE_CHARS[randomInt(REFERENCE_CHARS.length)]).join("");
+  return `VT-${four()}-${four()}`;
+};
+const addAnswers = (f, caseId, answers) =>
+  f.sql("update public.cases set answers=answers||$2::jsonb where id=$1", [caseId, JSON.stringify(answers)]);
+const rename = (f, caseId, first, last) => addAnswers(f, caseId, { tp_first_name: first, tp_last_name: last });
+// A submitted office-entered case written directly, for tests that need many
+// cases or a name of their own and no history.
+async function quickCase(f, { first = null, last = null, stage = "received" } = {}) {
+  const { id } = await one(
+    f,
+    `insert into public.cases(reference,workspace_id,origin,created_by_user_id,created_by_person_id)
+      values($1,$2,'assisted',$3,$4) returning id`,
+    [reference(), f.workspaceId, f.siteCoordinatorUserId, f.siteCoordinatorId],
+  );
+  await rename(f, id, first, last);
+  await f.sql("update public.cases set stage=$2 where id=$1", [id, stage]);
+  return id;
+}
+const askFor = (f, caseId, titles, client = f.siteCoordinator) =>
+  f.act(client, caseId, "REQUEST_DOCUMENTS_AT_INTAKE", {
+    requests: titles.map((title) => ({ title, message: `Please bring the ${title}.` })),
+  });
+// An office-entered case waiting for a preparer, then for the named documents.
+async function officeCase(f, client = f.siteCoordinator) {
+  const { caseId } = await f.draftCase(client, { mode: "assisted" });
+  await f.act(client, caseId, "SUBMIT", { confirmed: true });
+  await f.act(client, caseId, "VERIFY_INTAKE", { checks: await f.checksFor(caseId) });
+  return caseId;
+}
+const officeWaiting = async (f, titles, client = f.siteCoordinator) => {
+  const caseId = await officeCase(f, client);
+  await askFor(f, caseId, titles, client);
+  return caseId;
+};
+const requestId = async (f, caseId, title) =>
+  (await one(f, "select id from public.document_requests where case_id=$1 and title=$2", [caseId, title])).id;
+const eventTime = async (f, caseId, action) =>
+  millis(
+    (
+      await one(f, "select max(created_at) as at from public.case_events where case_id=$1 and action=$2", [caseId, action])
+    ).at,
+  );
+const setPhones = (f, caseId, phone, spousePhone = null) =>
+  f.sql(
+    `insert into public.case_contacts(workspace_id,case_id,phone,spouse_phone,best_contact_time,best_contact_note)
+      values($1,$2,$3,$4,array['weekday_evening'],'After 6 pm.')
+      on conflict(case_id) do update set phone=excluded.phone,spouse_phone=excluded.spouse_phone,
+       best_contact_time=excluded.best_contact_time,best_contact_note=excluded.best_contact_note`,
+    [f.workspaceId, caseId, phone, spousePhone],
+  );
+const helpItem = async (f, caseId, title = "Help with the forms") =>
+  (
+    await one(
+      f,
+      `insert into public.assistance_items(workspace_id,case_id,title,status,revision,language,contact_preference)
+        values($1,$2,$3,'open',1,'Cantonese','Call after 5, (215) 555-0123') returning id`,
+      [f.workspaceId, caseId, title],
+    )
+  ).id;
+const starterLabel = async (f) =>
+  (await one(f, "select id from public.case_labels where workspace_id=$1 order by name limit 1", [f.workspaceId])).id;
+const assign = (f, caseId, slot, personId, expectedHolderId) =>
+  f.act(f.siteCoordinator, caseId, "ASSIGN_CASE", { slot, personId, expectedHolderId });
+// One statement as a signed-in account, in a transaction that is rolled back.
+async function asUser(f, userId, text) {
+  await f.sql("begin");
+  try {
+    await f.sql("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: userId, role: "authenticated" }),
+    ]);
+    await f.sql("set local role authenticated");
+    return (await f.sql(text)).rows;
+  } finally {
+    await f.sql("rollback");
+  }
+}
+// The people a step signals, each once: null is everyone.
+const targets = (...people) => people.map((id) => id ?? "everyone").sort();
+async function signalsOf(f, step) {
+  const { id: before } = await one(
+    f,
+    "select coalesce(max(id),0)::text as id from public.case_access_signals where workspace_id=$1",
+    [f.workspaceId],
+  );
+  await step();
+  const { rows } = await f.sql(
+    "select distinct person_id from public.case_access_signals where workspace_id=$1 and id>$2",
+    [f.workspaceId, before],
+  );
+  return targets(...rows.map((row) => row.person_id));
+}
+
+test("case visibility: the read functions, the helpers and the signals", async (t) => {
+  const f = await createDatabaseFixture();
+  try {
+    await f.setClientDocumentsLink();
+    const preparer2 = await f.staff({ key: "cv_preparer", name: "Jordan Park", capabilities: ["prepare"] });
+    const reviewer2 = await f.staff({ key: "cv_reviewer", name: "Alex Chen", capabilities: ["review"] });
+    const greeter = await f.staff({ key: "cv_greeter", name: "Casey Rivera", capabilities: [] });
+    const coordinator = await f.staff({
+      key: "cv_coordinator",
+      name: "Morgan Lee",
+      capabilities: ["prepare"],
+      siteCoordinator: true,
+    });
+    const uncleared = await f.staff({ key: "cv_uncleared", name: "Quinn Harlow", capabilities: ["prepare"], cleared: false });
+
+    const ready = await f.readyCase();
+    const handed = await f.preparedCase();
+    const foreignReady = await officeCase(f, f.foreignStaff);
+    const foreign = await officeWaiting(f, ["Photo ID"], f.foreignStaff);
+
+    await t.test("the waiting list holds exactly the named fields, by role", async () => {
+      await addAnswers(f, ready, { addr_street: "417 Fictional Lane", extra_id: "000-12-3456" });
+      await setPhones(f, ready, "2155550187", "2155550188");
+      const labelId = await starterLabel(f);
+      await ok(f.setCaseLabel(f.siteCoordinator, ready, labelId, true));
+
+      const mine = await ok(waiting(f.preparer));
+      const entry = entryOf(mine, ready);
+      const common = ["answers", "caseId", "clientNumber", "labelIds", "queue", "revision", "waitingSince"];
+      assert.deepEqual(keysOf(entry), common);
+      assert.deepEqual(keysOf(entry.answers), [
+        "language", "language_also", "language_also_other", "language_other", "service", "tp_first_name", "tp_last_name",
+      ]);
+      const row = await one(f, "select reference,revision::int,client_number,answers from public.cases where id=$1", [ready]);
+      assert.equal(entry.queue, "preparation");
+      assert.equal(entry.revision, row.revision);
+      assert.equal(entry.clientNumber, row.client_number);
+      for (const [key, value] of Object.entries(entry.answers)) assert.deepEqual(value, row.answers[key] ?? null, key);
+      assert.deepEqual(entry.labelIds, [labelId]);
+      const text = JSON.stringify(mine);
+      for (const hidden of ["2155550187", "2155550188", "417 Fictional Lane", "000-12-3456", row.answers.hh[0].first_name, row.reference])
+        assert.equal(text.includes(hidden), false, hidden);
+      // Preparation only, and nothing of another workspace.
+      assert.ok(mine.every((item) => item.queue === "preparation"));
+      assert.equal(entryOf(mine, foreignReady), undefined);
+      await ok(f.setCaseLabel(f.siteCoordinator, ready, labelId, false));
+      assert.deepEqual(entryOf(await ok(waiting(f.preparer)), ready).labelIds, []);
+
+      const both = await ok(waiting(f.reviewer));
+      assert.deepEqual(keysOf(entryOf(both, ready)), common);
+      const review = entryOf(both, handed);
+      assert.deepEqual(keysOf(review), [...common, "preparerName"].sort());
+      assert.equal(review.queue, "review");
+      assert.equal(review.preparerName, "Taylor Brooks");
+    });
+
+    await t.test("the waiting list leaves out a case the reviewer once prepared", async () => {
+      const caseId = await f.readyCase();
+      await f.act(reviewer2.client, caseId, "CLAIM_PREPARATION", {});
+      await assign(f, caseId, "preparer", f.preparerId, reviewer2.personId);
+      await f.act(f.preparer, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER });
+      assert.equal(entryOf(await ok(waiting(reviewer2.client)), caseId), undefined);
+      assert.ok(entryOf(await ok(waiting(f.reviewer)), caseId));
+    });
+
+    await t.test("waiting counts from the move that put the case in the list", async () => {
+      const since = async (client, caseId) => millis(entryOf(await ok(waiting(client)), caseId).waitingSince);
+      const verified = await eventTime(f, ready, "VERIFY_INTAKE");
+      assert.equal(await since(f.preparer, ready), verified);
+      await f.act(f.siteCoordinator, ready, "REMIND", {});
+      assert.equal(await since(f.preparer, ready), verified, "a reminder does not restart it");
+
+      const caseId = await officeWaiting(f, ["W-2"]);
+      const id = await requestId(f, caseId, "W-2");
+      await f.act(f.intaker, caseId, "RECORD_DOCUMENT_RESPONSE", { requestId: id });
+      await f.act(f.siteCoordinator, caseId, "VERIFY_DOCUMENT", { requestId: id });
+      const returned = await eventTime(f, caseId, "VERIFY_DOCUMENT");
+      assert.ok(returned > (await eventTime(f, caseId, "VERIFY_INTAKE")));
+      assert.equal(await since(f.preparer, caseId), returned);
+
+      assert.equal(await since(f.reviewer, handed), await eventTime(f, handed, "SUBMIT_REVIEW"));
+    });
+
+    await t.test("a resubmitted case whose reviewer can't take it waits from the resubmission", async () => {
+      const caseId = await f.preparedCase();
+      await f.act(reviewer2.client, caseId, "CLAIM_REVIEW", {});
+      await f.act(reviewer2.client, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+      await f.clearStaff(reviewer2.personId, []);
+      try {
+        assert.deepEqual(
+          await signalsOf(f, () =>
+            f.act(f.preparer, caseId, "RESUBMIT_REVIEW", { questionnaire: PREPARER, resolution: "Corrected." }),
+          ),
+          targets(null, reviewer2.personId),
+        );
+      } finally {
+        await f.clearStaff(reviewer2.personId, ["review"]);
+      }
+      const entry = entryOf(await ok(waiting(f.reviewer)), caseId);
+      assert.equal(millis(entry.waitingSince), await eventTime(f, caseId, "RESUBMIT_REVIEW"));
+    });
+
+    await t.test("the client search gives nameMatches' verdict on every fixture row", async () => {
+      const caseId = await quickCase(f);
+      for (const { first, last, query, matches } of names) {
+        const label = `${first} ${last}: ${query}`;
+        const { verdict } = await one(f, "select vitally_private.name_matches($1,$2,$3) as verdict", [first, last, query]);
+        assert.equal(verdict, matches, label);
+        await rename(f, caseId, first, last);
+        if ([...query].length < 2) await refused(find(f.intaker, query), "VALIDATION", label);
+        else assert.equal((await ok(find(f.intaker, query))).clients.some((client) => client.caseId === caseId), matches, label);
+      }
+      for (const short of [null, "", " ", "g", "g ", " g ", "　g"])
+        await refused(find(f.intaker, short), "VALIDATION", JSON.stringify(short));
+      await f.sql("delete from public.cases where id=$1", [caseId]);
+    });
+
+    await t.test("the client search holds exactly the named fields and at most twenty clients", async () => {
+      const caseId = await quickCase(f, { first: "José", last: "García", stage: "screening" });
+      const found = await ok(find(f.intaker, "garc"));
+      assert.deepEqual(keysOf(found), ["clients", "more"]);
+      assert.equal(found.more, false);
+      const { client_number: clientNumber } = await one(f, "select client_number from public.cases where id=$1", [caseId]);
+      assert.deepEqual(found.clients, [{ caseId, clientNumber, firstName: "José", lastName: "García", stage: "screening" }]);
+
+      // Not a draft, and not another workspace's.
+      const { caseId: draft } = await f.draftCase(f.applicantB);
+      await rename(f, draft, "Zephyrine", "Draftsman");
+      await rename(f, foreign, "Zephyrine", "Foreigner");
+      assert.deepEqual(await ok(find(f.intaker, "zephyrine")), { clients: [], more: false });
+
+      for (let i = 0; i < 20; i += 1) await quickCase(f, { first: "Twenty", last: "Matches" });
+      const twenty = await ok(find(f.intaker, "twenty"));
+      assert.equal(twenty.clients.length, 20);
+      assert.equal(twenty.more, false);
+      await quickCase(f, { first: "Twenty", last: "Matches" });
+      const more = await ok(find(f.intaker, "twenty"));
+      assert.equal(more.clients.length, 20);
+      assert.equal(more.more, true);
+    });
+
+    await t.test("a client's documents hold exactly the named fields", async () => {
+      const caseId = await officeWaiting(f, ["W-2", "Photo ID", "Form 1098-T"]);
+      await rename(f, caseId, "Lena", "Ortiz");
+      await f.act(f.intaker, caseId, "RECORD_DOCUMENT_RESPONSE", { requestId: await requestId(f, caseId, "W-2") });
+      const { requests, received, ...plain } = await ok(documents(f.intaker, caseId));
+      const row = await one(f, "select revision::int,client_number from public.cases where id=$1", [caseId]);
+      assert.deepEqual(plain, {
+        caseId, revision: row.revision, clientNumber: row.client_number, firstName: "Lena", lastName: "Ortiz",
+        stage: "awaiting_documents", holdOrigin: null, hasAccount: false,
+      });
+      assert.deepEqual(requests.map((item) => item.title).sort(), ["Form 1098-T", "Photo ID"]);
+      assert.deepEqual(requests.find((item) => item.title === "Photo ID"), {
+        id: await requestId(f, caseId, "Photo ID"), title: "Photo ID", message: "Please bring the Photo ID.",
+      });
+      assert.equal(received.length, 1);
+      assert.deepEqual(keysOf(received[0]), ["name", "receivedAt", "requestTitle"]);
+      assert.equal(received[0].name, "Received by PCDC office");
+      assert.equal(received[0].requestTitle, "W-2");
+      const stored = await one(f, "select created_at from public.documents where case_id=$1", [caseId]);
+      assert.equal(millis(received[0].receivedAt), millis(stored.created_at));
+
+      // A client's own document, on a Hold that came from the documents.
+      const own = await f.readyCase();
+      await askFor(f, own, ["W-2", "Photo ID"]);
+      await f.act(f.applicantA, own, "RESPOND_DOCUMENT", { requestId: await requestId(f, own, "W-2") });
+      await f.act(f.siteCoordinator, own, "PUT_ON_HOLD", { confirmed: true });
+      const theirs = await ok(documents(f.intaker, own));
+      assert.equal(theirs.hasAccount, true);
+      assert.equal(theirs.stage, "on_hold");
+      assert.equal(theirs.holdOrigin, "awaiting_documents");
+      assert.deepEqual(theirs.received.map((item) => item.name), ["OneDrive upload reported"]);
+    });
+
+    await t.test("a client's documents: a draft, another workspace's case and an unknown id answer alike", async () => {
+      const { caseId: draft } = await f.draftCase(f.applicantB);
+      const unknown = refusal(await documents(f.intaker, randomUUID()));
+      assert.equal(unknown.code, "VT002");
+      assert.equal(unknown.message, "NOT_FOUND");
+      for (const id of [draft, foreign]) assert.deepEqual(refusal(await documents(f.intaker, id)), unknown);
+      await refused(documents(f.intaker, null), "VALIDATION");
+    });
+
+    await t.test("clients waiting for documents: exactly the named fields, longest wait first", async () => {
+      const office = await officeWaiting(f, ["Photo ID", "W-2"]);
+      await rename(f, office, "Lena", "Ortiz");
+      const [oldest, newer] = [await requestId(f, office, "W-2"), await requestId(f, office, "Photo ID")];
+      await f.sql("update public.document_requests set created_at=now()-interval '6 days' where id=$1", [oldest]);
+      await setPhones(f, office, "2155550141", "2155550142");
+      await addAnswers(f, office, { addr_street: "9 Sample Court" });
+      const account = await f.readyCase();
+      await askFor(f, account, ["Photo ID"]);
+      // Not in the list: on Hold, everything received, in preparation.
+      const held = await officeWaiting(f, ["Photo ID"]);
+      await f.act(f.siteCoordinator, held, "PUT_ON_HOLD", { confirmed: true });
+      const arrived = await officeWaiting(f, ["Photo ID"]);
+      await f.act(f.intaker, arrived, "RECORD_DOCUMENT_RESPONSE", {});
+      const preparing = await f.assistedCase();
+
+      const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+      // The Intaker's is logged last but happened first.
+      await f.logContact(f.siteCoordinator, office, {
+        ...SAMPLE_CONTACT(), contactedAt: hoursAgo(1), method: "text", outcome: "sent", note: "Someone else's note.",
+      });
+      const mine = await f.logContact(f.intaker, office, {
+        ...SAMPLE_CONTACT(), contactedAt: hoursAgo(2), purpose: "request_documents", outcome: "no_answer", note: "My own note.",
+      });
+
+      const list = await ok(chase(f.intaker));
+      for (const id of [held, arrived, preparing, foreign, ready]) assert.equal(entryOf(list, id), undefined);
+      assert.ok(list.findIndex((item) => item.caseId === office) < list.findIndex((item) => item.caseId === account));
+      const since = list.map((item) => millis(item.waitingSince));
+      assert.deepEqual(since, since.toSorted((a, b) => a - b));
+      assert.equal(entryOf(list, account).hasAccount, true);
+      assert.equal(entryOf(list, account).lastContact, null);
+      assert.deepEqual(entryOf(list, account).myContacts, []);
+
+      const entry = entryOf(list, office);
+      assert.deepEqual(keysOf(entry), [
+        "answers", "caseId", "clientNumber", "contact", "hasAccount", "lastContact", "missing", "myContacts", "revision", "waitingSince",
+      ]);
+      assert.deepEqual(keysOf(entry.answers), [
+        "language", "language_also", "language_also_other", "language_other", "tp_first_name", "tp_last_name",
+      ]);
+      assert.equal(entry.hasAccount, false);
+      assert.deepEqual(entry.missing, ["W-2", "Photo ID"]);
+      assert.deepEqual(entry.contact, { phone: "2155550141", bestContactTime: ["weekday_evening"], bestContactNote: "After 6 pm." });
+      assert.deepEqual(keysOf(entry.lastContact), ["contactedAt", "direction", "loggedByName", "method", "outcome"]);
+      assert.equal(entry.lastContact.loggedByName, "Avery Lin");
+      assert.equal(entry.lastContact.method, "text");
+      assert.equal(entry.lastContact.outcome, "sent");
+      assert.equal(entry.myContacts.length, 1);
+      assert.deepEqual(keysOf(entry.myContacts[0]), [
+        "contactedAt", "direction", "editedAt", "id", "method", "note", "otherName", "outcome", "purpose", "revision", "withWhom",
+      ]);
+      assert.equal(entry.myContacts[0].id, mine.contactId);
+      assert.equal(entry.myContacts[0].note, "My own note.");
+      const text = JSON.stringify(list);
+      for (const hidden of ["2155550142", "9 Sample Court", "Someone else's note."]) assert.equal(text.includes(hidden), false, hidden);
+
+      // Neither a contact nor another document restarts the wait.
+      const asked = await one(f, "select created_at from public.document_requests where id=$1", [oldest]);
+      assert.equal(millis(entry.waitingSince), millis(asked.created_at));
+      await f.logContact(f.intaker, office, { ...SAMPLE_CONTACT(), outcome: "left_voicemail" });
+      await f.act(f.intaker, office, "RECORD_DOCUMENT_RESPONSE", { requestId: newer });
+      const after = entryOf(await ok(chase(f.intaker)), office);
+      assert.equal(after.waitingSince, entry.waitingSince);
+      assert.deepEqual(after.missing, ["W-2"]);
+      assert.equal(after.lastContact.loggedByName, "Rowan Price");
+      assert.equal(after.myContacts.length, 2);
+    });
+
+    await t.test("open help requests hold exactly the named fields", async () => {
+      const { itemId, caseId } = await f.seedAssistance();
+      const alone = await helpItem(f, null, "Translate a letter");
+      const taken = await helpItem(f, caseId, "Already taken");
+      await f.actAssistance(f.siteCoordinator, taken, "CLAIM", "");
+      const list = await ok(help(f.intaker));
+      assert.equal(list.some((item) => item.id === taken), false);
+      const named = list.find((item) => item.id === itemId);
+      const keys = ["clientNumber", "firstName", "id", "language", "lastName", "revision", "title", "waitingSince"];
+      assert.deepEqual(keysOf(named), keys);
+      const row = await one(f, "select client_number,answers from public.cases where id=$1", [caseId]);
+      assert.equal(named.clientNumber, row.client_number);
+      assert.equal(named.firstName, row.answers.tp_first_name);
+      assert.equal(named.lastName, row.answers.tp_last_name);
+      assert.equal(named.revision, 1);
+      const nobody = list.find((item) => item.id === alone);
+      assert.deepEqual(keysOf(nobody), keys);
+      assert.deepEqual([nobody.clientNumber, nobody.firstName, nobody.lastName], [null, null, null]);
+      const text = JSON.stringify(list);
+      for (const hidden of ["555-0123", f.sampleAssistance.contactPreference, caseId]) assert.equal(text.includes(hidden), false, hidden);
+    });
+
+    await t.test("each function refuses who can't use it: capability, clearance, pause", async () => {
+      const readers = [
+        ["waiting", waiting, f.preparer, [greeter.client, f.intaker, f.applicantA]],
+        ["find", (client) => find(client, "garcia"), f.intaker, [f.preparer, f.reviewer, greeter.client, f.applicantA]],
+        ["documents", (client) => documents(client, handed), f.intaker, [f.preparer, f.reviewer, greeter.client, f.applicantA]],
+        ["chase", chase, f.intaker, [f.preparer, f.reviewer, greeter.client, f.applicantA]],
+        ["help", help, f.intaker, [f.preparer, f.reviewer, greeter.client, f.applicantA]],
+      ];
+      for (const [name, read, allowed, others] of readers) {
+        await ok(read(allowed));
+        for (const client of others) await refused(read(client), "FORBIDDEN", name);
+        await refused(read(uncleared.client), "NOT_CLEARED", name);
+      }
+      await f.sql("update public.workspaces set paused_at=now() where id=$1", [f.workspaceId]);
+      try {
+        for (const [name, read, allowed] of readers) await refused(read(allowed), "PAUSED", name);
+      } finally {
+        await f.sql("update public.workspaces set paused_at=null where id=$1", [f.workspaceId]);
+      }
+    });
+
+    await t.test("signals: a case enters, changes in and leaves a waiting list", async () => {
+      const everyone = targets(null);
+      const { caseId } = await f.draftCase(f.applicantA);
+      await f.act(f.applicantA, caseId, "SUBMIT", { confirmed: true });
+      assert.deepEqual(await signalsOf(f, () => f.act(f.siteCoordinator, caseId, "START_SCREENING", {})), [], "not waiting yet");
+      const checks = await f.checksFor(caseId);
+      assert.deepEqual(await signalsOf(f, () => f.act(f.siteCoordinator, caseId, "VERIFY_INTAKE", { checks })), everyone, "enters");
+      const labelId = await starterLabel(f);
+      const setLabel = (on) => signalsOf(f, () => ok(f.setCaseLabel(f.siteCoordinator, caseId, labelId, on)));
+      assert.deepEqual(await setLabel(true), everyone, "a label on a waiting case");
+      assert.deepEqual(await signalsOf(f, () => f.act(f.siteCoordinator, caseId, "REMIND", {})), everyone, "a new revision");
+      assert.deepEqual(await signalsOf(f, () => f.act(f.preparer, caseId, "CLAIM_PREPARATION", {})), everyone, "claimed");
+      assert.deepEqual(await setLabel(false), [], "a label on a case in preparation");
+      assert.deepEqual(
+        await signalsOf(f, () => assign(f, caseId, "preparer", preparer2.personId, f.preparerId)),
+        targets(f.preparerId),
+        "reassigned preparer",
+      );
+      assert.deepEqual(
+        await signalsOf(f, () => f.act(preparer2.client, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER })),
+        everyone,
+        "sent to review",
+      );
+      assert.deepEqual(await signalsOf(f, () => f.act(f.reviewer, caseId, "CLAIM_REVIEW", {})), everyone, "review claimed");
+      assert.deepEqual(
+        await signalsOf(f, () => assign(f, caseId, "reviewer", reviewer2.personId, f.reviewerId)),
+        targets(f.reviewerId),
+        "reassigned reviewer",
+      );
+      const assigned = await f.readyCase();
+      assert.deepEqual(await signalsOf(f, () => assign(f, assigned, "preparer", f.preparerId, null)), everyone, "assigned");
+      assert.deepEqual(
+        await signalsOf(f, () => f.act(f.preparer, assigned, "REQUEST_DOCUMENT", f.sampleRequest)),
+        [],
+        "a document asked for in preparation",
+      );
+      assert.deepEqual(await signalsOf(f, () => setPhones(f, assigned, "2155550172")), [], "a phone in preparation");
+      assert.deepEqual(await signalsOf(f, () => f.logContact(f.preparer, assigned, SAMPLE_CONTACT())), [], "a contact in preparation");
+      assert.deepEqual(await signalsOf(f, () => f.sql("delete from public.cases where id=$1", [ready])), [], "a deleted case");
+    });
+
+    await t.test("signals: a help request opens, is claimed and is resolved", async () => {
+      let itemId;
+      assert.deepEqual(await signalsOf(f, async () => (itemId = await helpItem(f, null))), targets(null));
+      assert.deepEqual(await signalsOf(f, () => f.actAssistance(f.intaker, itemId, "CLAIM", "")), targets(null));
+      assert.deepEqual(await signalsOf(f, () => f.actAssistance(f.intaker, itemId, "RESOLVE", "Done.")), targets(f.intakerId));
+    });
+
+    await t.test("signals: everything the list of clients waiting for documents shows", async () => {
+      const everyone = targets(null);
+      const caseId = await officeCase(f);
+      assert.deepEqual(await signalsOf(f, () => askFor(f, caseId, ["W-2"])), everyone, "enters");
+      assert.deepEqual(await signalsOf(f, () => askFor(f, caseId, ["Photo ID"])), everyone, "asked for another");
+      assert.deepEqual(await signalsOf(f, () => setPhones(f, caseId, "2155550171")), everyone, "a changed phone");
+      let contactId;
+      const entry = { ...SAMPLE_CONTACT(), outcome: "no_answer" };
+      assert.deepEqual(
+        await signalsOf(f, async () => ({ contactId } = await f.logContact(f.intaker, caseId, entry))),
+        everyone,
+        "a contact logged",
+      );
+      assert.deepEqual(
+        await signalsOf(f, () => f.editContact(f.intaker, contactId, { ...entry, outcome: "left_voicemail" })),
+        everyone,
+        "a contact corrected",
+      );
+      const ids = [await requestId(f, caseId, "W-2"), await requestId(f, caseId, "Photo ID")];
+      for (const id of ids)
+        assert.deepEqual(
+          await signalsOf(f, () => f.act(f.intaker, caseId, "RECORD_DOCUMENT_RESPONSE", { requestId: id })),
+          everyone,
+          "received",
+        );
+      await f.act(f.siteCoordinator, caseId, "VERIFY_DOCUMENT", { requestId: ids[0] });
+      assert.deepEqual(
+        await signalsOf(f, () => f.act(f.siteCoordinator, caseId, "VERIFY_DOCUMENT", { requestId: ids[1] })),
+        everyone,
+        "leaves",
+      );
+    });
+
+    await t.test("signals: who reads them, and what they hold", async () => {
+      const read = async (client) => ok(client.from("case_access_signals").select("*").order("id"));
+      const stored = (
+        await f.sql("select id::int,person_id from public.case_access_signals where workspace_id=$1 order by id", [f.workspaceId])
+      ).rows;
+      const visibleTo = (personId) =>
+        stored.filter((row) => row.person_id === null || row.person_id === personId).map((row) => row.id);
+      assert.ok(stored.some((row) => row.person_id === null) && stored.some((row) => row.person_id === f.preparerId));
+      const rows = await read(greeter.client);
+      assert.deepEqual(rows.map((row) => row.id), visibleTo(greeter.personId));
+      for (const row of rows) assert.deepEqual(keysOf(row), ["created_at", "id", "person_id", "workspace_id"]);
+      assert.deepEqual((await read(f.preparer)).map((row) => row.id), visibleTo(f.preparerId));
+      assert.deepEqual((await read(f.siteCoordinator)).map((row) => row.id), visibleTo(f.siteCoordinatorId));
+      for (const client of [f.applicantA, uncleared.client]) assert.deepEqual(await read(client), []);
+      assert.equal((await read(f.foreignStaff)).some((row) => row.workspace_id === f.workspaceId), false);
+      for (const client of [f.preparer, f.siteCoordinator]) {
+        const { error } = await client.from("case_access_signals").insert({ workspace_id: f.workspaceId });
+        assert.equal(error?.code, "42501", "no direct insert");
+      }
+    });
+
+    await t.test("signals: a new one clears at most fifty old ones, and never waits for another", async () => {
+      const [a, b] = [await quickCase(f, { stage: "preparation_ready" }), await quickCase(f, { stage: "preparation_ready" })];
+      const touch = "update public.cases set revision=revision+1 where id=$1";
+      const addOld =
+        "insert into public.case_access_signals(workspace_id,created_at) select $1,now()-interval '25 hours' from generate_series(1,60)";
+      // In one transaction, so no other test file's signal clears these rows.
+      await f.sql("begin");
+      try {
+        await f.sql(addOld, [f.workspaceId]);
+        await f.sql(touch, [a]);
+        const { n } = await one(
+          f,
+          "select count(*)::int as n from public.case_access_signals where workspace_id=$1 and created_at<now()-interval '1 day'",
+          [f.workspaceId],
+        );
+        assert.equal(n, 10);
+      } finally {
+        await f.sql("rollback");
+      }
+      // The first signal is still open and holds the old rows it clears; the
+      // second passes over them.
+      await f.sql(addOld, [f.workspaceId]);
+      const other = await openDatabase({ kind: "test" });
+      try {
+        await other.query("begin");
+        await other.query(touch, [a]);
+        await f.sql("begin");
+        try {
+          await f.sql("set local lock_timeout='2s'");
+          await f.sql(touch, [b]);
+        } finally {
+          await f.sql("rollback");
+        }
+        await other.query("commit");
+      } finally {
+        await other.end();
+      }
+    });
+
+    // The two helpers the policies and the RPCs of 078 share.
+    const people = {
+      preparer: f.preparerUserId, preparer2: preparer2.userId, reviewer: f.reviewerUserId, reviewer2: reviewer2.userId,
+      intaker: f.intakerUserId, greeter: greeter.userId, coordinator: coordinator.userId, admin: f.siteCoordinatorUserId,
+      uncleared: uncleared.userId, client: f.applicantAUserId, foreign: f.foreignStaffUserId,
+    };
+    const seesAll = async (userId) => (await asUser(f, userId, "select vitally_policy.sees_all_cases() as answer"))[0].answer;
+    const holders = async (caseId, expected, step) => {
+      const found = [];
+      for (const [name, userId] of Object.entries(people))
+        if ((await asUser(f, userId, "select id from vitally_policy.my_case_ids() id")).some((row) => row.id === caseId))
+          found.push(name);
+      assert.deepEqual(found, expected, step);
+    };
+
+    await t.test("who sees every case, and who is asking", async () => {
+      const officeAdmin = await f.staff({ key: "cv_admin", name: "Drew Ellison", capabilities: ["admin"] });
+      assert.equal(await seesAll(officeAdmin.userId), true, "an admin who is not a site coordinator");
+      for (const [name, userId] of Object.entries(people))
+        assert.equal(await seesAll(userId), ["coordinator", "admin", "foreign"].includes(name), name);
+      const me = async (userId) => (await asUser(f, userId, "select vitally_policy.my_person_id() as id"))[0].id;
+      assert.equal(await me(f.preparerUserId), f.preparerId);
+      assert.equal(await me(f.applicantAUserId), null);
+    });
+
+    await t.test("whose case it is, from the claim to the end of the season", async () => {
+      const caseId = await f.readyCase();
+      await holders(caseId, [], "waiting");
+      await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
+      await holders(caseId, ["preparer"], "claimed");
+      await assign(f, caseId, "preparer", preparer2.personId, f.preparerId);
+      await holders(caseId, ["preparer2"], "reassigned");
+      await f.act(preparer2.client, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER });
+      await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
+      await f.act(f.reviewer, caseId, "REQUEST_CORRECTIONS", { findings: "A fictional finding." });
+      await holders(caseId, ["preparer2", "reviewer"], "corrections");
+      const itemId = await helpItem(f, caseId);
+      await holders(caseId, ["preparer2", "reviewer"], "an open help request");
+      await f.actAssistance(f.intaker, itemId, "CLAIM", "");
+      await holders(caseId, ["preparer2", "reviewer", "intaker"], "a claimed help request");
+      await f.actAssistance(f.intaker, itemId, "RESOLVE", "Done.");
+      await holders(caseId, ["preparer2", "reviewer"], "a resolved help request");
+      await f.act(preparer2.client, caseId, "RESUBMIT_REVIEW", { questionnaire: PREPARER, resolution: "Corrected." });
+      await f.act(f.reviewer, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER });
+      await f.act(f.siteCoordinator, caseId, "MARK_READY_TO_EFILE", { confirmed: true });
+      await f.act(f.siteCoordinator, caseId, "MARK_EFILED", { confirmed: true, methods: { federal: "paper", state: "paper" } });
+      assert.equal((await one(f, "select stage from public.cases where id=$1", [caseId])).stage, "accepted");
+      await holders(caseId, ["preparer2", "reviewer"], "accepted");
+
+      const closed = await f.readyCase();
+      await f.act(f.preparer, closed, "CLAIM_PREPARATION", {});
+      await f.sql("update public.cases set stage='closed',closing_reason='duplicate' where id=$1", [closed]);
+      await holders(closed, ["preparer"], "closed");
+
+      // An uncleared preparer holds nothing, and a client's draft is nobody's.
+      const theirs = await quickCase(f, { stage: "preparing" });
+      await f.sql("update public.cases set preparer_id=$2 where id=$1", [theirs, uncleared.personId]);
+      await holders(theirs, [], "an uncleared preparer");
+      const { caseId: draft } = await f.draftCase(f.applicantB);
+      await f.sql("update public.assistance_items set status='assigned',assignee_person_id=$2 where id=$1", [
+        await helpItem(f, draft),
+        f.intakerId,
+      ]);
+      await holders(draft, [], "a client's draft");
+
+      // The next season, with the same people on its roster.
+      const past = await officeWaiting(f, ["Photo ID"]);
+      await rename(f, past, "Zenobia", "Pastseason");
+      const pastReady = await f.readyCase();
+      await f.sql("update public.workspaces set current_season=current_season+1 where id=$1", [f.workspaceId]);
+      await f.clearStaff(f.siteCoordinatorId, ["admin", "followup"], f.workspaceId, { siteCoordinator: true });
+      await f.clearStaff(f.preparerId, ["prepare"]);
+      await f.clearStaff(preparer2.personId, ["prepare"]);
+      await f.clearStaff(f.reviewerId, ["review"]);
+      await f.clearStaff(f.intakerId, ["receive_documents", "assist"]);
+      for (const id of [caseId, closed]) await holders(id, [], "the season before");
+      assert.equal(await seesAll(f.siteCoordinatorUserId), true);
+      assert.equal(await seesAll(f.preparerUserId), false);
+      assert.equal(entryOf(await ok(waiting(f.preparer)), pastReady), undefined);
+      assert.equal(entryOf(await ok(chase(f.intaker)), past), undefined);
+      assert.deepEqual(await ok(find(f.intaker, "zenobia")), { clients: [], more: false });
+      assert.deepEqual(refusal(await documents(f.intaker, past)), refusal(await documents(f.intaker, randomUUID())));
+    });
+  } finally {
+    await f.close();
+  }
+});
