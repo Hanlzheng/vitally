@@ -19,5 +19,5 @@
 
 ## 4. Checks
 
-- [ ] 4.1 `npm test` and `npx openspec validate --all` locally
-- [ ] 4.2 Merge `main` once PR #340 is in it, and run full CI on the final commit; review the story's screenshots of both forms; link the run in `verify.md`
+- [x] 4.1 `npm test` and `npx openspec validate --all` locally
+- [x] 4.2 Merge `main` once PR #340 is in it, and run full CI on the final commit; review the story's screenshots of both forms; link the run in `verify.md`
