@@ -77,7 +77,7 @@ A person who sees every case SHALL keep the board they have today.
 - **THEN** the case is theirs, and its page opens with the answers
 
 #### Scenario: Someone else's work is not listed
-- **WHEN** a preparer opens Waiting for preparation, and other volunteers are preparing five cases
+- **WHEN** a preparer opens the Preparation tab, and other volunteers are preparing five cases
 - **THEN** only the preparer's own cases are listed and counted
 
 #### Scenario: Finding a finished case

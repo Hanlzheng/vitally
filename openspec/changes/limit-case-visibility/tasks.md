@@ -1,6 +1,6 @@
 ## 1. The first migration: read functions and the signal
 
-- [ ] 1.1 Take the two migration numbers from `main` (planned 075 and 076) and confirm `keep-reviewer-through-corrections` is merged
+- [x] 1.1 Take the two migration numbers from `main` (077 and 078; `main` ends at 076) and confirm `keep-reviewer-through-corrections` is merged
 - [ ] 1.2 Add `--through <file>` to the migration tool, with its tests
 - [ ] 1.3 Write the failing tests for the five read functions, the helpers and the signal
 - [ ] 1.4 Write the first migration
@@ -25,6 +25,7 @@
 - [ ] 4.1 Draw waiting cases, drop "Everyone / Mine" for volunteers, add the finished-cases line and the Greeter's note
 - [ ] 4.2 Make finished cases read-only for their volunteers; show the help request holder what they can do
 - [ ] 4.3 Say who may have taken a case when a claim is refused
+- [ ] 4.4 Name the board's tabs "Preparation" and "Review" at every width
 
 ## 5. Follow-ups for Intakers
 

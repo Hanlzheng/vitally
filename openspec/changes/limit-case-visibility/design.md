@@ -137,6 +137,11 @@ They never get the answers, history, labels, preparer, reviewer, closing reason 
 - **Choice:** `migrate.mjs --through <file>` applies pending files up to and including that one, and refuses a name that does not exist or comes before one already applied. Without it, nothing changes.
 - **Reason:** both migrations are in the same pull request, and the hosted database must stop between them.
 
+### D10: The board's tabs are "Preparation" and "Review" at every width
+- **Choice:** the desktop tabs take the short names the phone layout already shows. Screen readers hear the same names.
+- **Reason:** a volunteer reported that "Waiting for preparation" lists cases at Filing in progress. That is what the tab holds: Filing in progress and Corrections in progress, which are claimed. Cases that wait for a preparer are under Unclaimed. The name was wrong, not the list (Hailey, 2026-12-28).
+- **Not changed:** which cases each tab holds, and the phase names in the office's All cases menu.
+
 ## Risks / Trade-offs
 
 - [Risk] A table or function added later forgets the rule → Mitigation: a catalog test lists every policy on a table with case data and every function signed-in users can call, and fails for one that is not classified.
@@ -150,12 +155,12 @@ They never get the answers, history, labels, preparer, reviewer, closing reason 
 ## Migration Plan
 
 1. `keep-reviewer-through-corrections` is merged, and its migration is on the hosted database.
-2. Take the two numbers from `main` when the PR opens. The plan uses 075 and 076.
-3. **CI, in the database job:** start the stack with migrations through 075, run `tests/rollout-case-visibility.mjs`, apply the rest, run the same file again, then the full database suite. The file signs in as each role, reads through the site's own store and expects the same answers both times. The browser story runs with every migration applied.
+2. The migrations are 077 and 078: `main` ended at 076 on 2026-12-28. Check the numbers against `main` again when the PR opens.
+3. **CI, in the database job:** start the stack with migrations through 077, run `tests/rollout-case-visibility.mjs`, apply the rest, run the same file again, then the full database suite. The file signs in as each role, reads through the site's own store and expects the same answers both times. The browser story runs with every migration applied.
 4. **Hosted, outside site hours, in this order:**
-   1. `migrate.mjs --target classroom --through 075_case_visibility_reads.sql`. The old site does not use what it adds.
+   1. `migrate.mjs --target classroom --through 077_case_visibility_reads.sql`. The old site does not use what it adds.
    2. Merge and deploy the site. It works, and the database still allows the old reads.
-   3. `migrate.mjs --target classroom` applies 076. Reads narrow from this moment.
+   3. `migrate.mjs --target classroom` applies 078. Reads narrow from this moment.
    4. Check with a Preparer, an Intaker and a Greeter account: own cases, waiting list, client search, empty board.
 5. **Rollback:** before step 3, redeploy the old site. After it, add a migration that restores the earlier policies and functions; the new site keeps working against them. No data changes in either direction.
 
@@ -163,4 +168,4 @@ Accept when `checks`, `database` (with the two-state step), `sign-in` and both `
 
 ## Open Questions
 
-None. The step that tests both states is removed in a follow-up once 076 is on the hosted database.
+None. The step that tests both states is removed in a follow-up once 078 is on the hosted database.

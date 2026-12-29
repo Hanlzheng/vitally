@@ -52,7 +52,7 @@ When the chosen persona may not see the case's contact details, the phone rows S
 The volunteer work board and the admin's All cases SHALL each have a "Phone" column, placed right after the Stage column, except that the work board's Unclaimed tab SHALL have none. An unclaimed case (Pending intake / filing with no preparer) SHALL show no phone on the work board, not even masked: found by the search, its Phone cell reads "—". So does any case that a volunteer sees only as waiting (capability `case-visibility`). Every other row SHALL show the case's client phone, never the spouse phone, in the mask form and with the same rule as the staff case page: `(•••) •••-1234`, built from the last four digits only, revealable when the chosen persona may see the case's contact details and locked otherwise. A case with no client phone SHALL show "—" in that cell, for every viewer. In each row, the case's name link SHALL come before the phone in keyboard tab order. Each table's note SHALL say "Names are shown so you can recognize returning clients." and that phone numbers stay masked, and SHALL NOT say that a case's details stay hidden until it is claimed. The work board's note SHALL also say how to find a case that is on no tab.
 
 #### Scenario: The board shows the phone column after Stage
-- **WHEN** a staff persona opens the work board's Waiting for preparation tab and a listed case's client phone is `(215) 555-0123`
+- **WHEN** a staff persona opens the work board's Preparation tab and a listed case's client phone is `(215) 555-0123`
 - **THEN** the table's columns read Client, Stage, Phone, then the rest, and that case's Phone cell shows `(•••) •••-0123`
 
 #### Scenario: The case pool shows the phone column after Stage
@@ -79,7 +79,7 @@ The volunteer work board and the admin's All cases SHALL each have a "Phone" col
 When the chosen persona may not see the contact details of a case they can read, which covers a site coordinator without the Admin role on a case they don't work on, its phone cell SHALL show the locked mask the case page uses: muted, with a lock icon and the tooltip "Claim this case to see the full number", not focusable, with no id, and read to screen readers as the last four digits and the sentence "Claim this case to see the full number." The full number SHALL NOT be anywhere in that row, in text or in any attribute.
 
 #### Scenario: An available case is locked on the board
-- **WHEN** Alex, a site coordinator whose roles are Preparer and Reviewer, opens the work board's Waiting for review tab and a case nobody has claimed for review, which Alex did not prepare, is listed with client phone `(215) 555-0123`
+- **WHEN** Alex, a site coordinator whose roles are Preparer and Reviewer, opens the work board's Review tab and a case nobody has claimed for review, which Alex did not prepare, is listed with client phone `(215) 555-0123`
 - **THEN** its Phone cell shows `(•••) •••-0123` with a lock icon and the tooltip "Claim this case to see the full number", is not focusable, and `(215) 555-0123` appears nowhere in the row
 
 #### Scenario: Someone else's case is locked on the board
@@ -87,7 +87,7 @@ When the chosen persona may not see the contact details of a case they can read,
 - **THEN** its Phone cell shows the locked mask
 
 #### Scenario: A volunteer's waiting case
-- **WHEN** a Reviewer who is not a site coordinator opens Waiting for review and a waiting case is listed
+- **WHEN** a Reviewer who is not a site coordinator opens the Review tab and a waiting case is listed
 - **THEN** its Phone cell reads "—", and no digit of the phone is in the page
 
 ### Requirement: Staff can log a contact on any case they can open

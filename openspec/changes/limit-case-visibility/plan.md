@@ -4,7 +4,7 @@
 
 **Goal:** Volunteers read only the cases they work on, a short list of cases to take, and what an Intaker needs to chase and receive a document; the database enforces it.
 
-**Architecture:** Migration 075 adds read functions, helpers, indexes and a signal table without changing any answer. The site then reads through them and narrows its own queries. Migration 076 narrows 23 policies, `lock_case`, `lock_assistance_item`, `reads_only` and the contact rules through one shared helper pair.
+**Architecture:** Migration 077 adds read functions, helpers, indexes and a signal table without changing any answer. The site then reads through them and narrows its own queries. Migration 078 narrows 23 policies, `lock_case`, `lock_assistance_item`, `reads_only` and the contact rules through one shared helper pair.
 
 **Tech Stack:** Postgres/PL/pgSQL (hand-written Supabase migrations), Supabase Realtime `postgres_changes`, vanilla ES modules, Node `node:test`, Playwright, GitHub Actions.
 
@@ -13,9 +13,9 @@
 ## Global Constraints
 
 - **`keep-reviewer-through-corrections` is merged first.** Check that `main` has its migration and `vitally_private.reads_only`. If not, stop and report BLOCKED. Then compare this change's MODIFIED requirements with `openspec/specs/`: they were written on top of the earlier change's planned text, so if that text changed before it merged, update them first.
-- **Migration numbers come from `main`.** The plan says 075 and 076. Run `git fetch`, `git ls-tree --name-only origin/main supabase/migrations/ | tail -3` and `gh pr list --state open`; use the next two free numbers everywhere (file names, line marks, CI, docs) and say so. Never edit an applied migration.
-- **Start each re-created function from its latest definition** and mark every added or changed line `-- 075` or `-- 076`.
-- **Migration 075 changes no existing answer.** Existing tests pass unchanged after it.
+- **Migration numbers come from `main`.** The plan uses 077 and 078: `main` ended at 076 on 2026-12-28. Before the PR, run `git fetch`, `git ls-tree --name-only origin/main supabase/migrations/ | tail -3` and `gh pr list --state open`; use the next two free numbers everywhere (file names, line marks, CI, docs) and say so. Never edit an applied migration.
+- **Start each re-created function from its latest definition** and mark every added or changed line `-- 077` or `-- 078`.
+- **Migration 077 changes no existing answer.** Existing tests pass unchanged after it.
 - **Clients, admins and site coordinators read what they read today,** past seasons included. Do not change what admins can read without asking Hailey. Clearance rules do not change.
 - **Keep** `cleared_workspace_id()` once per statement, the client branches, the `paused_gate` policies, and the order of every RPC: caller, clearance, envelope, stored receipt, then the case.
 - **No refusal, list or signal may tell a person about a case they can't see.** `NOT_FOUND` has the same message and detail as for an unknown id.
@@ -38,8 +38,8 @@
 
 | File | Responsibility |
 |---|---|
-| `supabase/migrations/075_case_visibility_reads.sql` | Helpers, five read functions, indexes, signal table, triggers, publication |
-| `supabase/migrations/076_limit_case_visibility.sql` | Policies, locks, read-only rule, contact rules |
+| `supabase/migrations/077_case_visibility_reads.sql` | Helpers, five read functions, indexes, signal table, triggers, publication |
+| `supabase/migrations/078_limit_case_visibility.sql` | Policies, locks, read-only rule, contact rules |
 | `src/case-visibility.mjs` (new) | `seesAllCases`, `waitingRecord`, the messages. No store, no HTML |
 | `src/find-client-views.mjs` (new) | The Find a client box, results, the documents row and the client drawer |
 | `src/supabase-store.mjs`, `src/controller.mjs` | Reads, subscription, leaving a lost case |
@@ -55,10 +55,10 @@
 
 **Files:**
 - Modify: `tools/admin/migrate.mjs`, `tests/targets.test.mjs`, `tests/case-names.test.mjs`, `tests/database-catalog.mjs` (RPC list and count, `READ_ONLY_RPCS`, `vitally_policy` list, `POLICIES`), `tests/support/rpc-signatures.mjs`, `tests/database-pause-service.mjs` if it lists tables by name
-- Create: `supabase/migrations/075_case_visibility_reads.sql`, `tests/database-case-visibility.mjs`, `tests/fixtures/name-search.json`
+- Create: `supabase/migrations/077_case_visibility_reads.sql`, `tests/database-case-visibility.mjs`, `tests/fixtures/name-search.json`
 
 **Interfaces:**
-- Produces, tool: `parseMigrateArgs(argv)` returns `{ kind, through? }`; `migrate({ target, through })`; `npm run db:migrate:test -- --through 075_case_visibility_reads.sql`.
+- Produces, tool: `parseMigrateArgs(argv)` returns `{ kind, through? }`; `migrate({ target, through })`; `npm run db:migrate:test -- --through 077_case_visibility_reads.sql`.
 - Produces, SQL:
   - `vitally_private.person_sees_all(p_workspace_id uuid, p_person_id uuid) returns boolean`: cleared, and effective `admin` or `is_site_coordinator`.
   - `vitally_private.person_case_ids(p_workspace_id uuid, p_person_id uuid) returns setof uuid`: cleared; current season; preparer, reviewer, or an `assigned` help request held by them; never a client's draft.
@@ -76,8 +76,8 @@
 
 ```js
 test("parseMigrateArgs: --through names one migration file", () => {
-  assert.deepEqual(parseMigrateArgs(["--through", "075_case_visibility_reads.sql"]), { kind: "test", through: "075_case_visibility_reads.sql" });
-  assert.deepEqual(parseMigrateArgs(["--target", "classroom", "--through", "075_case_visibility_reads.sql"]), { kind: "classroom", through: "075_case_visibility_reads.sql" });
+  assert.deepEqual(parseMigrateArgs(["--through", "077_case_visibility_reads.sql"]), { kind: "test", through: "077_case_visibility_reads.sql" });
+  assert.deepEqual(parseMigrateArgs(["--target", "classroom", "--through", "077_case_visibility_reads.sql"]), { kind: "classroom", through: "077_case_visibility_reads.sql" });
   assert.deepEqual(parseMigrateArgs(["--target", "classroom"]), { kind: "classroom" });
   for (const bad of [["--through"], ["--through", "75"], ["--through", "../x.sql"], ["--through", "a.sql", "--through", "b.sql"]])
     assert.throws(() => parseMigrateArgs(bad), { code: "MIGRATE_USAGE" });
@@ -100,19 +100,19 @@ test("parseMigrateArgs: --through names one migration file", () => {
 
 - [ ] **Step 4: Update the catalog lists.** Fifty RPCs become fifty-five; the five new ones are read-only; three new `vitally_policy` functions; `case_access_signals` and its policy. Push and run `tests/database-case-visibility.mjs tests/database-catalog.mjs tests/database-pause-service.mjs`. Expected: FAIL, function does not exist.
 
-- [ ] **Step 5: Write migration 075.**
+- [ ] **Step 5: Write migration 077.**
   - Read functions: `require_membership()` (which refuses a paused workspace), `acting_person`, staff only, `require_cleared`, then the effective capability, then a `jsonb_build_object` with named keys. They take no row locks.
   - Name matching in `vitally_private.name_matches(p_first text, p_last text, p_query text) returns boolean`: the rules of `nameMatches`, folding with `normalize(…, NFKD)`, removing combining marks, `lower`, and comparing with `position()`, never `like`.
   - Triggers are `after insert or update` on `cases`, `case_label_links`, `assistance_items`, and, only for a case at `awaiting_documents`, `document_requests`, `case_contacts` and `contact_log`, calling one `vitally_private.signal_access(p_workspace_id uuid, p_person_id uuid)`, which inserts and then deletes up to 50 rows older than one day with `for update skip locked`.
   - Policy on the signal table: `workspace_id=(select vitally_policy.cleared_workspace_id()) and (person_id is null or person_id=(select vitally_policy.my_person_id()))`, plus its `paused_gate`. Add it to `supabase_realtime` as 060 does, with the same check that the publication exists.
   - Indexes: `cases(workspace_id, preparer_id)`, `cases(workspace_id, reviewer_id)`, `assistance_items(workspace_id, assignee_person_id)`.
 
-- [ ] **Step 6: Run** the same files with the quick workflow, then `npm test`. Expected: PASS. Commit `feat: read functions and signals for case visibility (075)`.
+- [ ] **Step 6: Run** the same files with the quick workflow, then `npm test`. Expected: PASS. Commit `feat: read functions and signals for case visibility (077)`.
 
 ### Task 2: The narrowing migration
 
 **Files:**
-- Create: `supabase/migrations/076_limit_case_visibility.sql`, `tests/database-case-visibility-actions.mjs`
+- Create: `supabase/migrations/078_limit_case_visibility.sql`, `tests/database-case-visibility-actions.mjs`
 - Modify: `tests/database-case-visibility.mjs`, `tests/database-catalog.mjs`, `tests/database.mjs` (the shared-rule check, about 1235–1290), `tests/support/database-fixture.mjs` (`f.act` and the assistance helper read the revision with the privileged connection, because a claimer can't read the row), and the database tests that act as a volunteer on someone else's case
 
 **Interfaces:**
@@ -156,7 +156,7 @@ test("parseMigrateArgs: --through names one migration file", () => {
 
 - [ ] **Step 4: Push and run the four files.** Expected: FAIL, the other volunteer reads rows.
 
-- [ ] **Step 5: Write migration 076.**
+- [ ] **Step 5: Write migration 078.**
   - 22 policies: today's expression, with `and ((select vitally_policy.sees_all_cases()) or <case id> in (select vitally_policy.my_case_ids()))` added to the staff branch, and nothing else changed. Alter each from its latest definition: 045, 051 for `case_label_links`, 054 for `return_to_signing_exit_forms`.
   - `staff_assistance_items`: today's rule when `sees_all_cases()`; otherwise `status='assigned' and assignee_person_id=(select vitally_policy.my_person_id())`, with `cleared_workspace_id()` in both.
   - `lock_case`: select by today's rule `for update`; for staff, `NOT_FOUND` unless `can_see_case`, or `waits_for` matches the claim, or it is `LOG_CONTACT` or `EDIT_CONTACT` and `can_chase_documents` holds for the locked row, or it is `RECORD_DOCUMENT_RESPONSE` with effective `receive_documents` on a current-season, non-draft case; then `PAST_SEASON`. Read the person's effective capabilities here; the caller's later checks stay.
@@ -166,7 +166,7 @@ test("parseMigrateArgs: --through names one migration file", () => {
 
 - [ ] **Step 6: Convert the older tests.** Run the full suite once with `gh workflow run ci.yml --ref limit-case-visibility` and read the database job's failures. For each: where a volunteer read or acted on someone else's case to set something up, use the site coordinator or `f.sql`; where the old answer was the point, assert the spec's new one. List every changed assertion in the task report.
 
-- [ ] **Step 7: Run** the database job again. Expected: PASS. Commit `feat: volunteers read only the cases they work on (076)`.
+- [ ] **Step 7: Run** the database job again. Expected: PASS. Commit `feat: volunteers read only the cases they work on (078)`.
 
 ### Task 3: The store, live updates and the two-state test
 
@@ -188,8 +188,8 @@ test("parseMigrateArgs: --through names one migration file", () => {
   - Controller: a signal reads the lists again, and ten together read them at most twice. With a case open and gone, the page closes to its list with `CASE_LOST`, no Try again, and the held case, dialog and typed text are cleared; an admin's deleted case keeps today's message. After `RESOLVE` succeeds and the case is gone, the confirmation shows and there is no error; the same when the first reply was lost and the retry succeeded. A claim refused with `NOT_FOUND` shows `CLAIM_LOST`, reads the list and the clearance again. `listDocumentsWaiting` is asked only for a person with effective `receive_documents` who does not see all cases. Logging or correcting a contact on a `chasing` record reads that list again and never calls `getCase`; when the client has left it, a success or a repeat shows the normal confirmation, and a `NOT_FOUND` shows `CHASE_LOST`. When a client leaves the list while their panel is open, the panel closes with `CHASE_LOST` and no phone stays in the state. An `assistance_items` change for the person reads the case list too.
 - [ ] **Step 2: Run** `npm test`. Expected: FAIL.
 - [ ] **Step 3: Implement.** `state.cases` holds the person's cases and then the `waitingRecord`s, without one whose id is already there. A `waitingOnly` record is never opened: `selectCase` ignores it.
-- [ ] **Step 4: The rollout test.** `tests/rollout-case-visibility.mjs` signs in as a Preparer, a Reviewer, an Intaker, a Greeter, an admin and the site coordinator, and compares each role's lists, waiting list, clients waiting for documents, open help, client search and documents, by client number, with one expected object written in the file. It also claims a case, records a document, and has the Intaker log and correct a contact on a client waiting for documents. It passes unchanged at 075 and at 076.
-- [ ] **Step 5: CI.** `test-stack` gets an optional input `migrate-through`, passed to `npm run db:migrate:test` as `-- --through <file>`. The `database` job uses it with 075, then runs: "Case visibility before the second migration" (`node --env-file=.env.test --test tests/rollout-case-visibility.mjs`), "Apply the second migration" (`npm run db:migrate:test`), the rollout file again, then the suite. Other jobs do not set the input.
+- [ ] **Step 4: The rollout test.** `tests/rollout-case-visibility.mjs` signs in as a Preparer, a Reviewer, an Intaker, a Greeter, an admin and the site coordinator, and compares each role's lists, waiting list, clients waiting for documents, open help, client search and documents, by client number, with one expected object written in the file. It also claims a case, records a document, and has the Intaker log and correct a contact on a client waiting for documents. It passes unchanged at 077 and at 078.
+- [ ] **Step 5: CI.** `test-stack` gets an optional input `migrate-through`, passed to `npm run db:migrate:test` as `-- --through <file>`. The `database` job uses it with 077, then runs: "Case visibility before the second migration" (`node --env-file=.env.test --test tests/rollout-case-visibility.mjs`), "Apply the second migration" (`npm run db:migrate:test`), the rollout file again, then the suite. Other jobs do not set the input.
 - [ ] **Step 6: Run** `npm test`, push, run `ci.yml`. Expected: `checks` and `database` PASS, both rollout steps included. Commit `feat: the site reads only what a volunteer may see`.
 
 ### Task 4: The Work board and the case page
@@ -207,6 +207,7 @@ test("parseMigrateArgs: --through names one migration file", () => {
   - For a Preparer: no "Whose cases" menu; the finished-cases line; counts of own and waiting rows only. For an admin who prepares, and for a site coordinator who prepares: the board is byte-for-byte today's for the same records.
   - Search finds the person's own Accepted and Closed cases by name, number and Application ID, and a waiting case by name or number.
   - A Greeter's page has the note from `staff-workspaces`, and no tabs, search or filters.
+  - The board's tabs (design D10) read "Unclaimed", "Preparation" and "Review" at every width, for everyone, with no hidden "Waiting for". `BOARD_TABS` holds the short names; `tabName`, its `tab-lead` / `tab-name` spans and their CSS go, and `tests/shell.test.mjs` and `tests/domain.test.mjs` follow. Which cases a tab holds does not change. `POOL_TABS`, the office's All cases menu, keeps its phase names.
   - The case page at `accepted` and `closed`, for its preparer and its reviewer: `FINISHED_READ_ONLY`, no button that changes the case, the phone can be revealed, contacts listed without Edit. For an admin: as today.
   - The help request holder: the phone, answers, Log contact, and Edit on their own entries only; no label menu, no card menus.
 - [ ] **Step 2: Run** `npm test` (FAIL), **implement**, run again (PASS). Change the board's note: it no longer says that closed cases of other volunteers can be found. **Commit** `feat: work board and case page follow case visibility`.
@@ -251,4 +252,4 @@ test("parseMigrateArgs: --through names one migration file", () => {
 - [ ] **Step 2: Documentation.** `database.md`: the two migrations, the read rule and the three tables from `design.md`, the policy table (298–312), the five functions, the signal table, `NOT_FOUND` and retries, the new test files. `setup.md`: the hosted order with `--through`, exactly as in `design.md`. `backend.md`: the new option. The roadmap's visibility line and the on-screen notes about names say who sees what. The demo script: the Reviewer claims from the list, and the Intaker's search.
 - [ ] **Step 3: Run** `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`. Expected: PASS.
 - [ ] **Step 4: Push and run** `ci.yml` on the final commit. Expected: `checks`, `database` with both states, `sign-in` and both `story` legs PASS. Report a job that passed only on a re-run. Open the screenshots and look at them.
-- [ ] **Step 5: Commit** `docs: who sees which case`. In the PR body, list the follow-ups: "My cases" in #110, and removing the two-state CI step after 076 is on the hosted database.
+- [ ] **Step 5: Commit** `docs: who sees which case`. In the PR body, list the follow-ups: "My cases" in #110, and removing the two-state CI step after 078 is on the hosted database.

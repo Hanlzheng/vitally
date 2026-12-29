@@ -16,6 +16,12 @@ Every cleared volunteer can read every client's case today, answers and phone in
 - Reason: that is enough to choose a case.
 - Impact: the Work board. "Everyone / Mine" goes away for volunteers.
 
+**Tab names**
+- From: the Work board's desktop tabs read "Waiting for preparation" and "Waiting for review".
+- To: "Preparation" and "Review", as on a phone.
+- Reason: the first one lists cases that are already claimed and being prepared.
+- Impact: the Work board. The All cases menu keeps its phase names.
+
 **Intakers**
 - From: Intakers read every case, and Follow-ups lists cases waiting for documents.
 - To: Follow-ups lists every client waiting for documents, those with an account included, with the missing documents, the wait, the last contact, the phone and the best time to call. For these clients an Intaker can log a contact and correct their own entries, until the case stops waiting. For any other client they search by name and see the status, open document requests and received documents. They record a document from either place. They never open the case.
@@ -57,12 +63,13 @@ Every cleared volunteer can read every client's case today, answers and phone in
 - `season-rollover`: past-season cases answer `NOT_FOUND` to volunteers.
 - `staff-workspaces`: a Greeter's board and an Intaker's Follow-ups.
 - `review-and-corrections`: who can reach the Exit Form.
+- `case-lifecycle`, `staff-page-layout`: the Work board's tab names.
 - `volunteer-workload`: the statement that who can read case data does not change.
 
 ## Impact
 
 - **Depends on:** `keep-reviewer-through-corrections` merged and on the hosted database.
-- **Database:** two migrations, planned as 075 and 076, numbered from `main` when the PR opens. The first adds read functions, the signal table and indexes. The second narrows 23 policies and the RPCs.
+- **Database:** two migrations, 077 and 078 (checked against `main` again when the PR opens). The first adds read functions, the signal table and indexes. The second narrows 23 policies and the RPCs.
 - **Browser:** the store's list reads, the controller's live updates, the Work board, Follow-ups, the case page's messages.
 - **Tools and CI:** `tools/admin/migrate.mjs --through <file>`; a CI step that tests the site's reads at the first migration, then applies the second and runs the full suite.
 - **Docs:** `docs/developer/database.md`, `docs/developer/frontend.md`, `docs/setup.md`, `docs/demo-script.md`.
