@@ -41,6 +41,8 @@ import {
   outcomeGroup,
   shadedPanel,
 } from "../src/staff-views.mjs";
+import { groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
+import { exitFormFrom } from "../src/questionnaires.mjs";
 import { renderAdminCase } from "../src/admin-views.mjs";
 import { contactSummary, contactEntryFromForm, nowInput } from "../src/contact-log.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
@@ -3262,9 +3264,61 @@ test("reviewer form prefills going over from the contact log", () => {
   assert.deepEqual(checkedOf(html, "wentOver"), ["yes"]);
   assert.deepEqual(checkedOf(html, "wentOverHow"), ["phone"]);
   assert.match(html, /name="wentOverOn" type="date" value="2026-10-17"/);
-  const none = stepFor(REVIEWING, MORGAN);
+  const none = stepFor(REVIEWING, MORGAN, { now: Date.parse("2026-10-20T02:30:00Z") });
   assert.deepEqual(checkedOf(none, "wentOver"), []);
-  assert.match(none, /name="wentOverOn" type="date" value=""/);
+  assert.match(none, /name="wentOverOn" type="date" value="2026-10-19"/);
+});
+
+const LATE = Date.parse("2026-10-20T02:30:00Z"); // 10:30 PM on 10/19 in New York
+const attr = (tag, name) => (tag.split(' ' + name + '="')[1] ?? "").split('"')[0];
+const boxesOf = (html) =>
+  [...html.matchAll(/<input\b[^>]*>/g)]
+    .map(([tag]) => ({ id: attr(tag, "id"), name: attr(tag, "name"), type: attr(tag, "type"), value: attr(tag, "value"), defaultValue: attr(tag, "value") }))
+    .filter((box) => !["radio", "checkbox"].includes(box.type));
+
+test("with no go-over contact the date starts at New York's today, and nothing is answered", () => {
+  const contacts = [contactEntry({ purpose: "request_documents" }), contactEntry({ outcome: "no_answer" })];
+  for (const over of [{}, { contacts }]) {
+    const html = stepFor({ ...REVIEWING, ...over }, MORGAN, { now: LATE });
+    assert.deepEqual(checkedOf(html, "wentOver"), []);
+    assert.deepEqual(checkedOf(html, "wentOverHow"), []);
+    assert.match(html, /name="wentOverOn" type="date" value="2026-10-19"/);
+  }
+});
+
+test("every debit date on the reviewer form starts a week from New York's today", () => {
+  const html = stepFor(REVIEWING, MORGAN, { now: LATE });
+  const dates = boxesOf(html).filter((box) => box.name.endsWith(".debitOn"));
+  assert.deepEqual(dates.map((box) => box.value), Array(7).fill("2026-10-26"));
+});
+
+test("the starting dates are no unsaved input, open no group and send no group", () => {
+  const html = stepFor(REVIEWING, MORGAN, { now: LATE });
+  const boxes = boxesOf(html);
+  const drafts = new Map(boxes.map((box) => [box.id, textDraft(box)]).filter(([, draft]) => draft !== null));
+  assert.equal(holdsUnsavedInput(drafts), false);
+  const groups = [...html.matchAll(/<details class="q-exit-group"[^]*?<\/details>/g)].map(([group]) => boxesOf(group).map((box) => box.id));
+  assert.equal(groups.length, 7);
+  assert.deepEqual(groupsToOpen(groups, drafts), []);
+  const values = Object.fromEntries(boxes.map((box) => [box.name, box.value]));
+  assert.equal(values["federal.debitOn"], "2026-10-26");
+  assert.deepEqual(exitFormFrom(values), { federal: null, state: null, local: [] });
+});
+
+// Logging a contact redraws the form (design D9). An untouched date holds no
+// draft, so the redraw's date shows; a changed one is put back over it.
+test("a go-over contact logged while the form is open replaces only an untouched date", () => {
+  const goOver = (html) => boxesOf(html).find((box) => box.name === "wentOverOn");
+  const open = goOver(stepFor(REVIEWING, MORGAN, { now: LATE }));
+  assert.equal(open.value, "2026-10-19");
+  assert.equal(textDraft(open), null);
+  const logged = stepFor({ ...REVIEWING, contacts: [contactEntry()] }, MORGAN, { now: LATE });
+  assert.equal(goOver(logged).value, "2026-10-17");
+  assert.deepEqual(checkedOf(logged, "wentOver"), ["yes"]);
+  assert.deepEqual(checkedOf(logged, "wentOverHow"), ["phone"]);
+  const changed = goOver(logged);
+  restoreDraft(changed, textDraft({ ...open, value: "2026-10-18" }));
+  assert.equal(changed.value, "2026-10-18");
 });
 
 test("same-day reviewer form has no appointment block", () => {

@@ -76,7 +76,9 @@ import {
   signDefault,
   goOverPrefill,
   changedAnswers,
+  debitDateDefault,
 } from "./questionnaires.mjs";
+import { nyToday } from "./volunteer-schedule.mjs";
 import { demoFillButton } from "./demo-fill.mjs";
 import { dialogLocked, rolesChangedLine } from "./role-gates.mjs";
 import {
@@ -1885,7 +1887,7 @@ function preparerForm(record, previous, ui = {}) {
 // the Result does not use.
 // With fixedMethod (a return already settled at Return to signing) the method
 // is text plus a hidden field instead of radios.
-export function exitGroup(title, prefix, { scope = "rev", fixedMethod = null } = {}) {
+export function exitGroup(title, prefix, { scope = "rev", fixedMethod = null, debitOn = "" } = {}) {
   const method = fixedMethod
     ? `<p class="hint">How it was filed: ${esc(optionLabel(FILING_METHODS, fixedMethod))}</p><input type="hidden" name="${esc(prefix)}.fixedMethod" value="${esc(fixedMethod)}">`
     : radios("How it was filed", scope, `${prefix}.method`, FILING_METHODS, "");
@@ -1911,7 +1913,7 @@ export function exitGroup(title, prefix, { scope = "rev", fixedMethod = null } =
   )}</div><div class="q-exit-when-debit">${input(
     "Debit date",
     `${prefix}.debitOn`,
-    "",
+    debitOn,
     "date",
     "",
     scope,
@@ -1927,12 +1929,15 @@ export const remarksPreview = () =>
 /**
  * The reviewer questionnaire's fields, ending where the Approve button goes.
  * Going over the return starts from the contact log (D9) and the signing
- * choice from the client's service (D6).
+ * choice from the client's service (D6). The go-over date otherwise starts at
+ * today, and each debit date a week later.
  */
 function reviewerForm(record, ui = {}) {
   const scope = "rev";
   const service = record.answers?.service;
   const prefill = goOverPrefill(record.contacts) ?? {};
+  const now = ui.now ?? Date.now();
+  const debit = { debitOn: debitDateDefault(now) };
   const appointment =
     service === "same_day"
       ? ""
@@ -1947,7 +1952,7 @@ function reviewerForm(record, ui = {}) {
   return `<h3>Before you approve</h3>${input(
     "Date the return was marked completed in TaxSlayer (TSO)",
     "completedOn",
-    todayIso(ui.now ?? Date.now()),
+    todayIso(now),
     "date",
     "",
     scope,
@@ -1963,7 +1968,7 @@ function reviewerForm(record, ui = {}) {
   )}<div class="q-when-yes">${input(
     "Date you went over it",
     "wentOverOn",
-    prefill.wentOverOn ?? "",
+    prefill.wentOverOn ?? nyToday(now),
     "date",
     "",
     scope,
@@ -1973,8 +1978,8 @@ function reviewerForm(record, ui = {}) {
     "signMethod",
     SIGN_METHODS,
     signDefault(service),
-  )}${appointment}<section class="q-exit-form" aria-labelledby="q-exit-form-title"><h4 id="q-exit-form-title">Exit Form</h4><p class="hint">Open and fill in only the parts that apply to this return.</p><div class="q-exit-groups">${exitGroup("Federal", "federal")}${exitGroup("State", "state")}${LOCAL_TYPES.map(
-    ([type, label]) => exitGroup(`Local: ${label}`, `local.${type}`),
+  )}${appointment}<section class="q-exit-form" aria-labelledby="q-exit-form-title"><h4 id="q-exit-form-title">Exit Form</h4><p class="hint">Open and fill in only the parts that apply to this return.</p><div class="q-exit-groups">${exitGroup("Federal", "federal", debit)}${exitGroup("State", "state", debit)}${LOCAL_TYPES.map(
+    ([type, label]) => exitGroup(`Local: ${label}`, `local.${type}`, debit),
   ).join("")}</div>${textarea("Remarks (optional)", "remarks", "", 'maxlength="2000" rows="3"', scope)}${remarksPreview()}</section>`;
 }
 

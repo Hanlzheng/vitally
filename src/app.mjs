@@ -7,7 +7,7 @@ import { CASE_ACTIONS, ASSISTANCE_ACTIONS, SHADED_EDITOR, SHADED_UPLOAD, isStaff
 import { payloadFor } from "./case-actions.mjs";
 import { demoToolsFromConfig, demoToolsOn, fillForm } from "./demo-fill.mjs";
 import { trainingFromConfig } from "./training.mjs";
-import { checkDrafts, clearableFields, forgetDrafts, forgetReviewDrafts, formValuesWithLists, holdsUnsavedInput, isCheckable, groupsToOpen, restoreDraft, textDraft } from "./form-values.mjs";
+import { checkDrafts, clearableFields, clearField, forgetDrafts, forgetReviewDrafts, formValuesWithLists, holdsUnsavedInput, isCheckable, groupsToOpen, restoreDraft, textDraft } from "./form-values.mjs";
 import { sampleAnswersFor, fictionalAnswers } from "./sample-data.mjs";
 import { checkValue, findQuestion, findSubstep, isAnswered, spouseShown, visibleAnswers } from "./intake-catalogue.mjs";
 import {
@@ -2960,15 +2960,12 @@ if (!config?.configured) {
         fillForm(target);
         break;
       case "clear-exit-group": {
-        // An Exit Form group is emptied in place: every field unticked or
-        // blank, and no draft left to put them back (design D7).
+        // An Exit Form group is cleared in place: every field unticked, or back
+        // to what it was drawn with, and no draft left to put them back (design D7).
         const group = target.closest("details.q-exit-group");
         if (!group) break;
         const fields = clearableFields(group.querySelectorAll("input"));
-        for (const field of fields) {
-          if (isCheckable(field)) field.checked = false;
-          else field.value = "";
-        }
+        for (const field of fields) clearField(field);
         forgetDrafts(
           formDrafts,
           fields.map((field) => field.id).filter(Boolean),

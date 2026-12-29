@@ -4,9 +4,11 @@
 // Pure: no DOM, no store. The builders apply the database's own rules first so
 // the volunteer reads a sentence instead of a refused call; the database stays
 // the authority. Hidden answers that do not apply are dropped, never sent.
-// May import contact-log.mjs (the New York clock), never staff-views.mjs.
+// May import contact-log.mjs and volunteer-schedule.mjs (the New York clock and
+// calendar dates), never staff-views.mjs.
 
 import { nyLocalInput } from "./contact-log.mjs";
+import { addDays, nyToday } from "./volunteer-schedule.mjs";
 
 const pairs = (list) => Object.freeze(list.map((p) => Object.freeze(p)));
 
@@ -47,6 +49,9 @@ export const todayIso = (now = Date.now()) => {
   const d = new Date(now);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+
+// Where a debit date starts: a week after New York's today, in calendar days.
+export const debitDateDefault = (now = Date.now()) => addDays(nyToday(now), 7);
 
 const realDate = (value) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -149,9 +154,10 @@ export function changedAnswers(previous, current) {
 export const GROUP_FIELDS = Object.freeze(["method", "result", "amount", "refundBy", "oweBy", "debitOn"]);
 
 // One group from "<prefix>.<field>" values; null when every field is blank.
+// The debit date doesn't count: the form draws a starting date in it (D3).
 function group(values, prefix, name) {
   const field = (key) => str(values, `${prefix}.${key}`);
-  if (GROUP_FIELDS.every((key) => !field(key))) return null;
+  if (GROUP_FIELDS.every((key) => key === "debitOn" || !field(key))) return null;
   const method = field("method");
   if (!has(FILING_METHODS, method)) throw validation(`${name}: choose E-file or Paper.`);
   const result = field("result");
