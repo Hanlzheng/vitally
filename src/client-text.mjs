@@ -120,7 +120,7 @@ export const TEXT = Object.freeze({
   // The version-2 form: number range hints
   "range.or_more": { en: "{min} or more", zh: "{min} 或以上" },
   "range.between": { en: "{min} to {max}", zh: "{min} 至 {max}" },
-  // The version-2 form: date boxes (Chinese order 年 / 月 / 日; the hints stay YYYY, MM, DD)
+  // The version-2 form: date boxes (月 / 日 / 年 in Chinese, the same order as English; the hints stay YYYY, MM, DD)
   "date.year": { en: "Year", zh: "年" },
   "date.month": { en: "Month", zh: "月" },
   "date.day": { en: "Day", zh: "日" },

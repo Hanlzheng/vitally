@@ -34,6 +34,9 @@ import { STATES, SENTENCES } from "./empty-states.states.mjs";
 // Their Log contact form's button groups became dropdowns.
 // The work board's find box and note name a case's name too, and the note says "select
 // a number", on purpose (change streamline-office-pages-and-lists).
+// The preparer form's "Name, if someone else confirmed it" sits in a q-when-other
+// wrapper on purpose: it shows only when Other is chosen. Both case pages' Intake
+// answers gained the "Name and contact" sub-heading on purpose.
 //
 // The case pages print "Updated" with formatTime, in the machine's own time
 // zone, and the fixture was captured in New York. Node re-reads TZ when it is

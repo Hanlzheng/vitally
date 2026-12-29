@@ -2125,10 +2125,14 @@ test("folding the answers keeps every question, answer and wording, in the same 
   assert.ok(before.flatMap((step) => step.parts.flatMap((part) => part.rows)).length > 60);
   assert.deepEqual(
     now.map(({ title, parts }) => ({ step: title, parts })),
-    // Only a sub-heading that repeats its section's title is gone.
+    // Only a sub-heading that repeats its section's title is gone. Where other
+    // groups follow such a group, it has a heading of its own.
     before.map(({ step, parts }) => ({
       step,
-      parts: parts.map((part) => ({ title: part.title === step ? null : part.title, rows: part.rows })),
+      parts: parts.map((part) => ({
+        title: part.title !== step ? part.title : ({ "Before you start": "Form version", "About you": "Name and contact" })[step] ?? null,
+        rows: part.rows,
+      })),
     })),
   );
 }));
@@ -3230,13 +3234,16 @@ test("resubmit with no earlier questionnaire", () => {
   assert.match(html, /name="readyForReviewOn" type="date" value="2026-10-19"/);
 });
 
-test("the reviewer form sits above Approve", () => {
+// Asking for corrections needs none of the form's answers, so its button comes
+// before the form; Approve, which sends the form, comes after it.
+test("the reviewer form sits above Approve, and below Ask the preparer for corrections", () => {
   const html = stepFor({ ...REVIEWING, answers: { service: "online" } }, MORGAN);
   const at = (needle) => html.indexOf(needle);
   assert.ok(at('name="completedOn"') > 0);
   assert.ok(at('name="completedOn"') < at('name="remarks"'));
   assert.ok(at('name="remarks"') < at('data-case-action="APPROVE_REVIEW"'));
-  assert.ok(at('data-case-action="APPROVE_REVIEW"') < at('data-action="open-request-corrections"'));
+  assert.ok(at('data-action="open-request-corrections"') < at('name="completedOn"'));
+  assert.ok(at('data-action="open-request-corrections"') < at('<form class="staff-form q-form">'));
   assert.match(html, /data-case-action="APPROVE_REVIEW"[^>]*data-service="online"/);
   assert.match(html, /Approve this review/);
   assert.match(html, /Ask the preparer for corrections/);

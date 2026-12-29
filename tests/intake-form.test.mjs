@@ -882,15 +882,15 @@ test("every question's wording, option and tip renders in all three languages; z
   });
 });
 
-test("date boxes: year, month, day in Chinese, month, day, year in English; ids unchanged; the year box marked by its part", () => {
+test("date boxes: month, day, year in every language; ids unchanged; the year box marked by its part", () => {
   assert.deepEqual(datePartsFor().map((p) => p.part), ["month", "day", "year"]);
   assert.deepEqual(datePartsFor("en").map((p) => [p.part, p.label, p.hint, p.size]), [["month", "Month", "MM", 2], ["day", "Day", "DD", 2], ["year", "Year", "YYYY", 4]]);
   withHant(() => {
     for (const lang of ["zh-Hans", "zh-Hant"]) {
-      assert.deepEqual(datePartsFor(lang).map((p) => [p.part, p.label, p.hint, p.size]), [["year", "年", "YYYY", 4], ["month", "月", "MM", 2], ["day", "日", "DD", 2]], lang);
+      assert.deepEqual(datePartsFor(lang).map((p) => [p.part, p.label, p.hint, p.size]), [["month", "月", "MM", 2], ["day", "日", "DD", 2], ["year", "年", "YYYY", 4]], lang);
       const html = client(q("tp_dob"), "1961-04-12", { lang });
       const order = [...html.matchAll(/<label for="field-client-tp_dob-(\w+)" class="q-date-part is-(\w+)"><span>([^<]*)<\/span>/g)].map((m) => [m[1], m[2], m[3]]);
-      assert.deepEqual(order, [["year", "year", "年"], ["month", "month", "月"], ["day", "day", "日"]], lang);
+      assert.deepEqual(order, [["month", "month", "月"], ["day", "day", "日"], ["year", "year", "年"]], lang);
       assert.match(html, /id="field-client-tp_dob-year"[^>]*placeholder="YYYY" value="1961"/);
     }
   });

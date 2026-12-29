@@ -27,13 +27,13 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const num = (n, lang) => Number(n).toLocaleString(localeOf(lang));
 
 /**
- * The date boxes in the reading order of the language: month, day, year in
- * English; year, month, day (年 / 月 / 日) in Chinese. Ids stay base-<part>.
+ * The date boxes: month, day, year in every language (月 / 日 / 年 in Chinese),
+ * the order U.S. forms and the volunteers use. Ids stay base-<part>.
  */
 export function datePartsFor(lang = "en") {
   const box = (part, size) => ({ part, label: t(`date.${part}`, {}, lang), hint: t(`date.${part}_hint`, {}, lang), size });
   const [year, month, day] = [box("year", 4), box("month", 2), box("day", 2)];
-  return isLang(lang) && lang !== "en" ? [year, month, day] : [month, day, year];
+  return [month, day, year];
 }
 
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);

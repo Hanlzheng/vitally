@@ -7646,7 +7646,7 @@ async function runPermutation(t, roles) {
 
         await railJump(page, "about.you");
         assert.equal(await textOf(".form-workspace .page-intro h1"), findSubstep("about.you").title.general.zh);
-        // 年 / 月 / 日, in that order in the page; the ids are unchanged.
+        // 月 / 日 / 年, in that order in the page; the ids are unchanged.
         assert.deepEqual(
           await page.evaluate(() =>
             [...document.querySelectorAll('input[id^="field-client-tp_dob-"]')].map((input) => [
@@ -7655,9 +7655,9 @@ async function runPermutation(t, roles) {
             ]),
           ),
           [
-            ["field-client-tp_dob-year", "年"],
             ["field-client-tp_dob-month", "月"],
             ["field-client-tp_dob-day", "日"],
+            ["field-client-tp_dob-year", "年"],
           ],
         );
         await waitForQuiet(page);
