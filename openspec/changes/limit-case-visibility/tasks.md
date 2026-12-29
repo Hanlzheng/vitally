@@ -7,11 +7,11 @@
 
 ## 2. The second migration: narrower reads and writes
 
-- [ ] 2.1 Write the failing visibility test: each role on every case-data table, over a case's whole life
-- [ ] 2.2 Write the failing tests for `NOT_FOUND`, retries, claim races, read-only finished cases, help requests, and an Intaker's contacts with clients waiting for documents
-- [ ] 2.3 Update the catalog guards: the shared rule in every policy, and every callable function classified
-- [ ] 2.4 Write the second migration
-- [ ] 2.5 Convert the existing database tests that act as a volunteer on someone else's case
+- [x] 2.1 Write the failing visibility test: each role on every case-data table, over a case's whole life
+- [x] 2.2 Write the failing tests for `NOT_FOUND`, retries, claim races, read-only finished cases, help requests, and an Intaker's contacts with clients waiting for documents
+- [x] 2.3 Update the catalog guards: the shared rule in every policy, and every callable function classified
+- [x] 2.4 Write the second migration
+- [x] 2.5 Convert the existing database tests that act as a volunteer on someone else's case
 
 ## 3. The site's reads and live updates
 
