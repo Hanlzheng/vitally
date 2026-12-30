@@ -12984,11 +12984,19 @@ test(
       await findNothingOnBoard(blakePage, unclaimedNumber);
       step("1 claimed");
 
-      // 2. Taylor has a case open with half a contact typed when the admin
-      //    reassigns it: Taylor is on the Work board and told so, and nothing
-      //    of the client is left on the page.
+      // 2. Taylor has a case open, found by the client's name, with half a
+      //    contact typed when the admin reassigns it: Taylor is on the Work
+      //    board and told so, and nothing of the client is left on the page,
+      //    the search box included. The case comes to Blake's board by itself.
       await openBoard(taylor, WORK_BOARD_HEADING);
-      await openCaseByReference(taylor, heldCase.reference);
+      await waitForQuiet(taylor);
+      await taylor.locator("#field-board-search").fill("Almond", { timeout: CLICK_MS });
+      await taylor.keyboard.press("Enter");
+      const searching = (page) => page.locator(".staff-board h2").filter({ hasText: "Search results" });
+      await searching(taylor).waitFor({ timeout: ARRIVAL_MS });
+      const heldLink = `button.board-reference[data-reference="${heldCase.reference}"]`;
+      await pressControl(taylor, taylor.locator(heldLink).first(), { selector: heldLink, what: "the case found by name" });
+      await waitForCaseWorkspace(taylor, heldCase.reference);
       await openCaseTab(taylor, "contacts");
       const lostNote = taylor.locator('[id="field-contact-new-note"]');
       await lostNote.click({ timeout: CLICK_MS });
@@ -13003,7 +13011,7 @@ test(
             const typed = [...document.querySelectorAll("input, textarea")].map((field) => field.value).join("\n");
             const stored = JSON.stringify([{ ...sessionStorage }, { ...localStorage }]);
             return {
-              name: markup.includes(name) || stored.includes(name),
+              name: markup.includes(name) || typed.includes(name) || stored.includes(name),
               phone: [phone, phone.replace(/\D/g, "")].some((form) => markup.includes(form) || stored.includes(form)),
               note: markup.includes(note) || typed.includes(note) || stored.includes(note),
             };
@@ -13017,11 +13025,17 @@ test(
       );
       await clickAction(admin, "open-volunteers");
       await clickAction(admin, "volunteer-tab", { attributes: '[data-tab="workload"]' });
+      await showBoardTab(blakePage, "preparation");
+      assert.equal(await rowFor(blakePage, heldCase.reference).count(), 0, "Blake is shown a case before it is his");
       await reassign(admin, held, db.preparerId, blake.personId);
+      await rowFor(blakePage, heldCase.reference).waitFor({ timeout: ARRIVAL_MS });
+      await assertNotReloaded(blakePage, "Blake's");
       await alertShown(taylor, CASE_LOST);
       await waitForHeading(taylor, WORK_BOARD_HEADING, ARRIVAL_MS);
       assert.equal(await taylor.locator("#case-reference").count(), 0, "the lost case's page is still there");
       assert.deepEqual(await leftOf(taylor), { name: false, phone: false, note: false }, "the lost case left something in Taylor's window");
+      assert.equal(await taylor.locator("#field-board-search").inputValue(), "", "the search box still holds a search");
+      assert.equal(await searching(taylor).count(), 0, "the board is still under the old search");
       await assertNotReloaded(taylor, "Taylor's");
       await shoot(taylor, "2-case-lost");
       await findNothingOnBoard(taylor, heldNumber);

@@ -951,7 +951,13 @@ export function createController({
       state.dialog = null;
       state.dialogContext = null;
     }
-    if (onPage) state.screen = !reload && caseListOpen(state.caseFrom) ? state.caseFrom : homeScreen();
+    if (onPage) {
+      state.screen = !reload && caseListOpen(state.caseFrom) ? state.caseFrom : homeScreen();
+      // The board's search may be the client's name, and would hide the board.
+      const { search: _gone, ...filters } = state.boardFilters;
+      state.boardFilters = filters;
+      state.boardSearchDraft = undefined;
+    }
     state.accessLosses += 1;
     if (envelope) {
       pendingAction = envelope.pendingAction;

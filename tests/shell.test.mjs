@@ -1226,7 +1226,7 @@ test("unsent staff-form entries belong to the case they were typed on", () => {
   const restore = app.slice(app.indexOf("function restoreFormDrafts() {"), app.indexOf("function findField("));
   assert.match(
     restore,
-    /draftsOwner = userId;\s+const state = controller\.getState\(\);\s+const caseId = state\.savedCase\?\.id \?\? state\.selectedCaseId \?\? null;\s+if \(caseId !== null && draftsCase !== null && caseId !== draftsCase\) formDrafts\.clear\(\);\s+if \(caseId !== null\) draftsCase = caseId;\s+for \(const \[id, value\] of formDrafts\)/,
+    /draftsOwner = userId;\s+const state = controller\.getState\(\);\s+const caseId = state\.savedCase\?\.id \?\? state\.selectedCaseId \?\? null;\s+if \(caseId !== null && draftsCase !== null && caseId !== draftsCase\) \{\s+formDrafts\.clear\(\);\s+sentContacts\.clear\(\);\s+\}\s+if \(caseId !== null\) draftsCase = caseId;\s+for \(const \[id, value\] of formDrafts\)/,
   );
   assert.match(app, /let draftsCase = null;/);
 });

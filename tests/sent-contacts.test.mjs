@@ -94,6 +94,24 @@ test("a retried edit leaves another contact's open edit form alone", () => {
   assert.deepEqual([...drafts.keys()], [EDIT_8 + "note", NEW + "note"]);
 });
 
+// A case page's forms have the same field ids on every case.
+test("another case forgets what was sent, so the same choices made there stay", () => {
+  const onCase = "field-contact-new-";
+  const chosen = [["withWhom", "client"], ["method", { value: "text" }]].map(([name, draft]) => [onCase + name, draft]);
+  const drafts = new Map(chosen);
+  const contacts = createSentContacts(drafts);
+  contacts.sent(newForm, [{ id: `${onCase}withWhom`, value: "client" }, { id: `${onCase}method`, value: "text" }]);
+  // As app.mjs does when the open case changes.
+  drafts.clear();
+  contacts.clear();
+  for (const [id, draft] of chosen) {
+    drafts.set(id, draft);
+    contacts.typed(id, draft.value ?? draft);
+  }
+  assert.equal(contacts.landed(newForm), false);
+  assert.deepEqual([...drafts], chosen);
+});
+
 test("another person's sign-in forgets what was sent", () => {
   const drafts = new Map([[NEW + "note", "Asked for the W-2"]]);
   const { contacts } = sentForm(drafts);

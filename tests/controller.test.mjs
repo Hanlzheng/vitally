@@ -18477,6 +18477,48 @@ test("an open case given to someone else closes to its list and leaves nothing b
   controller.stop();
 });
 
+// The name the person searched by is the client's.
+test("a lost case's page takes the board's search along, and only that filter", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller } = build({ store });
+  await controller.start();
+  controller.setBoardFilter("language", "Spanish");
+  controller.setBoardFilter("search", "Ortiz");
+  await controller.selectCase("case-own");
+  controller.setBoardSearchDraft("Ortiz L");
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  const state = controller.getState();
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error.message, CASE_LOST);
+  assert.deepEqual(state.boardFilters, { language: "Spanish" });
+  assert.equal(state.boardSearchDraft, undefined);
+  assert.doesNotMatch(JSON.stringify(state), /Ortiz/);
+  controller.stop();
+});
+
+test("the board's search stays when the person goes back, and when the case is lost behind the board or another page", async () => {
+  for (const screen of ["staff", "my-profile"]) {
+    const store = volunteerStore({ cases: [OWN_CASE] });
+    const { controller } = build({ store });
+    await controller.start();
+    controller.setBoardFilter("search", "Ortiz");
+    await controller.selectCase("case-own");
+    await controller.navigate(screen);
+    controller.setBoardSearchDraft("Ortiz L");
+    const kept = () => {
+      const { screen: on, boardFilters, boardSearchDraft } = controller.getState();
+      return { on, search: boardFilters.search, boardSearchDraft };
+    };
+    assert.deepEqual(kept(), { on: screen, search: "Ortiz", boardSearchDraft: "Ortiz L" }, "going back");
+    store.records.delete("case-own");
+    await store.handlers.onChange(SIGNAL);
+    assert.equal(controller.getState().selectedCaseId, null, "the case is gone");
+    assert.deepEqual(kept(), { on: screen, search: "Ortiz", boardSearchDraft: "Ortiz L" }, "lost behind it");
+    controller.stop();
+  }
+});
+
 test("an earlier refusal about the lost case gives way to the reason its page closed", async () => {
   const store = volunteerStore({ cases: [OWN_CASE] });
   const { controller } = build({ store });

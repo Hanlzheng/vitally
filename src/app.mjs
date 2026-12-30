@@ -829,7 +829,10 @@ if (!config?.configured) {
     draftsOwner = userId;
     const state = controller.getState();
     const caseId = state.savedCase?.id ?? state.selectedCaseId ?? null;
-    if (caseId !== null && draftsCase !== null && caseId !== draftsCase) formDrafts.clear();
+    if (caseId !== null && draftsCase !== null && caseId !== draftsCase) {
+      formDrafts.clear();
+      sentContacts.clear();
+    }
     if (caseId !== null) draftsCase = caseId;
     for (const [id, value] of formDrafts)
       restoreDraft(root.querySelector(`#${CSS.escape(id)}`), value);

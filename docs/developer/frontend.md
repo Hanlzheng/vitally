@@ -418,8 +418,9 @@ and the pointer shows progress. A client's window still changes page once the ca
   opened from (`caseFrom`), or home, with the error and no Try again.
 - **No longer theirs** (`caseTaken`). When the open case leaves the list of someone who doesn't see every
   case, the page closes to the list it came from and says `CASE_LOST`. What was typed on it, its dialogs and
-  its draft PDF link go too: it can't be sent. An Intaker's drawer does the same with `CHASE_LOST`. Text on any
-  other screen stays. When the person's own action ended their access, they see that action's normal
+  its draft PDF link go too: it can't be sent. So does the board's search, which may be the
+  client's name. An Intaker's drawer does the same with `CHASE_LOST`, and leaves the board's search. Text on
+  any other screen stays. When the person's own action ended their access, they see that action's normal
   confirmation and no error.
 
 **A list row's action** (Claim, Claim review, Send a reminder) goes to that row's case, fixed at the
