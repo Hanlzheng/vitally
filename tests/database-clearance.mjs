@@ -13,6 +13,7 @@ import {
   editContactArgs,
 } from "./support/database-fixture.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 
 // OpenSpec change add-volunteer-clearance (design D1-D2), migration 045: a
 // role exists only once its certificates are confirmed, the role helpers, the
@@ -615,12 +616,22 @@ test("the read gate against real Supabase", async (t) => {
       assert.ok(ids.includes(followup), "the default follow-up person");
     });
 
-    await t.test("a cleared staff member reads as before", async () => {
+    await t.test("cleared, the office reads as before, and a volunteer their own cases (078)", async () => {
       for (const table of CASE_TABLES)
-        assert.equal((await readAll(f.preparer, table)).length, await staffCount(table), table);
+        assert.equal((await readAll(f.siteCoordinator, table)).length, await staffCount(table), table);
+      const { rows } = await f.sql("select id from public.cases where workspace_id=$1 and preparer_id=$2", [
+        f.workspaceId,
+        f.preparerId,
+      ]);
+      assert.ok(rows.length > 0 && rows.length < (await staffCount("cases")), "some cases are the Preparer's");
+      assert.deepEqual(
+        (await readAll(f.preparer, "cases")).map((row) => row.id).sort(),
+        rows.map((row) => row.id).sort(),
+      );
     });
 
     await t.test("clients are unchanged", async () => {
+      const claimed = await f.readyCase();
       const own = async () => {
         const out = {};
         for (const table of ["cases", "documents", "document_requests"])
@@ -632,7 +643,8 @@ test("the read gate against real Supabase", async (t) => {
       assert.ok(before.document_requests.length > 0, "the client reads their requests");
       // A cleared staff member loses their roles, and so their clearance.
       const member = await f.staff({ key: "cleo_cleared", name: "Cleo Varga", capabilities: ["prepare"] });
-      assert.ok((await readAll(member.client, "cases")).length > 0, "cleared, the member reads cases");
+      await f.act(member.client, claimed, "CLAIM_PREPARATION", {});
+      assert.deepEqual((await readAll(member.client, "cases")).map((row) => row.id), [claimed], "cleared, the member reads their case");
       await f.sql(
         `update public.roster_entries r set roles='{}' from public.workspaces w
           where w.id=r.workspace_id and r.season=w.current_season and r.workspace_id=$1 and r.person_id=$2`,
@@ -843,6 +855,10 @@ test("the action gate against real Supabase", async (t) => {
         const prep = await member("pax_preparer", "Pax Moreau", ["prepare", "review"], ["prepare"]);
         assert.deepEqual(await capabilitiesOf(prep.personId), ["prepare"]);
         const caseId = await f.preparedCase();
+        // Nothing waits for them, so the case isn't there (078).
+        await assert.rejects(() => f.act(prep.client, caseId, "CLAIM_REVIEW", {}), rejected("NOT_FOUND"));
+        // On a case they can read, the claim is refused for the capability.
+        await holdHelp(f, caseId, prep.personId);
         await assert.rejects(() => f.act(prep.client, caseId, "CLAIM_REVIEW", {}), rejected("INELIGIBLE"));
       });
 
@@ -904,7 +920,8 @@ test("the action gate against real Supabase", async (t) => {
         const before = await itemRow();
         const args = assistanceArgs({ itemId, revision: 1, type: "CLAIM" });
         const { error } = await prep.client.rpc("vitally_assistance_action", args);
-        forbidden("vitally_assistance_action", error);
+        // Without `assist` an open request isn't there for them (078).
+        assert.equal(error?.code, "VT002", `vitally_assistance_action: ${error?.code}`);
         assert.equal(await f.receiptsFor(args.p_action_id), 0, "no receipt");
         assert.deepEqual(await itemRow(), before, "the item is unchanged");
         const claimed = await intaker.client.rpc(
@@ -939,8 +956,11 @@ test("the action gate against real Supabase", async (t) => {
         const ceiling = ["prepare", "admin", "followup"];
         const prep = await member("pim_followup_preparer", "Pim Okafor", ceiling, ["prepare"]);
         const lead = await member("fay_followup_admin", "Fay Lindell", ceiling, ["admin", "followup"]);
-        // Approved with "no": the office's go-over follow-up is open.
-        const caseId = await f.approvedCase({ wentOver: false });
+        // Their own case, so they read it, with an open follow-up.
+        const caseId = await f.readyCase();
+        await f.act(prep.client, caseId, "CLAIM_PREPARATION", {});
+        await f.act(prep.client, caseId, "REQUEST_DOCUMENT", f.sampleRequest);
+        await f.act(prep.client, caseId, "ESCALATE_CONTACT", { reason: "Office contact needed" });
         const { id: followupId } = await one(
           f,
           "select id from public.admin_followups where case_id=$1 and status='open'",
@@ -967,6 +987,8 @@ test("the action gate against real Supabase", async (t) => {
         const lead = await member("lex_edit_admin", "Lex Halvorsen", OFFICE_CEILING, ["admin"]);
         const caseId = await f.preparedCase();
         const { contactId } = await f.logContact(f.preparer, caseId, SAMPLE_CONTACT());
+        // They read the case while they hold its help request (078).
+        await holdHelp(f, caseId, intaker.personId);
         const entryRow = () =>
           one(
             f,

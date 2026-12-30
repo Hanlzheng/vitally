@@ -24,7 +24,9 @@ everything it does is recorded as that person:
 | Reviewer | `reviewer@example.org`, Ari Novak (reviewer) | Work board |
 | Client | `client-a@example.org`, client A (Lena Okafor in the seeded case) | My applications |
 
-`intaker@example.org` (Kai Mensah) is on the roster too. The demo doesn't need that account.
+`intaker@example.org` (Kai Mensah) is on the roster too. The demo doesn't need that account, but it
+shows what an Intaker gets: open **Follow-ups**, type part of a client's name under **Find a client**, and
+press **Documents**. The drawer has the client's status and documents, and no way into the case or to a phone.
 
 **Use one browser profile per account.** A browser keeps one sign-in for each site, shared by all
 its tabs and windows, and all of its private windows share another one. So four accounts need four
@@ -106,8 +108,8 @@ About 12 minutes with all four windows. It follows Lena Okafor's case (client A)
    ticked before that is cleared). The client window now says "Being reviewed". Under *Screening
    checks*, tick the three checks and press **Record the screening checks**. The case moves to
    *Pending intake / filing*, and the client window says "Waiting for a volunteer".
-4. **Preparer window: claim.** The Work board shows the case under *Unclaimed*, by name and with no
-   phone. Press **Claim**. The case opens with *Preparer* **You** and the stage *Filing in progress
+4. **Preparer window: claim.** The Work board shows the case under *Unclaimed*, by name, with no
+   phone and no link: a volunteer opens a case only once it is theirs. Press **Claim**. The case opens with *Preparer* **You** and the stage *Filing in progress
    (preparing)*, and the phone can now be seen by selecting it.
 5. **Preparer: the shaded section.** On the **Intake answers** tab, press **Fill the shaded
    section**. The 13614-C opens full-screen with only the grey "certified volunteer" fields
@@ -120,8 +122,8 @@ About 12 minutes with all four windows. It follows Lena Okafor's case (client A)
    TaxSlayer**. The case moves to *Pending review*. Where a review button would be, the page says
    "You prepared this case, so you cannot review it." The database refuses it too, whatever the
    screen shows.
-7. **Reviewer window: claim the review.** On the Work board's **Waiting for review** tab, the case
-   has **Claim review**. Press it.
+7. **Reviewer window: claim the review.** On the Work board's **Review** tab, the case is a row with
+   the client's name and who prepared it, and nothing to open. Press **Claim review**: the case opens.
 8. **Reviewer: approve.** In *Before you approve*: today's date, PA forgiveness, *Went over the
    return?* **Yes** (the date is today's already; choose how), and *Way to sign Form 8879*
    **E-sign**. The Exit Form is optional. Press **Approve this review**. The case is *Ready to
@@ -157,8 +159,8 @@ When there's no time for the whole case, use the seeded cases directly:
    to Sky Chen, while Rowan Diaz stays the preparer: a follow-up never takes the case from its
    preparer. Log a call: choose We contacted, Phone, With Client, a Purpose and Outcome Reached in the
    menus, and press **Log contact**. Logging never resolves the task: **Resolve this task** is the separate step below it.
-2. **Reviewer: claim and approve.** Ines Whitford's case is under **Waiting for review**, prepared
-   by Rowan Diaz. Claim the review and approve it, as in steps 7 and 8 above.
+2. **Reviewer: claim and approve.** Ines Whitford's case is on the **Review** tab, prepared
+   by Rowan Diaz. Claim the review from the list and approve it, as in steps 7 and 8 above.
 3. **Office.** The case appears on the **Signing** row without a reload.
 4. **The Roster** (below), if the audience is PCDC staff.
 
@@ -271,6 +273,9 @@ if anything has changed since the last run.
 - **A client sees only their own applications.** My applications lists every application started
   with that address. Looking up someone else's Application ID finds nothing ("We could not find that
   Application ID").
+- **A volunteer sees only their own cases.** A preparer or reviewer opens the cases they work on this
+  season; what waits to be claimed is a list with the client's name, and an Intaker opens no case unless they
+  are helping with a request on it. Site coordinators and admins see every case. The database enforces it.
 - **A client cannot act as staff,** whatever they type or click. The database checks the account's
   membership and capabilities on every action; the browser test proves that a client's forged staff
   action on their own case is refused, with nothing recorded.

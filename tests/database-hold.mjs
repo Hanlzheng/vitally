@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyArgs, createDatabaseFixture, rejected, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 
 // Migration 036: Waiting for documents and Hold (the stage check, the origin
 // columns) and the office's documents at intake.
@@ -95,11 +96,15 @@ test("documents at intake against real Supabase", async (t) => {
     await t.test("refusals", async () => {
       const caseId = await atScreening();
       for (const [client, code] of [
-        [f.preparer, "FORBIDDEN"],
-        [f.reviewer, "FORBIDDEN"],
+        [f.preparer, "NOT_FOUND"],
+        [f.reviewer, "NOT_FOUND"],
         [f.applicantA, "FORBIDDEN"],
       ])
         await assert.rejects(() => ask(caseId, ["Photo ID"], client), rejected(code));
+      // One who reads the case is refused for the capability: the same request
+      // is accepted from an admin ("asking for documents at screening").
+      await holdHelp(f, caseId, f.intakerId);
+      await assert.rejects(() => ask(caseId, ["Photo ID"], f.intaker), rejected("FORBIDDEN"));
       const valid = { title: "Photo ID", message: "A fictional note." };
       for (const requests of [
         [],
@@ -130,8 +135,16 @@ test("documents at intake against real Supabase", async (t) => {
       assert.equal((await requests(caseId))[0].status, "awaiting_verification");
       await assert.rejects(
         () => f.act(f.preparer, caseId, "VERIFY_DOCUMENT", { requestId: request.id }),
+        rejected("NOT_FOUND"),
+      );
+      // One who reads the case is refused by the intake branch's own admin
+      // check: the very same action is accepted from an admin next.
+      await holdHelp(f, caseId, f.intakerId);
+      await assert.rejects(
+        () => f.act(f.intaker, caseId, "VERIFY_DOCUMENT", { requestId: request.id }),
         rejected("FORBIDDEN"),
       );
+      assert.equal((await requests(caseId))[0].status, "awaiting_verification");
       await asSiteCoordinator(caseId, "VERIFY_DOCUMENT", { requestId: request.id });
       assert.deepEqual(await columns(caseId), {
         stage: "screening",
@@ -256,7 +269,10 @@ test("documents at intake against real Supabase", async (t) => {
       await assert.rejects(() => resume(screening), rejected("INVALID_TRANSITION"));
       const waiting = await waitingCase();
       for (const client of [f.preparer, f.reviewer])
-        await assert.rejects(() => hold(waiting, { confirmed: true }, client), rejected("FORBIDDEN"));
+        await assert.rejects(() => hold(waiting, { confirmed: true }, client), rejected("NOT_FOUND"));
+      // One who can read the case still may not hold or resume it.
+      await holdHelp(f, waiting, f.intakerId);
+      await assert.rejects(() => hold(waiting, { confirmed: true }, f.intaker), rejected("FORBIDDEN"));
       await assert.rejects(() => hold(waiting, { confirmed: true }, f.applicantA), rejected("FORBIDDEN"));
       for (const payload of [
         { confirmed: true, note: "x".repeat(1001) },
@@ -269,7 +285,8 @@ test("documents at intake against real Supabase", async (t) => {
       assert.equal((await columns(waiting)).stage, "awaiting_documents");
       await hold(waiting);
       await assert.rejects(() => resume(waiting, {}), rejected("VALIDATION"));
-      await assert.rejects(() => resume(waiting, { confirmed: true }, f.preparer), rejected("FORBIDDEN"));
+      await assert.rejects(() => resume(waiting, { confirmed: true }, f.preparer), rejected("NOT_FOUND"));
+      await assert.rejects(() => resume(waiting, { confirmed: true }, f.intaker), rejected("FORBIDDEN"));
       await assert.rejects(() => hold(waiting), rejected("INVALID_TRANSITION"));
     });
 
@@ -647,10 +664,10 @@ test("documents at intake against real Supabase", async (t) => {
       await assert.rejects(() => withdraw(closed), rejected("INVALID_TRANSITION"));
 
       const target = await f.readyCase();
-      for (const client of [f.siteCoordinator, f.preparer])
-        await assert.rejects(() => withdraw(target, { confirmed: true }, client), rejected("FORBIDDEN"));
-      // Another client cannot see the case at all.
-      await assert.rejects(() => withdraw(target, { confirmed: true }, f.applicantB), rejected("NOT_FOUND"));
+      await assert.rejects(() => withdraw(target, { confirmed: true }, f.siteCoordinator), rejected("FORBIDDEN"));
+      // Another client, and a volunteer not on it, cannot see the case at all.
+      for (const client of [f.applicantB, f.preparer])
+        await assert.rejects(() => withdraw(target, { confirmed: true }, client), rejected("NOT_FOUND"));
       for (const payload of [{}, { confirmed: false }, { confirmed: true, extra: 1 }, { reason: "x" }])
         await assert.rejects(() => withdraw(target, payload), rejected("VALIDATION"));
       assert.equal((await columns(target)).stage, "preparation_ready");

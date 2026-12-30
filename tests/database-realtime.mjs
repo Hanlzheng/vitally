@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDatabaseFixture, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
+import { assign, insertHelp } from "./support/case-visibility.mjs";
 import { createStore } from "../src/supabase-store.mjs";
 
 // What a client may watch, and what it must never receive.
@@ -509,18 +510,8 @@ const INTERNAL = Object.freeze([
     table: "assistance_items",
     identity: (row) => row.id,
     commit: async (f, owner) => {
-      const inserted = await f.sql(
-        `insert into public.assistance_items(workspace_id,case_id,title,status,revision,assignee_person_id,language,contact_preference)
-         values($1,$2,$3,'open',1,null,$4,$5) returning id`,
-        [
-          f.workspaceId,
-          owner.caseId,
-          `${f.sampleAssistance.title} ${marker()}`,
-          f.sampleAssistance.language,
-          f.sampleAssistance.contactPreference,
-        ],
-      );
-      return { id: inserted.rows[0].id };
+      const title = `${f.sampleAssistance.title} ${marker()}`;
+      return { id: await insertHelp(f, { ...f.sampleAssistance, caseId: owner.caseId, title }) };
     },
   },
   {
@@ -1147,6 +1138,140 @@ test("an uncleared subscriber gets no case change", async () => {
   } finally {
     clearedWatch?.stop();
     unclearedWatch?.stop();
+    await f.close();
+  }
+});
+
+// OpenSpec change limit-case-visibility (078): a volunteer's channel carries
+// their own cases and the signal to read again, and nothing of anyone else's.
+test("a volunteer gets no change of another's case, and gets the signal", async () => {
+  const f = await createDatabaseFixture();
+  let watch = null;
+  let office = null;
+  try {
+    const own = await preparedCase(f, f.applicantA);
+    const other = await f.staff({ key: "rt_preparer", name: "Jordan Park", capabilities: ["prepare"] });
+    watch = watchTable(
+      f.preparer,
+      [
+        { event: "INSERT", table: "cases" },
+        { event: "UPDATE", table: "cases" },
+        { event: "INSERT", table: "case_events" },
+        { event: "INSERT", table: "case_access_signals" },
+      ],
+      "the volunteer",
+    );
+    office = watchTable(f.siteCoordinator, [{ event: "UPDATE", table: "cases" }], "the office");
+    await withDeadline(watch.subscribed, "the volunteer never subscribed");
+    await withDeadline(office.subscribed, "the office never subscribed");
+    const bump = async () => {
+      const receipt = await f.act(f.preparer, own, "UPDATE_CONTACT", { bestContactNote: marker() });
+      return { id: own, revision: receipt.revision };
+    };
+    const exactly = (change) => (row) => row.id === change.id && Number(row.revision) === change.revision;
+    await controlUntilSeen(watch, bump, exactly, "the volunteer's own case");
+    // Another volunteer takes a waiting case and works on it.
+    const { id: last } = (
+      await f.sql("select coalesce(max(id),0)::text as id from public.case_access_signals where workspace_id=$1", [f.workspaceId])
+    ).rows[0];
+    const theirs = await f.readyCase();
+    await f.act(other.client, theirs, "CLAIM_PREPARATION", {});
+    const worked = await f.act(other.client, theirs, "REQUEST_DOCUMENT", f.sampleRequest);
+    await office.waitFor(exactly({ id: theirs, revision: worked.revision }), "the other case's change");
+    const signal = await watch.waitFor(
+      (row, payload) => payload.table === "case_access_signals" && BigInt(row.id) > BigInt(last),
+      "the signal",
+    );
+    assert.deepEqual(Object.keys(signal.new).sort(), ["created_at", "id", "person_id", "workspace_id"]);
+    assert.equal(signal.new.person_id, null);
+    // A later change of their own case: everything before it was offered.
+    const fence = await bump();
+    await watch.waitFor(exactly(fence), "the fence");
+    assertHealthy(watch, office);
+    for (const payload of watch.payloads) {
+      const id = payload.table === "cases" ? payload.new?.id : payload.new?.case_id;
+      if (payload.table !== "case_access_signals") assert.equal(id, own, `a ${payload.table} change of another's case`);
+    }
+    assert.equal(JSON.stringify(watch.payloads).includes(theirs), false);
+  } finally {
+    watch?.stop();
+    office?.stop();
+    await f.close();
+  }
+});
+
+// A signal for one person is theirs alone, and clearance decides at the moment a
+// signal is sent. Each silence is proved by a later row the same channel gets.
+test("a person's own signal reaches only them, and none reaches someone whose clearance ended", async () => {
+  const f = await createDatabaseFixture();
+  const watches = [];
+  try {
+    const caseId = await preparedCase(f, f.applicantA);
+    const other = await f.staff({ key: "rt_other", name: "Jordan Park", capabilities: ["prepare"] });
+    const ending = await f.staff({ key: "rt_ending", name: "Quinn Harlow", capabilities: ["prepare"] });
+    const watchSignals = (client, label) => {
+      const watch = watchTable(
+        client,
+        [
+          { event: "INSERT", table: "case_access_signals" },
+          { event: "INSERT", table: "people" },
+        ],
+        label,
+      );
+      watches.push(watch);
+      return watch;
+    };
+    const formerWatch = watchSignals(f.preparer, "the former preparer");
+    const otherWatch = watchSignals(other.client, "the other volunteer");
+    const endingWatch = watchSignals(ending.client, "the volunteer whose clearance ends");
+    for (const watch of watches) await withDeadline(watch.subscribed, `${watch.label} never subscribed`);
+
+    const signal = async (personId = null) =>
+      (
+        await f.sql("insert into public.case_access_signals(workspace_id,person_id) values($1,$2) returning id::text as id", [
+          f.workspaceId,
+          personId,
+        ])
+      ).rows[0];
+    const byId = (change) => (row) => String(row.id) === change.id;
+    const got = (watch, change) => watch.rows().some(byId(change));
+    for (const watch of watches) await controlUntilSeen(watch, () => signal(), byId, `${watch.label}: a signal for everyone`);
+    // While cleared, the third volunteer gets their own signals too.
+    await endingWatch.waitFor(byId(await signal(ending.personId)), "their own signal while cleared");
+
+    // The admin gives the case to the other volunteer: one signal of its own,
+    // for the person who had it.
+    const { id: last } = await signal();
+    await assign(f, caseId, "preparer", other.personId, f.preparerId);
+    const { rows: personal } = await f.sql(
+      "select id::text as id,person_id from public.case_access_signals where workspace_id=$1 and id>$2 and person_id is not null",
+      [f.workspaceId, last],
+    );
+    assert.deepEqual(personal.map((row) => row.person_id), [f.preparerId]);
+    const seen = await formerWatch.waitFor(byId(personal[0]), "their own signal");
+    assert.equal(seen.new.person_id, f.preparerId);
+    const fence = await signal();
+    for (const watch of [otherWatch, endingWatch]) {
+      await watch.waitFor(byId(fence), "the signal after it");
+      assert.equal(got(watch, personal[0]), false, `${watch.label} got another person's signal`);
+    }
+
+    // Clearance ends (a photo ID is asked for); the account and its channel stay.
+    await f.sql("update public.roster_entries set is_new=true,photo_id_checked_at=null where workspace_id=$1 and person_id=$2", [
+      f.workspaceId,
+      ending.personId,
+    ]);
+    const { rows: clearance } = await f.sql("select vitally_private.cleared($1,$2) as cleared", [f.workspaceId, ending.personId]);
+    assert.deepEqual(clearance, [{ cleared: false }]);
+    const missed = [await signal(ending.personId), await signal()];
+    await otherWatch.waitFor(byId(missed[1]), "the signal for everyone");
+    // What an uncleared staff member still reads: a person added later.
+    const probe = await f.staff({ key: "rt_probe", name: "Realtime probe", capabilities: [], cleared: false });
+    await endingWatch.waitFor(byId({ id: probe.personId }), "the person added later");
+    for (const change of missed) assert.equal(got(endingWatch, change), false, "a signal after their clearance ended");
+    assertHealthy(...watches);
+  } finally {
+    for (const watch of watches) watch.stop();
     await f.close();
   }
 });

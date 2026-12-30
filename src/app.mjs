@@ -3,6 +3,7 @@ import { siteUrl } from "./site-root.mjs";
 import { createFontLoader, createPreloader, downloadMeter, preloadForm } from "./form-fonts.mjs";
 import { createStore } from "./supabase-store.mjs";
 import { createController } from "./controller.mjs";
+import { caseTaken } from "./case-visibility.mjs";
 import { CASE_ACTIONS, ASSISTANCE_ACTIONS, SHADED_EDITOR, SHADED_UPLOAD, isStaffWindow } from "./contracts.mjs";
 import { payloadFor } from "./case-actions.mjs";
 import { demoToolsFromConfig, demoToolsOn, fillForm } from "./demo-fill.mjs";
@@ -78,13 +79,15 @@ import { createRedrawHold } from "./redraw-hold.mjs";
 import { findItem, nextItem } from "./menu.mjs";
 import { createGesture, dragIgnores, dragLeavesHours, dragResult, gestureLive } from "./schedule-drag.mjs";
 import { SHIFT_REFUSALS } from "./volunteer-schedule.mjs";
+import { lostChaseDraft } from "./find-client-views.mjs";
+import { createSentContacts } from "./sent-contacts.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
 import { defaultTaxYear, screenTaxYear } from "./tax-year.mjs";
 import { createToastTimer } from "./toast.mjs";
 import { createExits } from "./leave-exits.mjs";
-import { contactEntryFromForm, contactSummary, contactSummaries } from "./contact-log.mjs";
+import { contactEntryFromForm, contactFormKey, contactSummary, contactSummaries } from "./contact-log.mjs";
 import { decorateStaffCase, outcomeGroup, staffEligibility } from "./staff-views.mjs";
 import { volunteerFromForm, volunteerFormChanged, roleBoxesToUntick, untickedRolesMessage, rosterCsv, rosterCsvFilename, filterVolunteers } from "./volunteer-roster.mjs";
 import { actionToast, renderUpdatePreview, saveToast, updateFormFromValues } from "./update-views.mjs";
@@ -233,6 +236,7 @@ if (!config?.configured) {
   // another case opened (by any path), starts with none, so nothing can
   // reappear where it does not belong.
   const formDrafts = new Map();
+  const sentContacts = createSentContacts(formDrafts);
   // The season-end dialog's list as last drawn (closeUnsignedListKey), or null.
   let unsignedListShown = null;
   // Whose unsent entries formDrafts holds, and the case they were typed on
@@ -240,6 +244,8 @@ if (!config?.configured) {
   // (restoreFormDrafts), like the draft link's maker.
   let draftsOwner = null;
   let draftsCase = null;
+  // The cases this window has lost, as last drawn (the controller's count).
+  let lossesSeen = 0;
   // The link offered when the browser blocks the draft's tab. It lives here,
   // not in the page: every render draws it again (showDraftLink) until it is
   // opened, a new press replaces it, its URL is revoked a minute on, or its
@@ -384,6 +390,7 @@ if (!config?.configured) {
     showDraftLink();
     markPressed(state);
     tickCooldown(state);
+    const chaseClosed = shownDialog === "client-documents" && !state.dialog;
     const opened = Boolean(state.dialog) && state.dialog !== shownDialog;
     shownDialog = state.dialog ?? null;
     const held = heldInDialog;
@@ -428,6 +435,10 @@ if (!config?.configured) {
     } else if (keyboard && !restoreMenuItem(menuBefore)) {
       if (!restoreField(keyboard) && docRow && !findField(keyboard)) focusDocRow(docRow);
     }
+    // The client left the list and took their drawer along: the keyboard goes
+    // where closing it would have put it.
+    if (chaseClosed && keyboard && document.activeElement === document.body)
+      root.querySelector("#office-queue-title")?.focus();
     // A held upload read that has just appeared takes the keyboard, to its
     // heading (Task 3 draws it); a redraw of the same read leaves it be.
     const review = state.shadedReview ?? null;
@@ -653,8 +664,10 @@ if (!config?.configured) {
     if (!form) return;
     for (const field of form.querySelectorAll(
       "input[type=checkbox][id], input[type=radio][id], .contact-form select[id]",
-    ))
+    )) {
       formDrafts.delete(field.id);
+      sentContacts.dropped(field.id);
+    }
   }
 
   // The volunteer drawer is one form for every volunteer, so its typed text
@@ -784,14 +797,42 @@ if (!config?.configured) {
     if (box) paintRemarksPreview(box, formValuesWithLists(form));
   }
 
+  // A case that went to somebody else, or a client's panel that closed: what
+  // was typed on it goes, and so does its draft's link (change
+  // limit-case-visibility, design D6). What the page still has a field for is
+  // the person's own unsent text, and stays.
+  function forgetLostDrafts() {
+    const { accessLosses = 0 } = controller.getState();
+    if (accessLosses === lossesSeen) return;
+    lossesSeen = accessLosses;
+    for (const id of [...formDrafts.keys()])
+      if (!root.querySelector(`#${CSS.escape(id)}`)) formDrafts.delete(id);
+    draftOffers.follow(null);
+  }
+
+  // What was typed in the drawer of a client who still owes documents goes once
+  // they have left that list, whether the drawer was open or not.
+  function forgetChaseDrafts() {
+    const { documentsWaiting = [] } = controller.getState();
+    for (const id of [...formDrafts.keys()]) if (lostChaseDraft(id, documentsWaiting)) formDrafts.delete(id);
+  }
+
   function restoreFormDrafts() {
     dropStaleCloseConfirmation();
+    forgetLostDrafts();
+    forgetChaseDrafts();
+    if (signedInUserId() !== draftsOwner) sentContacts.clear();
+    // The list shows a contact whose reply was lost: its form is done with.
+    for (const form of controller.takeSeenContacts()) sentContacts.landed(form);
     const userId = signedInUserId();
     if (userId !== draftsOwner) formDrafts.clear();
     draftsOwner = userId;
     const state = controller.getState();
     const caseId = state.savedCase?.id ?? state.selectedCaseId ?? null;
-    if (caseId !== null && draftsCase !== null && caseId !== draftsCase) formDrafts.clear();
+    if (caseId !== null && draftsCase !== null && caseId !== draftsCase) {
+      formDrafts.clear();
+      sentContacts.clear();
+    }
     if (caseId !== null) draftsCase = caseId;
     for (const [id, value] of formDrafts)
       restoreDraft(root.querySelector(`#${CSS.escape(id)}`), value);
@@ -825,7 +866,7 @@ if (!config?.configured) {
   // buttons, and found again after every draw while the press runs. A
   // sub-step move is never marked because it is not on the allow-list (its
   // `pressed` stays null); the save chip says Saving.
-  const BUSY_ACTIONS = Object.freeze(["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service"]);
+  const BUSY_ACTIONS = Object.freeze(["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service", "record-client-document"]);
   function busyControl(control) {
     if (!control?.dataset) return false;
     if (control.dataset.caseAction || control.dataset.assistanceAction) return true;
@@ -1548,7 +1589,9 @@ if (!config?.configured) {
       // Ending an earlier error redraws before anything is busy, which forgets
       // the pressed button (`markPressed`): it is put back for the send.
       const button = pressed;
-      const sending = controller.runRowAction(rowCaseId, type, payload);
+      const sending = controller.runRowAction(rowCaseId, type, payload, {
+        revision: target.dataset.revision ? Number(target.dataset.revision) : null,
+      });
       pressed = button;
       const { receipt, stayed, name } = await sending;
       if (!receipt) return;
@@ -1930,16 +1973,23 @@ if (!config?.configured) {
     // `required` and reportValidity have already refused a blank time.
     const entry = contactEntryFromForm(values);
     const { caseId, followupId, contactId } = form.dataset;
+    // Null: the person signed out while it was out. `about` names a client
+    // whose drawer is no longer the open one.
+    let sent;
+    sentContacts.sent(contactFormKey(form.dataset), [...form.querySelectorAll("[id][name]")].map(({ id, value }) => ({ id, value })));
     if (!contactId) {
-      await controller.logContact(caseId, entry, followupId || null);
+      sent = await controller.logContact(caseId, entry, followupId || null);
+      if (!sent) return;
       // The form stays (it is the tab's, or the task's): back to its defaults.
       clearFormDrafts(form);
       render();
-      notify("success", CONTACT_TOASTS.logged, by);
+      const { about = "" } = sent;
+      notify("success", about + CONTACT_TOASTS.logged, by);
       return;
     }
     try {
-      await controller.editContact(contactId, entry);
+      sent = await controller.editContact(contactId, entry);
+      if (!sent) return;
     } catch (error) {
       // The newest version is on screen now; what was typed over the old one
       // is not put back over it.
@@ -1953,7 +2003,8 @@ if (!config?.configured) {
     const panel = `contact-edit:${contactId}`;
     if (controller.getState().openPanels.includes(panel)) controller.togglePanel(panel);
     document.getElementById(`contact-${contactId}`)?.focus();
-    notify("success", CONTACT_TOASTS.updated, by);
+    const { about = "" } = sent;
+    notify("success", about + CONTACT_TOASTS.updated, by);
   }
 
   // Copy and Copy all: the same lines the page shows, built from the open
@@ -2348,9 +2399,18 @@ if (!config?.configured) {
       return;
     }
     const waiting = waitingTab(tab, kind, (mb) => t("draft.preparing_fonts", { mb }, screenLang()));
+    const caseId = controller.getState().savedCase?.id ?? null;
+    // The case was lost, or the person signed out, while its draft was being
+    // made: nothing opens, and nothing is said over what the page says. Going
+    // to another case changes nothing: the draft they asked for still opens.
+    const left = () => {
+      if (by === signedInUserId() && !caseTaken(controller.getState(), caseId)) return false;
+      waiting.done();
+      tab?.close();
+      return true;
+    };
     try {
       const state = controller.getState();
-      const caseId = state.savedCase?.id ?? null;
       const userId = signedInUserId();
       const reference = state.savedCase?.reference ?? "";
       const now = new Date();
@@ -2377,6 +2437,7 @@ if (!config?.configured) {
         PDFLib, fontkit: PDFLib.fontkit, formBytes, fontFiles, fields,
         stamp: fields.stamp, fileName: fields.fileName,
       });
+      if (left()) return;
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       // Revoked a minute on; a link offered below goes with it.
       draftOffers.keep(url);
@@ -2392,6 +2453,7 @@ if (!config?.configured) {
       controller.clearError("DRAFT");
     } catch (error) {
       waiting.done();
+      if (left()) return;
       if (tab && !tab.closed) writeTab(tab, t("draft.failed", {}, screenLang()), kind);
       if (by !== signedInUserId()) return;
       // A draft that couldn't be built is an error: the banner, with Try again.
@@ -2432,6 +2494,14 @@ if (!config?.configured) {
     }
     draftOffers.drop();
     showDraftLink();
+    // As the drafts' (`left` in viewDraft): the case was lost, or the person
+    // signed out or stopped being staff, while the form was made or its tab waited.
+    const left = () => {
+      const now = controller.getState();
+      if (by === signedInUserId() && isStaffWindow(now.principal) && !caseTaken(now, record.id)) return false;
+      if (tab && !tab.closed) tab.close();
+      return true;
+    };
     const waiting = waitingTab(tab, "exit-form", (mb) =>
       `Preparing the Exit Form… This device is downloading fonts for the first time (about ${mb} MB). On slow Wi-Fi this can take a few minutes.`,
     );
@@ -2446,10 +2516,7 @@ if (!config?.configured) {
       const bytes = await buildExitFormPdf({
         PDFLib, fontkit: PDFLib.fontkit, formBytes, labelFont, fontFiles, marks: withBlanks(marks, blanks),
       });
-      if (by !== signedInUserId() || !isStaffWindow(controller.getState().principal)) {
-        if (tab && !tab.closed) tab.close();
-        return;
-      }
+      if (left()) return;
       // Made when the form is opened or offered, and revoked a minute on.
       const formUrl = () => {
         const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
@@ -2461,8 +2528,7 @@ if (!config?.configured) {
       };
       // The tab can wait for hours: a press in it counts only for whoever asked.
       const ifStillBy = (press) => () => {
-        if (by !== signedInUserId() || !isStaffWindow(controller.getState().principal)) tab.close();
-        else press();
+        if (!left()) press();
       };
       const askInTab = () =>
         writeTab(tab, blanksText(blanks), "exit-form", [
@@ -2480,8 +2546,8 @@ if (!config?.configured) {
       controller.clearError("DRAFT");
     } catch {
       waiting.done();
+      if (left()) return;
       if (tab && !tab.closed) writeTab(tab, "The Exit Form could not be made. Close this tab and try again.", "exit-form");
-      if (by !== signedInUserId()) return;
       controller.noteLocalFailure(
         { code: "DRAFT", message: "The Exit Form could not be made. Try again." },
         () => viewExitForm(reviewId, by),
@@ -3087,6 +3153,24 @@ if (!config?.configured) {
         if (await controller.readInPlace(caseId)) openDialog("log-call", { caseId }, opener);
         break;
       }
+      // A client's documents, from their row or from a search. Log contact is
+      // the same drawer, at its form.
+      case "open-client-documents":
+      case "open-client-contact":
+        openDialog("client-documents", { caseId: target.dataset.caseId }, describeFocus(target));
+        if (action === "open-client-contact")
+          // After the frame that gives a new dialog the keyboard.
+          requestAnimationFrame(() => root.querySelector(".modal form.contact-form:not([data-contact-id]) select")?.focus());
+        break;
+      case "record-client-document": {
+        const { caseId, requestId, revision } = target.dataset;
+        // Null: the person signed out while it was out.
+        const sent = await controller.recordClientDocument(caseId, requestId, revision);
+        if (!sent) break;
+        const { about = "" } = sent;
+        notify("success", about + STAFF_NOTICES.RECORD_DOCUMENT_RESPONSE, by);
+        break;
+      }
       case "open-resolve-help":
         controller.dismissError();
         openDialog("resolve-help", { itemId: target.dataset.itemId }, describeFocus(target));
@@ -3419,9 +3503,18 @@ if (!config?.configured) {
         // Nothing to retry, or an envelope that no longer matches the draft:
         // the controller answers null and says so on screen. "Sent again."
         // would be a claim that something left this window.
+        const { errorContactForm } = controller.getState();
         const sent = await controller.retryLast();
         const named = sent?.about ?? "";
         if (sent && !sent.local) notify("success", named + t("toast.sent_again", {}, screenLang()), by);
+        // A help request's or a contact's write that landed says what it
+        // always says.
+        const { kind, type, about = "" } = sent?.done ?? {};
+        if (kind === "assistance") notify("success", ASSISTANCE_NOTICES[type], by);
+        // Its form still holds what was sent, unless it was changed since.
+        if (kind === "contact" && sentContacts.landed(errorContactForm)) render();
+        if (kind === "contact") notify("success", about + CONTACT_TOASTS[type], by);
+        if (kind === "document") notify("success", about + STAFF_NOTICES[type], by);
         break;
       }
       case "retry-connection":
@@ -3651,6 +3744,13 @@ if (!config?.configured) {
     }
   }
 
+  // Find a client asks the server, so it waits for a pause in the typing.
+  let searchTimer = null;
+  function searchSoon(name) {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => void controller.findClient(name), 300);
+  }
+
   // Send back is off until a pick or a note is there.
   function syncSendBack(field) {
     const row = field.closest?.(".volunteer-review");
@@ -3704,6 +3804,7 @@ if (!config?.configured) {
     } else if (field.closest(".staff-form") && field.id) {
       // Held in the wiring layer, not in the controller: this text is not part
       // of any record until the action that carries it is sent.
+      sentContacts.typed(field.id, field.value);
       if (!isCheckable(field)) keepDraft(field.id, textDraft(field));
       // A tick likewise — except a box drawn from state (a toggle with its own
       // action, the "I have checked" box), which a redraw already draws as it
@@ -3737,6 +3838,10 @@ if (!config?.configured) {
       keepTyping(field, "#assign-search", () => controller.setAssignSearch(field.value));
     } else if (field.name === "lookup") controller.setLookup(field.value);
     else if (field.name === "boardSearch") controller.setBoardSearchDraft(field.value);
+    else if (field.name === "findClient") {
+      controller.setFindClientDraft(field.value);
+      searchSoon(field.value);
+    }
     // Kept in state so a re-render re-renders them rather than blanking them.
     // None of these three re-render: the field already shows what was typed.
     else if (field.name === "code") controller.editAuthCode(field.value);
@@ -3863,7 +3968,10 @@ if (!config?.configured) {
       const assistControl = form.querySelector(
         'button[type="submit"][data-assistance-action]',
       );
-      if (form.matches(".contact-form")) {
+      if (form.id === "find-client-form") {
+        clearTimeout(searchTimer);
+        await controller.findClient(form.elements.findClient.value);
+      } else if (form.matches(".contact-form")) {
         await submitContact(form, by);
       } else if (form.id === "my-profile-form") {
         await submitMyProfile(form, by);

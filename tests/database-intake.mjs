@@ -18,6 +18,7 @@ import {
   substepsFor,
   withTaxYear,
 } from "../src/intake-catalogue.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 
 // Part 4a, Task 3 (docs/superpowers/specs/2026-09-29-intake-catalogue-design.md §3):
 // versions, the field table, version-2 SAVE_ANSWERS / SUBMIT, and case_contacts.
@@ -1045,19 +1046,22 @@ test("contact and materials actions", async (t) => {
 
     await t.test("a volunteer only on a case they prepare or review", async () => {
       const caseId = await readyV2();
-      // Unclaimed: neither volunteer may touch the contact row.
+      // Unclaimed: neither volunteer reads the case, let alone its contact row.
       for (const volunteer of [f.preparer, f.reviewer])
         await assert.rejects(
           update(caseId, { bestContactNote: "Unclaimed" }, volunteer),
-          rejected("FORBIDDEN"),
+          rejected("NOT_FOUND"),
         );
       await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
       await update(caseId, { bestContactNote: "Preparer" }, f.preparer);
       assert.equal((await contactRow(f, caseId)).best_contact_note, "Preparer");
       await assert.rejects(
         update(caseId, { bestContactNote: "Not yet" }, f.reviewer),
-        rejected("FORBIDDEN"),
+        rejected("NOT_FOUND"),
       );
+      // Reading the case is not working on it.
+      await holdHelp(f, caseId, f.intakerId);
+      await assert.rejects(update(caseId, { bestContactNote: "Helping" }, f.intaker), rejected("FORBIDDEN"));
       await f.act(f.preparer, caseId, "SUBMIT_REVIEW", { questionnaire: PREPARER });
       await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
       await update(caseId, { bestContactTime: ["weekend"] }, f.reviewer);
@@ -1140,7 +1144,9 @@ test("contact and materials actions", async (t) => {
     await t.test("only staff who may act record materials", async () => {
       const caseId = await readyV2();
       await assert.rejects(record(caseId, ["w2"], f.applicantA), rejected("FORBIDDEN"));
-      await assert.rejects(record(caseId, ["w2"], f.preparer), rejected("FORBIDDEN"));
+      await assert.rejects(record(caseId, ["w2"], f.preparer), rejected("NOT_FOUND"));
+      await holdHelp(f, caseId, f.intakerId);
+      await assert.rejects(record(caseId, ["w2"], f.intaker), rejected("FORBIDDEN"));
       await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
       await record(caseId, ["w2"], f.preparer);
       assert.deepEqual((await materialRows(caseId)).map((row) => row.item), ["w2"]);

@@ -209,7 +209,7 @@ test("canEditCase: the reviewer reads but does not edit during corrections", () 
   assert.equal(canEditCase(at("preparing"), { id: "x", capabilities: ["prepare"] }), false);
 });
 
-test("readsOnly: only the case's reviewer, without office access, during corrections (076's reads_only)", () => {
+test("readsOnly: the case's reviewer, without office access, during corrections (078's reads_only)", () => {
   const record = { stage: "corrections_required", preparerId: "p", reviewerId: "r" };
   assert.equal(readsOnly(record, { id: "r", capabilities: ["review"] }), true);
   assert.equal(readsOnly(record, { id: "r", capabilities: ["review", "followup"] }), false);
@@ -217,6 +217,42 @@ test("readsOnly: only the case's reviewer, without office access, during correct
   assert.equal(readsOnly({ ...record, stage: "review_approved" }, { id: "r", capabilities: ["review"] }), false);
   assert.equal(readsOnly({ ...record, reviewerId: null }, { id: null, capabilities: [] }), false);
   assert.equal(readsOnly(record, null), false);
+});
+
+test("readsOnly: a finished case, for its preparer and its reviewer without office access (078's reads_only)", () => {
+  for (const stage of ["accepted", "closed"]) {
+    const record = { stage, preparerId: "p", reviewerId: "r" };
+    for (const [id, capabilities, reads] of [
+      ["p", ["prepare"], true],
+      ["r", ["review"], true],
+      // Helping on the case as well gives its preparer nothing back.
+      ["p", ["prepare", "assist", "receive_documents"], true],
+      ["p", ["prepare", "admin"], false],
+      ["r", ["review", "followup"], false],
+      ["x", ["prepare", "review"], false],
+    ]) {
+      const person = { id, capabilities };
+      assert.equal(readsOnly(record, person), reads, `${stage} ${id} ${capabilities}`);
+      assert.equal(canEditCase(record, person), !reads && id !== "x", `${stage} ${id} ${capabilities}`);
+      if (id !== "x") assert.equal(canSeeContact(record, person), true, "the phone stays readable");
+    }
+    assert.equal(readsOnly({ stage, preparerId: null, reviewerId: null }, { id: null, capabilities: [] }), false);
+  }
+  for (const stage of ["efiled", "rejected", "ready_to_efile"])
+    assert.equal(readsOnly({ stage, preparerId: "p", reviewerId: "r" }, { id: "p", capabilities: ["prepare"] }), false, stage);
+});
+
+test("canSeeContact: whoever holds a claimed help request on the case, and a client waiting for documents; neither may edit", () => {
+  const intaker = { id: "i", capabilities: ["assist", "receive_documents"] };
+  const helped = { stage: "preparing", preparerId: "p", reviewerId: null, helpingPersonId: "i" };
+  assert.equal(canSeeContact(helped, intaker), true);
+  assert.equal(canEditCase(helped, intaker), false);
+  assert.equal(canSeeContact(helped, { id: "other", capabilities: ["assist"] }), false);
+  assert.equal(canSeeContact({ helpingPersonId: null }, { id: null, capabilities: ["assist"] }), false);
+  assert.equal(canEditCase({ ...helped, preparerId: "i" }, { ...intaker, capabilities: ["prepare", "assist"] }), true, "also its preparer");
+  assert.equal(canSeeContact({ chasing: true }, intaker), true);
+  assert.equal(canEditCase({ chasing: true }, intaker), false);
+  assert.equal(canSeeContact({ chasing: true }, null), false);
 });
 
 test("canSeeContact: office staff always, a volunteer only on their own case (D5, 013's works_on_case)", () => {

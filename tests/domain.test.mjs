@@ -195,8 +195,8 @@ test("shared case contracts expose readable references and frozen vocabularies",
 test("each of today's stages belongs to exactly one board tab, or none", () => {
   assert.deepEqual(BOARD_TABS, [
     ["available", "Unclaimed"],
-    ["preparation", "Waiting for preparation"],
-    ["review", "Waiting for review"],
+    ["preparation", "Preparation"],
+    ["review", "Review"],
   ]);
   const cases = [
     [{ stage: "preparation_ready", preparerId: null }, "available"],

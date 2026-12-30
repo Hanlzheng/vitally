@@ -5,7 +5,20 @@ import { openDatabase, databaseError } from "./database.mjs";
 // letter, and `.sql`. The name may carry digits later on, as the generated
 // `NNN_intake_catalogue_<hash8>.sql` loads do.
 export const isMigrationFile = (name) => /^\d{3}_[a-z][a-z0-9_]*\.sql$/.test(name);
-export async function migrate({ target = { kind: "test" } } = {}) {
+// The migrations to look at, in order: every one, or those up to and including
+// `through`, so an environment can stop between two migrations. `applied` holds
+// the recorded names. Refused when there is no such file, or when a later one
+// is already applied.
+export function filesThrough(names, applied, through) {
+  const sorted = names.toSorted();
+  if (through === undefined) return sorted;
+  if (!sorted.includes(through) || applied.some((name) => name > through))
+    throw Object.assign(new Error("No such migration, or a later one is already applied."), {
+      code: "MIGRATE_THROUGH",
+    });
+  return sorted.filter((name) => name <= through);
+}
+export async function migrate({ target = { kind: "test" }, through } = {}) {
   const client = await openDatabase(target);
   try {
     await client.query("begin");
@@ -21,9 +34,12 @@ export async function migrate({ target = { kind: "test" } } = {}) {
     );
     const directory = new URL("../../supabase/migrations/", import.meta.url);
     const { createHash } = await import("node:crypto");
-    for (const name of (await readdir(directory))
-      .filter(isMigrationFile)
-      .sort()) {
+    const applied = await client.query("select name from vitally_private.schema_migrations");
+    for (const name of filesThrough(
+      (await readdir(directory)).filter(isMigrationFile),
+      applied.rows.map((row) => row.name),
+      through,
+    )) {
       const sql = await readFile(new URL(name, directory), "utf8"),
         digest = createHash("sha256").update(sql).digest("hex");
       const existing = await client.query(
@@ -54,30 +70,31 @@ export async function migrate({ target = { kind: "test" } } = {}) {
 }
 // Command line: no arguments or `--target test` for the isolated test stack,
 // `--target classroom` for the classroom project. That target's own guard still
-// decides whether anything runs.
+// decides whether anything runs. `--through <file>` stops after that migration.
 export function parseMigrateArgs(argv) {
-  if (argv.length === 0) return { kind: "test" };
-  if (
-    argv.length === 2 &&
-    argv[0] === "--target" &&
-    ["test", "classroom"].includes(argv[1])
-  )
-    return { kind: argv[1] };
-  throw Object.assign(
-    new Error("Usage: migrate.mjs [--target test|classroom]"),
-    { code: "MIGRATE_USAGE" },
-  );
+  const parsed = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const [option, value] = [argv[i], argv[i + 1]];
+    if (option === "--target" && !parsed.kind && ["test", "classroom"].includes(value)) parsed.kind = value;
+    else if (option === "--through" && !parsed.through && isMigrationFile(value)) parsed.through = value;
+    else
+      throw Object.assign(
+        new Error("Usage: migrate.mjs [--target test|classroom] [--through <file>]"),
+        { code: "MIGRATE_USAGE" },
+      );
+  }
+  return { kind: "test", ...parsed };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  let target;
+  let target, through;
   try {
-    target = parseMigrateArgs(process.argv.slice(2));
+    ({ through, ...target } = parseMigrateArgs(process.argv.slice(2)));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;
   }
   if (target)
-    migrate({ target })
+    migrate({ target, through })
       .then(() => console.log(`Approved ${target.kind} migrations applied.`))
       .catch((error) => {
         console.error(`Migration failed (${error.code || "SERVER_ERROR"}).`);

@@ -20,6 +20,7 @@ import {
 import { CORRECTIONS_NOTICE_REASON } from "../src/domain.mjs";
 import { followupForms } from "../src/admin-views.mjs";
 import { logContactForm } from "../src/staff-views.mjs";
+import { documentsRecord, openHelpRecord } from "../src/case-visibility.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
 import { findSubstep, withTaxYear } from "../src/intake-catalogue.mjs";
 import { visibleSubsteps } from "../src/intake-form.mjs";
@@ -1612,6 +1613,116 @@ test("an Intaker's documents row opens the case, and the admin keeps Put on hold
   assert.match(intaker, /data-action="open-case" data-case-id="w1">[^]*? Open<\/button>/);
   assert.doesNotMatch(intaker, /Needs office administrator access\./);
   assert.match(rowOf(page(cases, [], sam), "w1"), /Put on hold…/);
+});
+
+// ---------------------------------------------------------------------------
+// Follow-ups of someone who sees only their own cases (limit-case-visibility)
+// ---------------------------------------------------------------------------
+
+const PHONE = "2155550199";
+const owing = (over = {}) =>
+  documentsRecord({
+    caseId: "case-owes",
+    revision: 3,
+    clientNumber: 1051,
+    answers: { tp_first_name: "Mina", tp_last_name: "Park", language: "Korean" },
+    hasAccount: false,
+    missing: ["W-2", "1099-INT <bank>"],
+    waitingSince: daysAgo(6),
+    contact: { phone: PHONE, bestContactTime: ["evening"], bestContactNote: "Ask for Mina" },
+    lastContact: null,
+    myContacts: [],
+    ...over,
+  });
+const openHelp = (over = {}) =>
+  openHelpRecord({ id: "help-1", revision: 1, title: "Help with the forms", language: "Spanish", waitingSince: daysAgo(1), clientNumber: 1052, firstName: "Ana", lastName: "Ruiz", ...over });
+const ownPage = ({ cases = [], help = [], documents = [], person = INTAKER, ...ui } = {}) =>
+  renderFollowups(cases, help, { person, filters: {}, busy: false, now: NOW, ownOnly: true, documentsWaiting: documents, ...ui });
+const attributes = (html) => [...html.matchAll(/<[a-z][^>]*>/g)].map((m) => m[0]).join("\n");
+
+test("a documents row says what to chase, for a client with and without an account", () => {
+  for (const hasAccount of [false, true]) {
+    const html = ownPage({ documents: [owing({ hasAccount })] });
+    const row = rowOf(html, "case-owes");
+    assert.match(row, /#1051[^]*<span class="board-client-name">Mina Park<\/span>/);
+    assert.match(row, /Korean/);
+    assert.match(row, /<li>W-2<\/li><li>1099-INT &lt;bank&gt;<\/li>/);
+    assert.match(row, /id="followups-phone-case-owes" tabindex="0"/);
+    assert.match(row, /\(•••\) •••-0199/);
+    assert.match(row, /Evening/i);
+    assert.match(row, /Ask for Mina/);
+    assert.match(row, /Waiting 6 days/);
+    assert.match(row, /No contact yet/);
+    assert.match(row, /data-action="open-client-contact" data-case-id="case-owes"[^>]*>[^]*?Log contact<\/button>/);
+    assert.match(row, /data-action="open-client-documents" data-case-id="case-owes"[^>]*>[^]*?Documents<\/button>/);
+    assert.doesNotMatch(row, /open-case|Record document received|Put on hold/);
+    assert.doesNotMatch(attributes(html), /2155550199|555-0199/);
+    assert.equal(html.match(/\(215\) 555-0199/g).length, 1, "only the masked phone's own text");
+  }
+});
+
+test("a documents row shows the last contact's time, method, outcome and name", () => {
+  const lastContact = { contactedAt: "2026-12-22T15:05:00Z", direction: "outgoing", method: "phone", outcome: "left_voicemail", loggedByName: "Jordan Park" };
+  const row = rowOf(ownPage({ documents: [owing({ lastContact })] }), "case-owes");
+  assert.match(row, /Last contact: 12\/22\/2026 10:05 AM, phone, left voicemail, Jordan P\./i);
+  assert.doesNotMatch(row, /No contact yet/);
+  const met = rowOf(ownPage({ documents: [owing({ lastContact: { ...lastContact, method: "in_person", outcome: "reached" } })] }), "case-owes");
+  assert.match(met, /in person, reached, Jordan P\./i);
+  assert.doesNotMatch(row + met, /contacted us/);
+  const called = rowOf(ownPage({ documents: [owing({ lastContact: { ...lastContact, direction: "incoming", outcome: "reached" } })] }), "case-owes");
+  assert.match(called, /Last contact: 12\/22\/2026 10:05 AM, the client contacted us, phone, reached, Jordan P\./i);
+});
+
+test("a documents row's buttons say whose they are, and never the phone", () => {
+  const html = ownPage({ documents: [owing()] });
+  assert.match(html, /id="contact-client-case-owes"[^>]*aria-label="Log contact with #1051 Mina Park"/);
+  assert.match(html, /id="documents-client-case-owes"[^>]*aria-label="Documents for #1051 Mina Park"/);
+  assert.doesNotMatch(attributes(html), /2155550199|555-0199/);
+});
+
+test("a client who left no phone, time or note leaves no empty line", () => {
+  const row = rowOf(ownPage({ documents: [owing({ contact: { phone: null, bestContactTime: [], bestContactNote: null } })] }), "case-owes");
+  assert.doesNotMatch(row, /phone-mask|Best time|undefined|null/);
+});
+
+test("the documents rows are the waiting list's, never a case of their own", () => {
+  const html = ownPage({ cases: [waiting("w1", null)], documents: [owing()] });
+  assert.deepEqual(rowIds(html), ["case-owes"]);
+  assert.deepEqual(rowIds(ownPage({ documents: [owing()], person: { ...INTAKER, capabilities: ["assist"] } })), []);
+});
+
+test("an open help request shows its client with nothing to open; an assigned one opens its case", () => {
+  const mine = kase({ id: "case-help", stage: "preparing", clientNumber: 1060, answers: { tp_first_name: "Lena", tp_last_name: "Ortiz" } });
+  const html = ownPage({
+    cases: [mine],
+    help: [openHelp(), { id: "help-2", caseId: "case-help", status: "assigned", assigneeId: "p1", title: "Help", createdAt: daysAgo(1) }],
+  });
+  const open = rowOf(html, "help-1");
+  assert.match(open, /#1052[^]*Ana Ruiz/);
+  assert.match(open, /data-assistance-action="CLAIM" data-item-id="help-1"/);
+  assert.doesNotMatch(open, /open-case|No case yet/);
+  assert.match(rowOf(html, "help-2"), /data-action="open-case" data-case-id="case-help"/);
+  // Nobody to name: today's words.
+  assert.match(ownPage({ help: [openHelp({ clientNumber: null, firstName: null, lastName: null })] }), /No case yet/);
+});
+
+test("the kind filter offers an Intaker's two kinds", () => {
+  const html = ownPage({ documents: [owing()], help: [openHelp()], openMenu: "filter-officeKind" });
+  assert.deepEqual(choices(html, "officeKind"), ["all", "documents", "help"]);
+  assert.match(choice(html, "officeKind", "documents"), /Waiting for documents/);
+  assert.match(choice(html, "officeKind", "help"), /Help requests/);
+  assert.deepEqual(rowIds(ownPage({ documents: [owing()], help: [openHelp()], filters: { officeKind: "documents" } })), ["case-owes"]);
+});
+
+test("Find a client stands above the list for someone who records documents and sees their own cases", () => {
+  const html = ownPage();
+  assert.ok(html.indexOf('id="find-client-form"') > -1);
+  assert.ok(html.indexOf('id="find-client-form"') < html.indexOf('id="office-queue-title"'));
+  assert.match(ownPage({ list: "loading" }), /id="find-client-form"/);
+  assert.doesNotMatch(ownPage({ person: { ...INTAKER, capabilities: ["assist"] } }), /find-client/);
+  // Whoever sees every case has the board's own search.
+  assert.doesNotMatch(page([], [], sam), /find-client/);
+  assert.doesNotMatch(page([], [], INTAKER), /find-client/);
 });
 
 test("a queue row has the lists' shared classes and a name for every value, so a narrow list can show it as a few lines", () => {

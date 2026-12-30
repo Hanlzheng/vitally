@@ -51,6 +51,10 @@ export const caseName = (record) => joinedName(record?.answers) || "No name yet"
 export const caseTitle = (record) =>
   `<span class="case-number">${esc(clientNumberLabel(record))}</span> ${esc(caseName(record))}`;
 
+/** The same number and name for a case the person can't open: nothing to press. */
+export const caseText = (record) =>
+  `${clientNumberTag(record)}<span class="board-client-name">${esc(caseName(record))}</span>`;
+
 // A list row's client cell. `data-reference` lets a test or the story find a
 // case's row by its Application ID, which the row no longer shows.
 export const caseLink = (record) =>

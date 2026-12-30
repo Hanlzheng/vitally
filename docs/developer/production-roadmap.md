@@ -11,7 +11,7 @@ exists, what is missing, and where the change lands.
 
 | Product spec area | Demo today | Gap |
 | --- | --- | --- |
-| Roles (spec §6) | Client, and real per-person `staff` accounts (038); presenter access was removed in #136 | Role-based visibility, role-to-capability mapping ([§1](#1-staff-identity)) |
+| Roles (spec §6) | Client, and real per-person `staff` accounts (038); presenter access was removed in #136 | What is left of [§1](#1-staff-identity); role-based visibility is built (078) |
 | Client accounts (spec §8.1) | Rostered email addresses only, one-time codes; the drafted intake (steps 0–9 with sub-steps) is built but not switched on yet | Open client sign-up; the intake-first flow the spec describes ([§2](#2-client-accounts-and-intake)) |
 | Documents (spec §5, §7.1) | Metadata for one fixed fictional file | Real upload, storage, scanning, retention ([§3](#3-documents)) |
 | State machine (spec §8.2) | Intake, screening, preparation, review, corrections, signature, e-filing, closure | Unreachable client, the IRS's answer after e-filing, amendments, waiting for documents and hold, withdrawal, release back to the pool ([§4](#4-workflow-coverage)) |
@@ -37,11 +37,11 @@ of the six RPCs and the demonstration people (Alex, Morgan, Sam) are gone. See
 
 **Still to do.**
 
-- **Visibility.** Staff see every case except other people's unsubmitted
-  drafts. The spec says volunteers see the cases they prepare or review and admins see everything.
-  Volunteers also need to see unclaimed work to claim it. Decide the rule, then change every policy
-  and `lock_case` together (see
-  [Database: who can see what](database.md#who-can-see-what)). Until then, no real client data.
+- **Visibility: built** (change limit-case-visibility, #162, migrations 077 and 078). Admins and site
+  coordinators see every case. Anyone else sees the cases they prepare, review or help with this season,
+  and claims from a short list that shows the client's name, languages and service only
+  ([Database: whose case it is](database.md#whose-case-it-is)). Still open: a "My cases" tab
+  ([#110](https://github.com/jin-yu-yang/vitally/issues/110)) and a record of who opened a case (#160).
 - **Roles and certifications.** Spec §8.1 lists volunteer roles (Site Coordinator, VITA Volunteer,
   and others). Since 045 (volunteer clearance) the Roster's roles (044) map to the capabilities
   (`vitally_private.role_capabilities`), each role needs its confirmed certificates, and a staff
@@ -62,8 +62,6 @@ of the six RPCs and the demonstration people (Alex, Morgan, Sam) are gone. See
 - **Roles.** Presenter access is removed (#136); renaming or splitting `staff` into real roles
   is the role mapping above.
 - **Tooling.** Staff can be added only as new people; linking an existing person is not supported.
-
-Do the visibility change next and keep the database tests green throughout.
 
 ## 2. Client accounts and intake
 
@@ -211,12 +209,12 @@ accepted action with actor and time; no staff data in client payloads; secrets n
 
 Before real data:
 
-- **Staff identity** ([§1](#1-staff-identity)) and a narrower staff visibility rule.
+- **Staff identity** ([§1](#1-staff-identity)). The narrower staff visibility rule is built (078).
 - **Sensitive fields.** The version-2 intake already holds names, dates of birth, addresses and
   phones for whole households, and a real intake may add identifiers such as Social Security
   numbers. Decide which fields need column-level encryption or a separate protected table, and who
-  may read them. Phones already live apart from the answers (`case_contacts`) so part 5 can mask
-  them in one place; today every staff account can read that table and only the screens hide it
+  may read them. Phones already live apart from the answers (`case_contacts`) so they can be
+  masked in one place; since 078 a staff account reads that table only on the cases it sees
   ([Architecture: who can see what](architecture.md#who-can-see-what)).
 - **Program rules.** Follow the IRS's VITA privacy and confidentiality requirements for handling
   taxpayer information; confirm them with PCDC's site coordinator.
@@ -239,7 +237,7 @@ The demo is sized for a classroom: a handful of cases per workspace.
 - The staff case list reads every visible case plus per-case summaries, with no pagination.
 - Child tables (`documents`, `contact_log`, `case_events`, `client_events`) have no index on
   `case_id`; add them before real volumes.
-- Each staff window keeps one Realtime channel over twenty-seven tables and re-reads on each event. With many
+- Each staff window keeps one Realtime channel over twenty-eight tables and re-reads on each event. With many
   staff online at once, measure and consider narrower subscriptions.
 - One account has one active membership, so one person cannot work at two sites. Revisit if PCDC
   runs several sites.

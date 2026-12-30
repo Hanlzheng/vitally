@@ -161,6 +161,8 @@ export const languageCell = ({ letters = "", names = "", labels = [] } = {}) =>
     ? `<span class="language-letters" title="${esc(names)}" data-languages="${esc(labels.join("|"))}"><span aria-hidden="true">${esc(letters)}</span><span class="sr-only">${esc(names)}</span></span>`
     : "—";
 
+const calendarDay = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+
 // How long ago, in days, for lists where the minute does not matter. Dates are
 // compared as calendar days in the viewer's time zone, so a case updated late
 // last night reads "Yesterday", not "Today".
@@ -168,13 +170,24 @@ export function relativeDay(value, now = Date.now(), lang = "en") {
   const at = new Date(value ?? "");
   if (Number.isNaN(at.getTime())) return "";
   const today = new Date(now);
-  const calendarDay = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
   const days = Math.round((calendarDay(today) - calendarDay(at)) / 86_400_000);
   if (days <= 0) return t("day.today", {}, lang);
   if (days === 1) return t("day.yesterday", {}, lang);
   if (days < 7) return t("day.ago", { n: days }, lang);
   return at.toLocaleDateString(localeOf(lang), { month: "short", day: "numeric" });
 }
+
+// How many calendar days something has waited, for the lists' waiting times.
+export function waitingDays(value, now = Date.now()) {
+  const at = new Date(value ?? "");
+  if (Number.isNaN(at.getTime())) return null;
+  return Math.max(0, Math.round((calendarDay(new Date(now)) - calendarDay(at)) / 86_400_000));
+}
+export const waitingLabel = (days) =>
+  days === null || days === undefined ? "—" : days === 0 ? "Today" : days === 1 ? "1 day" : `${days} days`;
+// The same as a phrase: "Waiting 4 days".
+export const waitingSaid = (days) =>
+  days === null || days === undefined ? "—" : `Waiting ${days === 0 ? "since today" : waitingLabel(days)}`;
 
 // The ARIA tab pattern's keys: the arrows move one tab and wrap around, Home
 // and End jump to the ends. Anything else is not a tab key (null).

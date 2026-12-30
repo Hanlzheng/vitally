@@ -9,7 +9,7 @@ What the app looks like on `main` today: 1280 px wide unless the table says othe
 
 | Screen | Image |
 |---|---|
-| Volunteer work board: a preparer's Waiting for preparation, and a reviewer's Available tab (1440) | [preparer](screens/current/work-board-preparer.png) · [reviewer](screens/current/work-board-reviewer.png) |
+| Volunteer work board: a preparer's Preparation tab, and a reviewer's Available tab (1440) | [preparer](screens/current/work-board-preparer.png) · [reviewer](screens/current/work-board-reviewer.png) |
 | Office case pool: every case this season, by stage, with labels | [case-pool.png](screens/current/case-pool.png) |
 | Office Follow-ups queue (1440) | [follow-ups.png](screens/current/follow-ups.png) |
 | Client progress: just sent (1280), and ready to sign (720, from the browser story) | [sent](screens/current/client-progress.png) · [ready to sign](screens/current/client-progress-ready-to-sign-720.png) |
@@ -22,7 +22,7 @@ The design-stage screens and the screenshots taken as each part was built. Some 
 | Screen | Image |
 |---|---|
 | Volunteer dashboard: your claimed cases by phase, waiting on you, contribution graph | [volunteer-dashboard-v4-full-page.png](screens/volunteer-dashboard-v4-full-page.png) |
-| Volunteer work board: Available, Waiting for preparation, Waiting for review; masked phones; claim | [staff-board-v7-full-page.png](screens/staff-board-v7-full-page.png) |
+| Volunteer work board: Available, Preparation, Review (named Waiting for preparation and Waiting for review in the picture); masked phones; claim | [staff-board-v7-full-page.png](screens/staff-board-v7-full-page.png) |
 | Implemented (part 1, PR 1): work board on today's stages, rendered from test fixtures | [implemented-staff-board.png](screens/implemented-staff-board.png) |
 | Admin case pool: every case, phase tabs, stage/language/service/location/people filters | [admin-work-board-full-page.png](screens/admin-work-board-full-page.png) |
 | Add a case: returning-client search, filled from last season, D9 materials checklist | [add-case-v6-full-page.png](screens/add-case-v6-full-page.png) · [review a match](screens/add-case-v6-returning-client.png) |

@@ -204,7 +204,8 @@ export const workspaceSide = (principal, person, preferred) => {
 //   string 0-999999.99 (refund, owe), refundBy: direct_deposit|check
 //   (refund), oweBy: direct_debit|mail_check (owe), debitOn: 'YYYY-MM-DD'
 //   (direct_debit) }. No account or routing number is ever stored.
-// Receipt: { actionId, caseId, reference, revision }
+// Receipt: { actionId, caseId, reference, revision }; without `reference` for a
+// staff member who can't open the case when the answer is given (078).
 // AppError: Error with a code from ERROR_CODES (auth errors mapped separately).
 // Controller state: {savedCase, draftAnswers, editBaseRevision,
 //                    dirty, conflict, saveState, connection, ...navigation}

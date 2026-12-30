@@ -31,6 +31,7 @@ const STAFF_ONLY_TABLES = [
   "filing_notes",
   "case_labels",
   "case_label_links",
+  "case_access_signals",
 ];
 
 const CASE_ROW = Object.freeze({
@@ -536,16 +537,23 @@ test("an applicant principal reads no person", async () => {
 
 test("a staff case list reads the filing notes", async () => {
   const client = fakeClient({ access: "staff" });
-  await createStore(client).listCases();
+  await createStore(client).listCases(EVERYONE);
   const tables = client.reads.map((read) => read.table).filter((name) => name !== "memberships");
   assert.ok(tables.includes("filing_notes"));
 });
+
+// Who asks for a staff list (change limit-case-visibility, design D5): someone
+// who sees every case, unless a test is about someone who doesn't.
+const asking = (capabilities, extra = {}) => ({
+  person: { personId: "person-me", access: "staff", clearance: { cleared: true, capabilities, ...extra } },
+});
+const EVERYONE = asking(["admin"]);
 
 const seasonRows = (season) => ({ workspaces: [{ id: "workspace-1", current_season: season }] });
 
 test("staff listCases asks only for the current season and drafts", async () => {
   const client = fakeClient({ access: "staff", rows: seasonRows(2027) });
-  await createStore(client).listCases();
+  await createStore(client).listCases(EVERYONE);
   const cases = client.reads.find((read) => read.table === "cases");
   assert.equal(cases.or, "season.eq.2027,season.is.null");
 });
@@ -559,13 +567,13 @@ test("client listCases is unchanged", async () => {
 
 test("staff listCases with no season set asks for every season", async () => {
   const client = fakeClient({ access: "staff", rows: seasonRows(null) });
-  await createStore(client).listCases();
+  await createStore(client).listCases(EVERYONE);
   assert.equal(client.reads.find((read) => read.table === "cases").or, undefined);
 });
 
 test("staff getCase of a past-season case is not found", async () => {
   const client = fakeClient({ access: "staff", rows: seasonRows(2026) });
-  await assert.rejects(() => createStore(client).getCase("case-1"), { code: "NOT_FOUND" });
+  await assert.rejects(() => createStore(client).getCase("case-1", EVERYONE), { code: "NOT_FOUND" });
 });
 
 test("staff getCase reads a current-season case and a draft", async () => {
@@ -574,7 +582,7 @@ test("staff getCase reads a current-season case and a draft", async () => {
       access: "staff",
       rows: { ...seasonRows(2025), cases: [{ ...CASE_ROW, season }] },
     });
-    assert.equal((await createStore(client).getCase("case-1")).id, "case-1");
+    assert.equal((await createStore(client).getCase("case-1", EVERYONE)).id, "case-1");
   }
 });
 
@@ -586,7 +594,7 @@ test("a client getCase does not read the workspace season", async () => {
 
 test("a staff case read adds the staff sections, filing tables too", async () => {
   const client = fakeClient({ access: "staff" });
-  await createStore(client).getCase("case-1");
+  await createStore(client).getCase("case-1", EVERYONE);
   const tables = client.reads.map((read) => read.table);
   for (const name of ["filing_attempts", "filing_returns", "filing_notes", "reviews"])
     assert.ok(tables.includes(name), name);
@@ -601,7 +609,7 @@ test("staff subscribe to the staff tables, and read the roster and assistance li
   const watched = new Set(client.channels[0].bindings.map((b) => b.filter.table));
   assert.deepEqual([...watched].sort(), [...SUBSCRIBED_TABLES.staff].sort());
   assert.equal((await store.listPeople()).length, 1);
-  assert.equal((await store.listAssistance()).length, 1);
+  assert.equal((await store.listAssistance(EVERYONE)).length, 1);
 });
 
 test("no store call sends a person parameter, whatever the request says", async () => {
@@ -709,7 +717,7 @@ test("listCases maps rows to the Case scalars with no related tables", async () 
 
 test("a staff list carries the summaries a work board reads", async () => {
   const client = fakeClient({ access: "staff" });
-  const [row] = await createStore(client).listCases();
+  const [row] = await createStore(client).listCases(EVERYONE);
   // The Case scalars, unchanged, plus exactly nine summary fields (the
   // eighth, the newest fix note, is read from filing_notes for Follow-ups;
   // the ninth, the newest contact time, from contact_log for Workload).
@@ -803,7 +811,7 @@ test("a listed case carries its latest approved review's call status", async () 
     ],
   };
   const client = fakeClient({ access: "staff", rows });
-  const list = await createStore(client).listCases();
+  const list = await createStore(client).listCases(EVERYONE);
   const byId = Object.fromEntries(list.map((row) => [row.id, row.reviewContactStatus]));
   assert.deepEqual(byId, { "case-1": "completed", "case-2": "pending", "case-3": null });
 });
@@ -828,7 +836,7 @@ test("listCases maps the newest contact time", async () => {
       ],
     },
   });
-  const list = await createStore(client).listCases();
+  const list = await createStore(client).listCases(EVERYONE);
   const byId = Object.fromEntries(list.map((row) => [row.id, row.lastContactAt]));
   assert.deepEqual(byId, { "case-1": "2026-09-09T10:00:00Z", "case-2": null });
   const read = client.reads.find((entry) => entry.table === "contact_log");
@@ -840,13 +848,13 @@ test("listCases maps the newest contact time", async () => {
 
 test("a listed case with no contact row has no phone", async () => {
   const client = fakeClient({ access: "staff", rows: { case_contacts: [] } });
-  const [row] = await createStore(client).listCases();
+  const [row] = await createStore(client).listCases(EVERYONE);
   assert.equal(row.phone, null);
 });
 
 test("an empty staff list asks for no summaries at all", async () => {
   const client = fakeClient({ access: "staff", rows: { cases: [] } });
-  assert.deepEqual(await createStore(client).listCases(), []);
+  assert.deepEqual(await createStore(client).listCases(EVERYONE), []);
   assert.deepEqual(
     client.reads.map((read) => read.table),
     ["memberships", "workspaces", "cases"],
@@ -996,16 +1004,16 @@ test("an applicant case read asks for no staff table at all", async () => {
 test("a case with no contacts row reads as no contact", async () => {
   for (const access of ["applicant", "staff"]) {
     const client = fakeClient({ access, rows: { case_contacts: [] } });
-    const found = await createStore(client).getCase("case-1");
+    const found = await createStore(client).getCase("case-1", EVERYONE);
     assert.equal(found.contact, null, access);
   }
   const client = fakeClient({ access: "staff", rows: { case_materials: [] } });
-  assert.deepEqual((await createStore(client).getCase("case-1")).materials, []);
+  assert.deepEqual((await createStore(client).getCase("case-1", EVERYONE)).materials, []);
 });
 
 test("a staff case read adds exactly the staff sections", async () => {
   const client = fakeClient({ access: "staff" });
-  const found = await createStore(client).getCase("case-1");
+  const found = await createStore(client).getCase("case-1", EVERYONE);
   assert.deepEqual(
     client.reads.map((read) => read.table).toSorted(),
     [
@@ -1091,7 +1099,7 @@ test("a list row says whether the office's go-over is open (D13)", async () => {
   const task = (purpose) => ({ ...RELATED_ROWS.admin_followups[0], purpose });
   const goOverOf = async (admin_followups) => {
     const client = fakeClient({ access: "staff", rows: { admin_followups } });
-    const [row] = await createStore(client).listCases();
+    const [row] = await createStore(client).listCases(EVERYONE);
     const read = client.reads.find((entry) => entry.table === "admin_followups");
     assert.match(String(read.columns), /purpose/);
     return row.goOverOpen;
@@ -1105,7 +1113,7 @@ test("a list row carries the first open withdrawal notice's own text", async () 
   const task = (purpose, reason) => ({ ...RELATED_ROWS.admin_followups[0], purpose, reason });
   const reasonOf = async (admin_followups) => {
     const client = fakeClient({ access: "staff", rows: { admin_followups } });
-    const [row] = await createStore(client).listCases();
+    const [row] = await createStore(client).listCases(EVERYONE);
     const read = client.reads.find((entry) => entry.table === "admin_followups");
     assert.match(String(read.columns), /reason/);
     return row.withdrawalNoticeReason;
@@ -1122,7 +1130,7 @@ test("a follow-up row with no purpose reads as a document request", () => {
 
 test("the staff case carries its contacts with their versions", async () => {
   const client = fakeClient({ access: "staff" });
-  const found = await createStore(client).getCase("case-1");
+  const found = await createStore(client).getCase("case-1", EVERYONE);
   const version = (fields) => ({
     direction: "incoming",
     contactedAt: "2026-09-04T12:00:00Z",
@@ -1211,7 +1219,7 @@ test("a case with no contacts has an empty list", async () => {
     access: "staff",
     rows: { contact_log: [], contact_log_versions: [] },
   });
-  assert.deepEqual((await createStore(client).getCase("case-1")).contacts, []);
+  assert.deepEqual((await createStore(client).getCase("case-1", EVERYONE)).contacts, []);
 });
 
 test("the client path never reads the contact log", async () => {
@@ -1224,7 +1232,7 @@ test("the client path never reads the contact log", async () => {
 
 test("follow-ups no longer read contact_attempts", async () => {
   const client = fakeClient({ access: "staff" });
-  const found = await createStore(client).getCase("case-1");
+  const found = await createStore(client).getCase("case-1", EVERYONE);
   assert.ok(!client.reads.some((read) => read.table === "contact_attempts"));
   assert.ok(found.followups.every((followup) => !("attempts" in followup)));
 });
@@ -1300,7 +1308,7 @@ test("the roster and the assistance list are staff reads", async () => {
   assert.deepEqual(await staff.listPeople(), [
     { id: "person-alex", name: "Alex", capabilities: ["prepare"] },
   ]);
-  assert.deepEqual(await staff.listAssistance(), [
+  assert.deepEqual(await staff.listAssistance(EVERYONE), [
     mapAssistance(RELATED_ROWS.assistance_items[0]),
   ]);
   const applicant = createStore(fakeClient({ access: "applicant" }));
@@ -1359,12 +1367,12 @@ test("a thrown transport failure becomes OFFLINE through the shared mapper", asy
 
 test("a read failure is mapped too, and 42501 is FORBIDDEN", async () => {
   await assert.rejects(
-    () => createStore(fakeClient({ readError: { code: "42501" } })).listCases(),
+    () => createStore(fakeClient({ readError: { code: "42501" } })).listCases(EVERYONE),
     { code: "FORBIDDEN" },
   );
   await assert.rejects(
     () =>
-      createStore(fakeClient({ readError: { code: "PGRST301" } })).listCases(),
+      createStore(fakeClient({ readError: { code: "PGRST301" } })).listCases(EVERYONE),
     { code: "SERVER_ERROR" },
   );
 });
@@ -1524,6 +1532,7 @@ test("a subscription watches only the tables its principal may read", async () =
     "shifts",
     "schedule_settings",
     "check_ins",
+    "case_access_signals",
   ]);
   // The applicant's channel never names a staff-only table.
   for (const staffTable of STAFF_ONLY_TABLES)
@@ -1548,6 +1557,25 @@ test("a check_ins change also names whose check-in it is and its date, and nothi
   assert.deepEqual(seen, [
     { table: "check_ins", eventType: "INSERT", id: "ci-1", caseId: null, personId: "person-riley", date: "2027-02-06" },
   ]);
+  stop();
+});
+
+test("a case access signal is announced as an ordinary change that names no case and no person", async () => {
+  const seen = [];
+  const client = fakeClient({ access: "staff" });
+  const stop = createStore(client).subscribe({ onChange: (change) => seen.push(change) });
+  await settle();
+  const [channel] = client.channels;
+  channel.bindings
+    .filter((binding) => binding.filter.table === "case_access_signals" && binding.filter.event === "INSERT")
+    .forEach((binding) =>
+      binding.handler({
+        eventType: "INSERT",
+        new: { id: 41, workspace_id: "workspace-1", person_id: "person-riley", created_at: "2027-02-06T14:52:00Z" },
+        old: {},
+      }),
+    );
+  assert.deepEqual(seen, [{ table: "case_access_signals", eventType: "INSERT", id: 41, caseId: null }]);
   stop();
 });
 
@@ -1690,7 +1718,7 @@ test("both principals read the card rows by named columns and map them", async (
   assert.ok(SUBSCRIBED_TABLES.staff.includes("case_document_cards"));
   for (const access of ["applicant", "staff"]) {
     const client = fakeClient({ access });
-    const found = await createStore(client).getCase("case-1");
+    const found = await createStore(client).getCase("case-1", EVERYONE);
     const [read] = client.reads.filter((entry) => entry.table === "case_document_cards");
     assert.equal(read.columns, "slot_id,status,group_override,changed_at,reported_at", access);
     assert.deepEqual(read.filters, [["case_id", "case-1"]], access);
@@ -1761,7 +1789,7 @@ test("a staff case read carries the filing attempts, newest first; an applicant 
     ],
   };
   const client = fakeClient({ access: "staff", rows });
-  const staff = await createStore(client).getCase("case-1");
+  const staff = await createStore(client).getCase("case-1", EVERYONE);
   assert.deepEqual(staff.filingAttempts, [
     {
       attempt: 2,
@@ -1792,7 +1820,7 @@ test("a staff case read carries the filing attempts, newest first; an applicant 
   assert.deepEqual(ordered("filing_attempts"), ["attempt"]);
   assert.deepEqual(ordered("filing_returns"), ["attempt", "return_kind"]);
   assert.deepEqual(ordered("filing_notes"), ["recorded_at", "id"]);
-  assert.deepEqual((await createStore(fakeClient({ access: "staff" })).getCase("case-1")).filingAttempts, []);
+  assert.deepEqual((await createStore(fakeClient({ access: "staff" })).getCase("case-1", EVERYONE)).filingAttempts, []);
 
   const applicantClient = fakeClient({ access: "applicant", rows });
   const applicant = await createStore(applicantClient).getCase("case-1");
@@ -1809,7 +1837,7 @@ test("a staff case read carries both questionnaire tables, an applicant read nei
       { id: "rq-1", case_id: "case-1", review_id: "review-1", completed_on: "2026-10-17", went_over: true, exit_form: { federal: null, state: null, local: [] } },
     ],
   };
-  const staff = await createStore(fakeClient({ access: "staff", rows })).getCase("case-1");
+  const staff = await createStore(fakeClient({ access: "staff", rows })).getCase("case-1", EVERYONE);
   assert.deepEqual(staff.preparerQuestionnaires, [
     { id: "pq-1", caseId: "case-1", preparationVersion: 1, confirmedBy: "client", confirmedMethod: "phone", readyForReviewOn: "2026-10-16" },
   ]);
@@ -1828,13 +1856,13 @@ test("a staff case read carries the shaded section, an applicant read never name
     ],
   };
   const staffClient = fakeClient({ access: "staff", rows });
-  const staff = await createStore(staffClient).getCase("case-1");
+  const staff = await createStore(staffClient).getCase("case-1", EVERYONE);
   assert.deepEqual(staff.preparerShadedFields, [
     { id: "ps-1", caseId: "case-1", fields: { incomeW2s: true, incomeW2sCount: 2 }, version: 3, updatedByPersonId: "person-alex" },
   ]);
   const [read] = staffClient.reads.filter((entry) => entry.table === "preparer_shaded_fields");
   assert.deepEqual(read.filters, [["case_id", "case-1"]]);
-  assert.deepEqual((await createStore(fakeClient({ access: "staff" })).getCase("case-1")).preparerShadedFields, []);
+  assert.deepEqual((await createStore(fakeClient({ access: "staff" })).getCase("case-1", EVERYONE)).preparerShadedFields, []);
   const client = fakeClient({ access: "applicant", rows });
   const applicant = await createStore(client).getCase("case-1");
   assert.ok(!("preparerShadedFields" in applicant));
@@ -1863,7 +1891,7 @@ test("a staff case read carries the corrected Exit Form rows oldest first, an ap
     ],
   };
   const staffClient = fakeClient({ access: "staff", rows });
-  const staff = await createStore(staffClient).getCase("case-1");
+  const staff = await createStore(staffClient).getCase("case-1", EVERYONE);
   assert.deepEqual(staff.returnToSigningExitForms, [
     {
       id: "rtse-1",
@@ -1885,7 +1913,7 @@ test("a staff case read carries the corrected Exit Form rows oldest first, an ap
   const [read] = staffClient.reads.filter((entry) => entry.table === "return_to_signing_exit_forms");
   assert.deepEqual(read.filters, [["case_id", "case-1"]]);
   assert.deepEqual(read.orders, ["created_at", "id"]);
-  assert.deepEqual((await createStore(fakeClient({ access: "staff" })).getCase("case-1")).returnToSigningExitForms, []);
+  assert.deepEqual((await createStore(fakeClient({ access: "staff" })).getCase("case-1", EVERYONE)).returnToSigningExitForms, []);
   const client = fakeClient({ access: "applicant", rows });
   const applicant = await createStore(client).getCase("case-1");
   assert.ok(!("returnToSigningExitForms" in applicant));
@@ -2476,7 +2504,7 @@ test("listCases attaches sorted labels from active links only", async () => {
       { case_id: "case-1", label_id: "l-c", active: false },
     ],
   };
-  const [row] = await createStore(fakeClient({ access: "staff", rows })).listCases();
+  const [row] = await createStore(fakeClient({ access: "staff", rows })).listCases(EVERYONE);
   assert.deepEqual(row.labels, [
     { id: "l-a", name: "Alpha", color: "pink" },
     { id: "l-b", name: "beta", color: "sky" },
@@ -2484,7 +2512,7 @@ test("listCases attaches sorted labels from active links only", async () => {
 });
 
 test("listCases gives an empty labels list when the tables are empty", async () => {
-  const [row] = await createStore(fakeClient({ access: "staff" })).listCases();
+  const [row] = await createStore(fakeClient({ access: "staff" })).listCases(EVERYONE);
   assert.deepEqual(row.labels, []);
 });
 
@@ -2502,7 +2530,7 @@ test("getCase for staff attaches sorted active labels and drops a link with no l
       { case_id: "case-1", label_id: "l-missing", active: true },
     ],
   };
-  const record = await createStore(fakeClient({ access: "staff", rows })).getCase("case-1");
+  const record = await createStore(fakeClient({ access: "staff", rows })).getCase("case-1", EVERYONE);
   assert.deepEqual(record.labels, [
     { id: "l-a", name: "Alpha", color: "pink" },
     { id: "l-b", name: "beta", color: "sky" },
@@ -2715,11 +2743,14 @@ const liveReads = () => {
   return seen;
 };
 
+// The list says who asks (change limit-case-visibility).
+const READ_ARGS = { getCase: ["case-1", EVERYONE], listCases: [EVERYONE] };
+
 for (const method of ["getCase", "listCases"]) {
   test(`a staff ${method} runs six reads at once`, async () => {
     const seen = liveReads();
     const store = createStore(fakeClient({ access: "staff", onRead: seen.onRead }));
-    await store[method]("case-1");
+    await store[method](...READ_ARGS[method]);
     assert.equal(seen.peak, 6);
   });
 }
@@ -2732,7 +2763,7 @@ for (const [who, access, method, checks] of [
   test(`${who} ${method} makes its checks one at a time, first`, async () => {
     const seen = liveReads();
     const store = createStore(fakeClient({ access, onRead: seen.onRead }));
-    await store[method]("case-1");
+    await store[method](...READ_ARGS[method]);
     assert.deepEqual(
       seen.events.slice(0, checks.length * 2),
       checks.flatMap((table) => [`ask ${table}`, `answer ${table}`]),
@@ -2748,7 +2779,7 @@ test("a refused check asks for no table after it", async () => {
     [{ rows: seasonRows(2026) }, "getCase", "NOT_FOUND", ["memberships", "cases", "workspaces"]],
   ]) {
     const client = fakeClient(options);
-    await assert.rejects(() => createStore(client)[method]("case-1"), { code });
+    await assert.rejects(() => createStore(client)[method](...READ_ARGS[method]), { code });
     await tick();
     assert.deepEqual(client.reads.map((read) => read.table), asked);
   }
@@ -2763,13 +2794,13 @@ test("a case read that fails twice reports the earlier read's error", async () =
     }
   };
   const store = createStore(fakeClient({ access: "staff", onRead }));
-  await assert.rejects(() => store.getCase("case-1"), { code: "FORBIDDEN" });
+  await assert.rejects(() => store.getCase("case-1", EVERYONE), { code: "FORBIDDEN" });
 });
 
 test("a case and the list read together share the six places", async () => {
   const seen = liveReads();
   const store = createStore(fakeClient({ access: "staff", onRead: seen.onRead }));
-  await Promise.all([store.getCase("case-1"), store.listCases()]);
+  await Promise.all([store.getCase("case-1", EVERYONE), store.listCases(EVERYONE)]);
   assert.equal(seen.peak, 6);
 });
 
@@ -2779,8 +2810,8 @@ test("a case read that never answers stops no other read", async () => {
   const onRead = (table) => (table === "documents" ? held : undefined);
   const client = fakeClient({ access: "staff", onRead });
   const store = createStore(client);
-  const opening = store.getCase("case-1");
-  await store.listCases();
+  const opening = store.getCase("case-1", EVERYONE);
+  await store.listCases(EVERYONE);
   for (let turn = 0; turn < 10; turn++) await tick();
   const asked = new Set(client.reads.map((read) => read.table));
   for (const table of ["reviews", "preparer_shaded_fields", "filing_notes"])
@@ -2798,7 +2829,7 @@ test("a list read that fails twice reports the earlier read's error", async () =
     }
   };
   const store = createStore(fakeClient({ access: "staff", onRead }));
-  await assert.rejects(() => store.listCases(), { code: "FORBIDDEN" });
+  await assert.rejects(() => store.listCases(EVERYONE), { code: "FORBIDDEN" });
 });
 
 test("an applicant's five case reads overlap", async () => {
@@ -2806,4 +2837,140 @@ test("an applicant's five case reads overlap", async () => {
   const store = createStore(fakeClient({ access: "applicant", onRead: seen.onRead }));
   await store.getCase("case-1");
   assert.equal(seen.peak, 5);
+});
+
+// ---------------------------------------------------------------------------
+// Each staff list asks only for what the person may see (change
+// limit-case-visibility, #162): the site narrows by itself, so it shows the
+// same before and after the database does.
+// ---------------------------------------------------------------------------
+const casesRead = (client) => client.reads.find((read) => read.table === "cases");
+
+test("a Preparer's list asks for the cases they prepare, review or help with, this season", async () => {
+  const client = fakeClient({
+    rows: {
+      ...seasonRows(2027),
+      assistance_items: [
+        { id: "h-1", case_id: "case-h1", assignee_person_id: "person-me", status: "assigned" },
+        { id: "h-2", case_id: "case-h2", assignee_person_id: "person-me", status: "assigned" },
+        { id: "h-3", case_id: null, assignee_person_id: "person-me", status: "assigned" },
+        { id: "h-4", case_id: "case-x", assignee_person_id: "person-me", status: "resolved" },
+        { id: "h-5", case_id: "case-y", assignee_person_id: "person-other", status: "assigned" },
+      ],
+      cases: [{ ...CASE_ROW, season: 2027 }],
+    },
+  });
+  const list = await createStore(client).listCases(asking(["prepare"]));
+  assert.equal(casesRead(client).or, "preparer_id.eq.person-me,reviewer_id.eq.person-me,id.in.(case-h1,case-h2)");
+  assert.deepEqual(casesRead(client).filters, [["season", 2027]], "no draft without a season");
+  assert.deepEqual(list.map((record) => record.id), ["case-1"]);
+  assert.deepEqual(list[0].labels, [], "the list's own reads still follow");
+});
+
+test("a person who helps with nothing asks for no case by id", async () => {
+  for (const capabilities of [["prepare"], ["review"], ["receive_documents"], ["assist"]]) {
+    const client = fakeClient({ rows: { ...seasonRows(2027), assistance_items: [], cases: [] } });
+    assert.deepEqual(await createStore(client).listCases(asking(capabilities)), []);
+    assert.equal(casesRead(client).or, "preparer_id.eq.person-me,reviewer_id.eq.person-me", capabilities[0]);
+  }
+});
+
+test("an admin's and a site coordinator's list is today's, and asks for no help request", async () => {
+  for (const everyone of [asking(["admin"]), asking(["prepare"], { isSiteCoordinator: true })]) {
+    const client = fakeClient({ rows: seasonRows(2027) });
+    await createStore(client).listCases(everyone);
+    assert.equal(casesRead(client).or, "season.eq.2027,season.is.null");
+    assert.deepEqual(casesRead(client).filters, []);
+    assert.ok(!client.reads.some((read) => read.table === "assistance_items"));
+  }
+});
+
+test("a Greeter's list makes no cases request", async () => {
+  const client = fakeClient({ rows: seasonRows(2027) });
+  assert.deepEqual(await createStore(client).listCases(asking([])), []);
+  assert.equal(casesRead(client), undefined);
+});
+
+test("a staff read that doesn't say who asks is refused, never read whole", async () => {
+  const client = fakeClient({ rows: seasonRows(2027) });
+  await assert.rejects(() => createStore(client).listCases(), { code: "FORBIDDEN" });
+  await assert.rejects(() => createStore(client).listAssistance(), { code: "FORBIDDEN" });
+  await assert.rejects(() => createStore(client).getCase("case-1"), { code: "FORBIDDEN" });
+  assert.deepEqual([...new Set(client.reads.map((read) => read.table))], ["memberships"]);
+});
+
+test("a person who doesn't see every case asks only for the help requests they claimed", async () => {
+  const filters = (client) => client.reads.find((read) => read.table === "assistance_items").filters;
+  const narrow = fakeClient();
+  await createStore(narrow).listAssistance(asking(["assist"]));
+  assert.deepEqual(filters(narrow), [["assignee_person_id", "person-me"], ["status", "assigned"]]);
+  for (const everyone of [asking(["admin"]), asking([], { isSiteCoordinator: true })]) {
+    const client = fakeClient();
+    await createStore(client).listAssistance(everyone);
+    assert.deepEqual(filters(client), []);
+  }
+});
+
+test("a case that isn't the person's own is not found, whatever the database would answer", async () => {
+  const me = asking(["prepare"]).person;
+  const open = (row, items = [], person = me) =>
+    createStore(
+      fakeClient({ rows: { ...seasonRows(2027), cases: [{ ...CASE_ROW, season: 2027, preparer_id: null, reviewer_id: null, ...row }], assistance_items: items } }),
+    ).getCase("case-1", { person });
+  const help = { id: "h-1", case_id: "case-1", assignee_person_id: "person-me", status: "assigned" };
+  assert.equal((await open({ preparer_id: "person-me" })).id, "case-1");
+  assert.equal((await open({ reviewer_id: "person-me" })).id, "case-1");
+  assert.equal((await open({}, [help])).id, "case-1");
+  assert.equal((await open({}, [], EVERYONE.person)).id, "case-1");
+  for (const [row, items] of [
+    [{}, []],
+    [{ preparer_id: "person-other" }, []],
+    [{}, [{ ...help, status: "resolved" }]],
+    [{}, [{ ...help, assignee_person_id: "person-other" }]],
+    [{ preparer_id: "person-me", season: null }, []],
+  ])
+    await assert.rejects(() => open(row, items), { code: "NOT_FOUND" }, JSON.stringify([row, items]));
+});
+
+test("the lists that name only what a volunteer needs come from their functions", async () => {
+  const waiting = [
+    { caseId: "case-1", revision: 3, queue: "preparation", clientNumber: 1044, answers: {}, labelIds: ["l-2", "l-gone", "l-1"], waitingSince: "2026-12-20T15:00:00Z" },
+    { caseId: "case-2", revision: 1, queue: "review", clientNumber: 1045, answers: {}, labelIds: [], waitingSince: "2026-12-21T15:00:00Z", preparerName: "Alex" },
+  ];
+  const answers = {
+    vitally_waiting_cases: waiting,
+    vitally_documents_waiting: [{ caseId: "case-3" }],
+    vitally_open_help_requests: [{ id: "item-1" }],
+    vitally_find_client: { clients: [], more: false },
+    vitally_client_documents: { caseId: "case-3" },
+  };
+  const client = fakeClient({
+    rows: { case_labels: [{ id: "l-1", name: "Amber", color: "amber" }, { id: "l-2", name: "Urgent", color: "pink" }] },
+    rpc: async (name) => ({ data: answers[name], error: null }),
+  });
+  const store = createStore(client);
+  const [first, second] = await store.listWaiting();
+  assert.deepEqual(first, {
+    ...waiting[0],
+    labels: [{ id: "l-1", name: "Amber", color: "amber" }, { id: "l-2", name: "Urgent", color: "pink" }],
+  });
+  assert.deepEqual(second.labels, []);
+  assert.deepEqual(await store.listDocumentsWaiting(), answers.vitally_documents_waiting);
+  assert.deepEqual(await store.listOpenHelp(), answers.vitally_open_help_requests);
+  assert.deepEqual(await store.findClient("Wei"), answers.vitally_find_client);
+  assert.deepEqual(await store.clientDocuments("case-3"), answers.vitally_client_documents);
+  assert.deepEqual(client.rpcCalls, [
+    { name: "vitally_waiting_cases", args: undefined },
+    { name: "vitally_documents_waiting", args: undefined },
+    { name: "vitally_open_help_requests", args: undefined },
+    { name: "vitally_find_client", args: { p_name: "Wei" } },
+    { name: "vitally_client_documents", args: { p_case_id: "case-3" } },
+  ]);
+  assert.ok(!client.reads.some((read) => read.table === "cases"), "no case row is read");
+});
+
+test("a refused list function is mapped like any other call", async () => {
+  const store = createStore(fakeClient({ rpc: async () => ({ data: null, error: { code: "VT001", message: "FORBIDDEN" } }) }));
+  for (const ask of [() => store.listWaiting(), () => store.listDocumentsWaiting(), () => store.listOpenHelp()])
+    await assert.rejects(ask, { code: "FORBIDDEN" });
 });

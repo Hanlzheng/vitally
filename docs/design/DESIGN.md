@@ -348,7 +348,7 @@ Summary tiles (ready for the season with a green bar, needs attention in amber a
 ### Phases
 Boards and dashboards group the ~20 lifecycle stages into phases, each with one color (used for tab dots, stacked bars and chips; stage badges keep their family colors):
 Unclaimed `#a39bd8` · Waiting for preparation `#6a5acd` · Waiting on client `#b7791f` · Waiting for review `#0ea5e9` · Filing `#5fb37a` · Needs attention `#dc2626` · Done `#23703d` · Closed `#b9b4cc`.
-The volunteer work board shows only three phases as tabs (Unclaimed, Waiting for preparation, Waiting for review), with an Everyone / Mine menu on the last two. The office's All cases shows every phase, in its stage menu.
+The volunteer work board shows only three phases as tabs (Unclaimed, Preparation, Review). A volunteer sees only their own cases there and the ones they could claim; an Everyone / Mine menu on the last two is for a site coordinator, who sees every case. The office's All cases shows every phase, in its stage menu.
 
 ### Masked phone
 - Staff screens always show a client's phone as `(•••) •••-1234` in tabular numerals first: on the case page's contact card and intake answers, and in the Phone column of the volunteer work board and the office's All cases (after Stage, the client's phone only; "—" when there is none). The work board shows no phone, not even masked, for an unclaimed case (Pending intake / filing with no preparer): its Unclaimed tab has no Phone column, and a search result reads "—".
@@ -357,7 +357,8 @@ The volunteer work board shows only three phases as tabs (Unclaimed, Waiting for
 
 ### Access
 - **Admins:** every case, every detail, documents included.
-- **Volunteers:** every detail of cases they claimed. On unclaimed cases they can read only the intake answers (an **Intake** link); no unmasked phone and no documents.
+- **Volunteers:** every detail of cases they claimed, this season. An unclaimed case is a row to claim: number, name, languages, service and labels. It has no link, no phone and no answers until it is claimed.
+- **Intakers:** no case, except the one they open while they hold a help request about it. They get the clients who owe documents, with a masked phone, and find any other client by name to record a document.
 - A preparer can never claim the review of a return they prepared.
 
 ### Waiting and aging
