@@ -12890,16 +12890,19 @@ test(
       await markDocument(blakePage);
       await partFits(blakePage, ".staff-board tr.board-row", [360, 390, 720, 1024], "a volunteer's waiting row");
       // The tabs, on a phone and on both sides of the width where they shrink.
-      await blakePage.setViewportSize({ width: 360, height: 900 });
-      await waitForQuiet(blakePage);
-      for (const digits of [0, 2, 3]) measured[`360px window, ${digits || "real"} digits`] = await tabsIn(blakePage, { digits });
+      for (const width of [320, 360]) {
+        await blakePage.setViewportSize({ width, height: 900 });
+        await waitForQuiet(blakePage);
+        for (const digits of [0, 2, 3]) measured[`${width}px window, ${digits || "real"} digits`] = await tabsIn(blakePage, { digits });
+      }
       await blakePage.setViewportSize(DESKTOP);
       await waitForQuiet(blakePage);
       for (const box of [459, 460])
         for (const digits of [0, 2, 3]) measured[`${box}px box, ${digits || "real"} digits`] = await tabsIn(blakePage, { box, digits });
       for (const [where, seen] of Object.entries(measured)) {
-        // Three digits are measured, and said in the diagnostics.
-        if (where.includes("3 digits")) continue;
+        // Three digits in every tab, and two on a 320 px phone, are measured
+        // and said in the diagnostics.
+        if (where.includes("3 digits") || where === "320px window, 2 digits") continue;
         assert.equal(seen.lines, 1, `the work board's tabs take ${seen.lines} lines: ${where}`);
         assert.ok(seen.over <= 0, `the work board's tabs run over by ${seen.over}px: ${where}`);
       }

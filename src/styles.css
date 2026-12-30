@@ -2870,17 +2870,23 @@ textarea::placeholder {
     white-space: nowrap;
   }
 }
-/* The narrowest phones, 320 px. */
-@container board-tabs (max-width: 290px) {
+/* A phone up to about 390 px: two-digit counts need the room (at 360 px, three
+   of them ran 19 px over). */
+@container board-tabs (max-width: 333px) {
   .board-tabs {
     gap: 4px;
-  }
-  .board-tabs .btn.tab {
-    font-size: 13px;
   }
   .board-tabs .tab-count {
     margin-left: 0;
     padding: 1px 5px;
+  }
+}
+/* The narrowest phones, 320 px. */
+@container board-tabs (max-width: 290px) {
+  .board-tabs .btn.tab {
+    font-size: 13px;
+  }
+  .board-tabs .tab-count {
     font-size: 11px;
   }
 }

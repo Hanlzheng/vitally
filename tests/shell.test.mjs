@@ -2688,6 +2688,8 @@ test("the three lists: too narrow for its table, each is compact, the board at o
   // phone they only get smaller.
   assert.doesNotMatch(css, /tab-lead|tab-name|tab-label/);
   assert.match(css, /@container board-tabs \(max-width: 459px\) \{\s*\.board-tabs \{[^}]*justify-content:\s*space-between[^]*?min-height:\s*var\(--vt-tap\)/);
+  // Two-digit counts fit a 360 px phone: the counts and the gap give way first.
+  assert.match(css, /@container board-tabs \(max-width: 333px\) \{\s*\.board-tabs \{\s*gap: 4px;\s*\}\s*\.board-tabs \.tab-count \{\s*margin-left: 0;\s*padding: 1px 5px;\s*\}\s*\}/);
 });
 // Issue 147 follow-ups from PR 288's list.
 test("issue 147: on a staff screen the connection notice starts after the fixed sidebar toggle", () => {
