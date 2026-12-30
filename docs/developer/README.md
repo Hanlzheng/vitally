@@ -59,7 +59,7 @@ flowchart LR
 
 There is no application server. The browser talks to Supabase directly with the public
 (publishable) key. Every read goes through row-level security, and **every write goes through one
-of fifty database functions** that check who may do what, in a fixed order, inside one
+of fifty-five database functions** that check who may do what, in a fixed order, inside one
 transaction. The database is the back end.
 
 ## Repository map
@@ -74,7 +74,7 @@ src/
   app.mjs                  Bootstrap and DOM event wiring. No state, no HTML, no queries.
   controller.mjs           All browser state and every user-level operation.
   window-state.mjs         Per-window, per-user navigation memory (sessionStorage).
-  supabase-store.mjs       The only data adapter: reads, forty-eight of the fifty RPCs, Realtime,
+  supabase-store.mjs       The only data adapter: reads, fifty-three of the fifty-five RPCs, Realtime,
                            row mapping. (The accounts Edge Function calls the other two.)
   read-together.mjs        Runs the adapter's reads of a case and of the case list six at a time,
                            and a burst of re-reads one after another.
@@ -94,6 +94,9 @@ src/
   staff-views.mjs          Volunteer work board and case page; staff eligibility rules.
   admin-views.mjs          The office's case page; admin eligibility rules.
   office-views.mjs         The office's Follow-ups queue and Add a case.
+  find-client-views.mjs    Find a client, and one client's documents, for an Intaker, who opens no case.
+  case-visibility.mjs      Who sees every case, the records made of the five reads, and what a lost case says.
+  sent-contacts.mjs        What a contact's form held when it was sent, so a repeat empties only that.
   role-gates.mjs           The dialog-to-capability table, and the "Your roles changed" line a form shows
                            when its capability is gone while its text stays.
   pool-views.mjs           All cases: every case this season, one filter row and one table.
@@ -154,7 +157,7 @@ These are load-bearing. Changing any of them is an architecture decision, not a 
    in PostgreSQL. The browser predicts what is allowed so it can hide buttons, but a prediction is
    never permission. See [Database: the action API](database.md#the-action-api).
 2. **Browser roles can read, never write, tables.** `authenticated` has `SELECT` only; all
-   changes go through the fifty `SECURITY DEFINER` functions. See
+   changes go through the fifty-five `SECURITY DEFINER` functions. See
    [Database: visibility](database.md#who-can-see-what).
 3. **Every write is idempotent and revision-fenced.** A write carries a client-generated action
    id and the revision the person saw. Replaying the same envelope returns the same receipt;

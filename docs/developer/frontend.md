@@ -146,7 +146,7 @@ sign-in (`sendCode`, `verifyCode`, `editAuthEmail`, `editAuthCode`, `restartSign
 **`staffWindow()`** is everything a staff screen does (its reads, its eligibility rules and its
 actions), true only for a `staff` account (`isStaffWindow` in [`src/contracts.mjs`](../../src/contracts.mjs)
 says the same for the views). The person acting is always the account's own `principal.personId`; a
-client sends none. None of the fifty RPCs takes the acting person, so the browser never claims an identity (`vitally_save_volunteer` takes a volunteer's person id, but as the record to change, not as who is acting); the
+client sends none. None of the fifty-five RPCs takes the acting person, so the browser never claims an identity (`vitally_save_volunteer` takes a volunteer's person id, but as the record to change, not as who is acting); the
 database resolves it ([Database: who is acting](database.md#who-is-acting)). An account with any
 other access (a former presenter) gets the "This account has no access" screen and nothing is
 loaded for it.
@@ -342,6 +342,17 @@ primary taxpayer's name as the link (`caseLink` in [`case-names.mjs`](../../src/
 "No name yet". The Application ID is not in the row's words. It is on the link as `data-reference`,
 which the browser tests find a row by, and in the case page's card (`#case-reference`).
 
+- **Someone who doesn't see every case** (`seesAllCases` in [`case-visibility.mjs`](../../src/case-visibility.mjs)).
+  The store asks only for the cases they prepare, review or help with, so the site shows the same whether or
+  not the database narrows the read, and adds the rows from the database's
+  [five reads](database.md#the-five-reads). A waiting case (`waitingRecord`, `waitingOnly`) is a row with
+  its name as text and a claim button: no link, phone or Application ID, and it never opens. The board has no
+  "whose cases" menu. Someone with no case work at all is told so instead of being shown an empty board.
+- **An Intaker's Follow-ups** has the clients who owe documents (`documentsRecord`), open help requests and
+  **Find a client** ([`find-client-views.mjs`](../../src/find-client-views.mjs)), which searches 300 ms after
+  typing stops. Their drawer lists the client's requests and received documents and records one. What is typed
+  in the search stays in the controller and is not saved with the window.
+
 - **Phones.** The work board shows no phone for a case waiting to be claimed (Pending intake / filing
   with no preparer): its Unclaimed tab has no Phone column, and a search result reads "—". Every
   other row follows `canSeeContact`, masked first, so a volunteer who finds a case still in intake
@@ -354,7 +365,7 @@ which the browser tests find a row by, and in the case page's card (`#case-refer
   phone to a laptop window with the sidebar open: number and name, then language · service ·
   "Updated today" (`updatedCell` writes the day both ways), then the labels. Unclaimed (`.no-phone`) leaves out the stage, preparer and reviewer; the other tabs have
   them side by side, or one per line on a phone. "Volunteer workspace" and the count are clipped, not
-  removed, so screen readers still get them, and so is the tabs' "Waiting for" when the full names
+  removed, so screen readers still get them, and the tabs (Unclaimed, Preparation, Review) get smaller where they
   don't fit on one line. The list (`.case-list`), the search row and the page header are each a
   container, with limits that are the same width: change one and change all (`shell.test.mjs` checks
   the sums). All cases looks like the board's waiting tabs. Follow-ups' grey line has the language,
@@ -405,6 +416,11 @@ and the pointer shows progress. A client's window still changes page once the ca
   opens the same case. A later refresh that reads the case shows it and clears that failure.
 - **Gone** (`NOT_FOUND`: deleted, or of a past season). The window goes back to the list the case was
   opened from (`caseFrom`), or home, with the error and no Try again.
+- **No longer theirs** (`caseTaken`). When the open case leaves the list of someone who doesn't see every
+  case, the page closes to the list it came from and says `CASE_LOST`. What was typed on it, its dialogs and
+  its draft PDF link go too: it can't be sent. An Intaker's drawer does the same with `CHASE_LOST`. Text on any
+  other screen stays. When the person's own action ended their access, they see that action's normal
+  confirmation and no error.
 
 **A list row's action** (Claim, Claim review, Send a reminder) goes to that row's case, fixed at the
 press. `runRowAction` reads the case for its revision without opening it, and sends the action for it,
@@ -1046,6 +1062,17 @@ text.
 | `OFFLINE`, `SERVER_ERROR` | Keeps the envelope, shows the problem banner with "Try again" |
 | `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `SELF_REVIEW`, `INELIGIBLE`, `VALIDATION` | Shows the refusal; nothing to retry |
 
+### Lost replies
+
+When a contact, a help request, a label or a recorded document gets no answer, the write may still have
+landed. The controller keeps the request with its action id (`unansweredWrites`), and the same press or Try
+again sends that id, so the database returns the first receipt instead of writing twice. This also holds when
+the case has since left the window. Any answer to a later write on the same thing forgets the kept one, so an
+old receipt never stands for a new change. The contact's form is emptied only when it still holds what was
+sent ([`sent-contacts.mjs`](../../src/sent-contacts.mjs)).
+
+A claim answered `NOT_FOUND` says `CLAIM_LOST`: someone else may have taken the case. The lists are read again.
+
 **Eligibility helpers** (`staffEligibility` in `staff-views.mjs`, `adminEligibility` in
 `admin-views.mjs`) follow the database's check order so the page can hide unavailable buttons and
 explain why ("A different volunteer has to review this case"). They are predictions; the database
@@ -1134,6 +1161,8 @@ decides what may be stale and re-reads it:
 - any event about the open case (its requests, documents, history, reviews): that case. While it is
   still opening, it is read once more after it arrives ([Opening a case](#opening-a-case));
 - an `assistance_items` event: the assistance list;
+- a `case_access_signals` event (077; it names nothing): the case list, the waiting lists and the help
+  requests, and then the open case if the list no longer has it. A burst of signals makes at most two reads of each;
 - a `workspaces` event (a change to the workspace row, such as its intake
   version): everything, with a notice if the open case vanished;
 - a `shifts` or `schedule_settings` event: an open Schedule (a shift's own date, or the whole week for `schedule_settings`; [below](#the-schedule-and-my-profile)), My profile's "Your shifts this week" (a `shifts` event) and, on Season settings, the site hours card (an uncleared viewer's window follows only these two tables, and only while it is on the Schedule);
