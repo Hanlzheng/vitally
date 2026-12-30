@@ -45,7 +45,7 @@ import { isLang, readLanguage, writeLanguage } from "./language.mjs";
 import { readWorkspaceSide, writeWorkspaceSide } from "./workspace-side.mjs";
 import { volunteerProblem, profileProblem, withoutLostRoles, roleNeedsMessage, openWorkMessage, accountMessage, ADMIN_ROLE_MESSAGE, REMOVE_SELF_MESSAGE, REMOVE_SITE_COORDINATOR_MESSAGE } from "./volunteer-roster.mjs";
 import { emptyUpdateForm, toUpdateRequest, validateUpdate } from "./posted-updates.mjs";
-import { nowInput } from "./contact-log.mjs";
+import { contactFormKey, nowInput } from "./contact-log.mjs";
 import { caseName } from "./case-names.mjs";
 import { clientNumberLabel } from "./ui.mjs";
 import { seasonRefusalLines } from "./season-settings-views.mjs";
@@ -459,6 +459,10 @@ export function createController({
     // The clients who still owe documents, for someone who chases them and
     // doesn't see every case (`documentsRecord`). Never among `cases`.
     documentsWaiting: [],
+    // A Log contact form's key (`contactFormKey`) -> the Contact time it was
+    // sent with, while the answer is unknown: pressed again untouched, it must
+    // be the very same request.
+    sentContactTimes: {},
     findClient: freshSearch(),
     // The documents the open drawer (CHASE_DIALOG) shows: `{caseId, status,
     // documents}`. `getState` gives them for the drawer's own client only.
@@ -1008,12 +1012,18 @@ export function createController({
     for (const [key, kept] of [...unansweredWrites]) if (kept.thing === write.thing) unansweredWrites.delete(key);
     if (lastUnanswered?.thing === write.thing) lastUnanswered = null;
     setAside = setAside.filter((entry) => entry.lost?.thing !== write.thing);
+    if (write.form) {
+      const { [write.form]: _, ...times } = state.sentContactTimes;
+      state.sentContactTimes = times;
+    }
   }
   const saysUnanswered = () => state.error !== null && state.error === lastUnanswered?.failure;
   function noteUnanswered(write) {
     unansweredWrites.set(write.key, write);
     lastUnanswered = write;
     write.failure = state.error;
+    if (write.form && write.request.entry && !write.request.contactId)
+      state.sentContactTimes = { ...state.sentContactTimes, [write.form]: write.request.entry.contactedAt };
     // Whoever the staff window is for: nothing else says it may not have landed.
     if (staffWindow()) keepFailure(write.caseId);
   }
@@ -1053,6 +1063,7 @@ export function createController({
   // drawer it says the client's number and name first, as a list row's does.
   const drawerFailures = new WeakMap(); // error -> { write, said }
   let setAside = [];
+  const readFailures = new WeakSet(); // a read's own, not of anything pressed
   // The open drawer's documents couldn't be read: `{ error, caseId }`.
   let documentsFailure = null;
   const ownerOf = (error) => (error ? (failureCase.get(error) ?? null) : null);
@@ -1135,7 +1146,9 @@ export function createController({
     if (documentsFailure && documentsFailure.caseId !== here) dropDocumentsFailure();
     const owner = ownerOf(state.error);
     if (state.dialog && owner !== null && owner !== here && (here !== null || drawerFailures.has(state.error))) putAside();
-    if (setAside.length && !(rowFailed() || (here !== null && ownerOf(state.error) === here))) {
+    // What the person's own press was refused for is said first.
+    const stays = here === null ? state.error && !readFailures.has(state.error) : ownerOf(state.error) === here;
+    if (setAside.length && !rowFailed() && !stays) {
       const place = state.dialog ? here !== null : state.openingCase?.status !== "failed";
       const next = place ? setAside.find((entry) => here === null || entry.caseId === here) : null;
       if (next) putBack(next);
@@ -1622,6 +1635,7 @@ export function createController({
   function noteReadFailure(error, options) {
     const before = state.error;
     noteFailure(error, { ...options, byItself: true });
+    if (state.error && state.error !== before) readFailures.add(state.error);
     if (!openRun?.moves || !state.error || state.error === before) return;
     const last = openRun.readError;
     openRun.readError = { error: state.error, before: last && last.error === before ? last.before : before };
@@ -4537,6 +4551,7 @@ export function createController({
     landedOn = null;
     unansweredWrites.clear();
     lastUnanswered = null;
+    state.sentContactTimes = {};
     setAside = [];
   }
 
@@ -6830,12 +6845,13 @@ export function createController({
   // person's to read: their list is read again instead, and a refusal means
   // the client may have left it. A write whose answer never came is kept and
   // sent again unchanged (`unansweredWrites`).
-  async function runContactWrite({ key, thing = key, caseId, make, store: storeIt, done, rereadList = false }) {
+  async function runContactWrite({ key, thing = key, form, caseId, make, store: storeIt, done, rereadList = false }) {
     const kept = unansweredWrites.get(key);
     if (kept) return await sendContact(kept);
     return await sendContact({
       key,
       thing,
+      form,
       caseId,
       request: make(),
       store: storeIt,
@@ -7143,6 +7159,7 @@ export function createController({
   async function logContact(caseId, entry, followupId = null) {
     return await runContactWrite({
       key: `contact:${caseId}:${followupId ?? ""}:${JSON.stringify(entry)}`,
+      form: contactFormKey({ caseId, followupId }),
       caseId,
       make: () => ({ actionId: newActionId(), caseId, followupId, entry }),
       store: (request) => store.logContact(request),
@@ -7885,6 +7902,7 @@ export function createController({
     return await runContactWrite({
       key,
       thing: `contact:${contactId}`,
+      form: contactFormKey({ contactId }),
       caseId: holder?.id ?? null,
       make: () => ({
         actionId: newActionId(),
@@ -7957,6 +7975,8 @@ export function createController({
     return {
       ...state,
       errorCase: ownerOf(state.error),
+      // The form of the contact whose lost reply is on screen.
+      errorContactForm: (saysUnanswered() && lastUnanswered.form) || null,
       savedCase: helping(state.savedCase),
       cases: state.cases.map(helping),
       labels: state.labels.map((label) => ({ ...label })),

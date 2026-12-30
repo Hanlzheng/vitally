@@ -95,6 +95,7 @@ import {
   contactTime,
   contactSummary,
   nyLocalInput,
+  contactFormKey,
   nowInput,
 } from "./contact-log.mjs";
 
@@ -2374,7 +2375,9 @@ export function logContactForm(
     followupId ? ` data-followup-id="${esc(followupId)}"` : ""
   }${contact ? ` data-contact-id="${esc(contact.id)}" aria-label="Edit this contact"` : ""}`;
   const heading = contact ? "" : followupId ? "<h4>Log contact</h4>" : "<h3>Log contact</h3>";
-  const time = contact ? nyLocalInput(contact.contactedAt) : nowInput(view.now ?? Date.now());
+  // Now, or what it was sent with while nobody knows whether that landed.
+  const sentTime = view.sentContactTimes?.[contactFormKey({ caseId: record?.id, followupId })];
+  const time = contact ? nyLocalInput(contact.contactedAt) : nowInput(sentTime ?? view.now ?? Date.now());
   const nameId = fieldId("otherName", scope);
   // An id, so the keyboard finds the button again after the redraw a press makes.
   const submitId = fieldId("submit", scope);

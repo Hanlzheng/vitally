@@ -573,8 +573,10 @@ export function staffScreen(state) {
         openPanels: state.openPanels,
         openMenu: state.openMenu ?? null,
         caseTab: state.caseTab,
-        // The Log contact form's time field starts at now (New York).
+        // The Log contact form's time field starts at now (New York), or stays
+        // at the one it was sent with while the answer is unknown.
         now: Date.now(),
+        sentContactTimes: state.sentContactTimes,
       };
       return frame(
         state,
@@ -933,6 +935,7 @@ export function dialog(state) {
       error: state.error,
       retryable: state.retryable,
       now: Date.now(),
+      sentContactTimes: state.sentContactTimes,
       locked: dialogLocked(state),
     };
     // Before log-call: the last branch below assumes resolve-help.

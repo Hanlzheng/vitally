@@ -156,7 +156,3 @@ export function clientDocumentsBody({ documents = null, chase = null, person = n
  */
 export const lostChaseDraft = (id, documentsWaiting) =>
   id.startsWith(fieldId("", "chase")) && !documentsWaiting.some((record) => id.startsWith(fieldId("", chaseScope(record))));
-
-/** Whether a typed field belongs to the form of a contact that was sent. */
-export const sentChaseDraft = (id, caseId, type) =>
-  id.startsWith(fieldId("", `${chaseScope({ id: caseId })}-${type === "logged" ? "contact-new" : "contact-edit"}`));

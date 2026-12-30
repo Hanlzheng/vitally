@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { clientDocumentsBody, findClientBox, lostChaseDraft, sentChaseDraft } from "../src/find-client-views.mjs";
+import { clientDocumentsBody, findClientBox, lostChaseDraft } from "../src/find-client-views.mjs";
+import { contactFormKey } from "../src/contact-log.mjs";
 import { documentsRecord } from "../src/case-visibility.mjs";
 import { DRAWERS, dialog, page, staffScreen } from "../src/views.mjs";
 
@@ -127,13 +128,26 @@ test("the contact form's fields differ per client, and from a case page's", () =
   assert.deepEqual([...first, ...other, "field-contact-new-note"].filter((id) => lostChaseDraft(id, [CHASE])), other);
 });
 
-test("a contact sent again leaves nothing of itself in its form", () => {
-  const ids = ["field-chase-case-1-contact-new-note", "field-chase-case-1-contact-edit-contact-7-note", "field-chase-case-2-contact-new-note", "field-contact-new-note"];
-  assert.deepEqual(ids.filter((id) => sentChaseDraft(id, "case-1", "logged")), [ids[0]]);
-  assert.deepEqual(ids.filter((id) => sentChaseDraft(id, "case-1", "updated")), [ids[1]]);
+test("app.mjs clears a contact's form after Try again only through what was sent", () => {
   const app = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
-  assert.match(app, /const \{ errorCase \} = controller\.getState\(\);\s+const sent = await controller\.retryLast\(\);/);
-  assert.match(app, /if \(kind === "contact" && errorCase\) forgetSentContact\(errorCase, type\);/);
+  const submit = app.slice(app.indexOf("async function submitContact("), app.indexOf("async function copyContacts("));
+  const [noted, sends] = [submit.indexOf("sentContacts.sent(contactFormKey(form.dataset), "), submit.indexOf("await controller.")];
+  assert.ok(noted > 0 && noted < sends, "noted before it goes out");
+  assert.match(app, /const \{ errorContactForm \} = controller\.getState\(\);\s+const sent = await controller\.retryLast\(\);/);
+  assert.match(app, /if \(kind === "contact" && sentContacts\.landed\(errorContactForm\)\) render\(\);/);
+  const ticks = app.slice(app.indexOf("function clearFormTicks("), app.indexOf("function forgetVolunteerDrafts("));
+  assert.match(ticks, /sentContacts\.dropped\(field\.id\)/);
+  assert.match(app, /if \(signedInUserId\(\) !== draftsOwner\) sentContacts\.clear\(\);/);
+});
+
+test("the drawer's form keeps the time of a contact whose reply was lost", () => {
+  const open = (sentContactTimes) => dialog(state({
+    dialog: "client-documents", dialogContext: { caseId: "case-1" }, clientDocuments: { caseId: "case-1", status: "ready", documents: DOCS }, sentContactTimes,
+  }));
+  const time = (html) => /id="field-chase-case-1-contact-new-contactedAt"[^>]*value="([^"]*)"/.exec(html)[1];
+  assert.equal(time(open({ [contactFormKey({ caseId: "case-1" })]: "2026-12-20T15:05:00.000Z" })), "2026-12-20T10:05");
+  assert.notEqual(time(open({ [contactFormKey({ caseId: "case-2" })]: "2026-12-20T15:05:00.000Z" })), "2026-12-20T10:05");
+  assert.notEqual(time(open(undefined)), "2026-12-20T10:05");
 });
 
 test("a client who isn't on the list has no phone, form or entry", () => {

@@ -17,6 +17,7 @@ import { CASE_LOST, CHASE_LOST, CLAIM_LOST } from "../src/case-visibility.mjs";
 import { scheduleSettingsFromForm } from "../src/season-settings-views.mjs";
 import { CONSENT_14446 } from "./support/consent-14446.mjs";
 import { drawnFormData } from "./support/drawn-form.mjs";
+import { contactEntryFromForm, contactFormKey } from "../src/contact-log.mjs";
 import { addDays, isoWeekday, weekDates } from "../src/volunteer-schedule.mjs";
 
 // Doubles, not mocks: every test asserts the envelopes that reach the store and
@@ -20343,4 +20344,152 @@ test("a list that couldn't be read after a write is said in that client's drawer
     assert.equal(controller.getState().errorCase, "case-owes", write.name);
     controller.stop();
   }
+});
+
+// The form as a page or a drawer draws it now, sent with its Contact time
+// untouched.
+function untouchedEntry(html, scope) {
+  const time = new RegExp(`id="field-${scope}-contactedAt"[^>]*value="([^"]*)"`).exec(html)?.[1];
+  assert.ok(time, `${scope} is on screen`);
+  return contactEntryFromForm({
+    contactedAt: time, direction: "outgoing", withWhom: "client", method: "phone", purpose: "request_documents", outcomeVoice: "no_answer", note: "Left word.",
+  });
+}
+const OPEN_TASK = Object.freeze({ id: "task-1", status: "open", reason: "Ask for the W-2", purpose: "request_documents", assigneeId: "person-alex", createdAt: "2026-12-28T15:00:00Z" });
+const CONTACT_FORMS = [
+  {
+    name: "the client's drawer", scope: "chase-case-owes-contact-new", caseId: "case-owes", followupId: null,
+    start: async () => {
+      const store = twoClients();
+      store.owing = [{ ...OWING_ENTRY, myContacts: [] }];
+      const { controller } = build({ store });
+      await controller.start();
+      await controller.openClientDocuments("case-owes");
+      return { store, controller, html: () => dialog(controller.getState()) };
+    },
+  },
+  ...[
+    ["the Contacts tab", "contacts", null, "contact-new"],
+    ["a task on the Follow-up tab", "followup", "task-1", "contact-task-task-1"],
+    ["the office's Log contact drawer", null, "task-1", "contact-task-task-1"],
+  ].map(([name, tab, followupId, scope]) => ({
+    name, scope, caseId: "fixture-a", followupId,
+    start: async () => {
+      const store = adminStaffStore({
+        people: [{ id: "person-sam", name: "Sam", capabilities: ["admin", "followup"] }],
+        cases: [sampleCase({ followups: [OPEN_TASK] })],
+      });
+      const { controller } = build({ store });
+      await controller.start();
+      await controller.selectCase("fixture-a");
+      if (tab) controller.setCaseTab(tab);
+      else controller.openDialog("log-call", { caseId: "fixture-a" });
+      return { store, controller, html: () => (tab ? staffScreen(controller.getState()) : dialog(controller.getState())) };
+    },
+  })),
+];
+
+test("Log contact pressed again after a lost reply is the same request, however late", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  for (const form of CONTACT_FORMS) {
+    const { store, controller, html } = await form.start();
+    const sent = [];
+    const receipts = new Set();
+    let lose = 2;
+    store.logContact = async (request) => {
+      sent.push(request);
+      receipts.add(request.actionId);
+      if (lose-- > 0) throw refusedAs("OFFLINE");
+    };
+    const press = () => controller.logContact(form.caseId, untouchedEntry(html(), form.scope), form.followupId);
+    await assert.rejects(press(), { code: "OFFLINE" });
+    t.mock.timers.setTime(Date.now() + 120_000);
+    // The press again is lost too, and the time still stands.
+    await assert.rejects(press(), { code: "OFFLINE" });
+    t.mock.timers.setTime(Date.now() + 120_000);
+    assert.ok(await press(), form.name);
+    assert.equal(receipts.size, 1, form.name);
+    assert.deepEqual(sent[2], sent[0], form.name);
+    // Answered: the time is now's again, and the next press a new contact.
+    t.mock.timers.setTime(Date.now() + 120_000);
+    const next = untouchedEntry(html(), form.scope);
+    assert.equal(Date.parse(next.contactedAt), Date.now(), form.name);
+    await controller.logContact(form.caseId, next, form.followupId);
+    assert.equal(receipts.size, 2, form.name);
+    controller.stop();
+  }
+});
+
+test("a refusal, or another contact from the same form, ends the kept Contact time", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  for (const form of CONTACT_FORMS)
+    for (const ending of ["refused", "another"]) {
+      const { store, controller, html } = await form.start();
+      let failure = refusedAs("OFFLINE");
+      store.logContact = async () => {
+        if (failure) throw failure;
+      };
+      const entry = () => untouchedEntry(html(), form.scope);
+      await assert.rejects(controller.logContact(form.caseId, entry(), form.followupId));
+      const kept = entry().contactedAt;
+      t.mock.timers.setTime(Date.now() + 120_000);
+      assert.equal(entry().contactedAt, kept, form.name);
+      failure = ending === "refused" ? refusedAs("VALIDATION") : null;
+      const last = controller.logContact(form.caseId, ending === "refused" ? entry() : { ...entry(), note: "Another" }, form.followupId);
+      if (ending === "refused") await assert.rejects(last, { code: "VALIDATION" });
+      else assert.ok(await last);
+      assert.equal(Date.parse(entry().contactedAt), Date.now(), `${form.name} ${ending}`);
+      controller.stop();
+    }
+});
+
+test("the page learns which contact's form a Try again sends", async () => {
+  const store = twoClients();
+  store.logContact = store.editContact = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  assert.equal(controller.getState().errorContactForm, null);
+  await assert.rejects(controller.logContact("case-owes", CONTACT_ENTRY));
+  assert.equal(controller.getState().errorContactForm, contactFormKey({ caseId: "case-owes" }));
+  await assert.rejects(controller.editContact("contact-7", CONTACT_ENTRY));
+  assert.equal(controller.getState().errorContactForm, contactFormKey({ contactId: "contact-7" }));
+  // Another error on screen is no contact's.
+  controller.noteLocalFailure({ code: "VALIDATION", message: "Choose a time." });
+  assert.equal(controller.getState().errorContactForm, null);
+  controller.stop();
+});
+
+test("a newer refusal is said before a failure that waits", async () => {
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[0], "case-other");
+  store.logContact = async () => {
+    throw refusedAs("CONFLICT");
+  };
+  await assert.rejects(controller.logContact("case-other", CONTACT_ENTRY), { code: "CONFLICT" });
+  end(refusedAs("OFFLINE"));
+  await assert.rejects(sending, { code: "OFFLINE" });
+  controller.closeDialog();
+  assert.equal(saying(controller)[1], "case-other");
+  await assert.rejects(controller.editContact("contact-none", CONTACT_ENTRY), { code: "NOT_FOUND" });
+  assert.deepEqual(saying(controller), ["This contact is no longer on screen.", null, false]);
+  // A read that fails by itself is no such thing, and neither moves the waiting one.
+  controller.dismissError();
+  assert.deepEqual(saying(controller), [MINA + "OFFLINE", "case-owes", true]);
+  controller.stop();
+});
+
+test("a failed background read doesn't hold back a failure that waits", async () => {
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[0], "case-other");
+  end(refusedAs("CONFLICT"));
+  await assert.rejects(sending, { code: "CONFLICT" });
+  store.listDocumentsWaiting = async () => {
+    throw refusedAs("SERVER_ERROR");
+  };
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  controller.closeDialog();
+  assert.deepEqual(saying(controller), [MINA + "This case changed. Check the list and try again.", "case-owes", false]);
+  controller.stop();
 });

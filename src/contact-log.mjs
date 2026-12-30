@@ -125,6 +125,11 @@ export const contactSummaries = (entries, options) =>
 // The form
 // ---------------------------------------------------------------------------
 
+// Which Log contact or edit form a contact is sent from: the form's own
+// dataset, or the ids of the write.
+export const contactFormKey = ({ caseId, followupId, contactId }) =>
+  contactId ? `contact-edit:${contactId}` : `contact:${caseId}:${followupId || ""}`;
+
 // Both outcome groups sit in the form, one hidden; only the group that matches
 // the method counts, so Phone → No answer, then Text, cannot send no_answer.
 export const contactEntryFromForm = (values) => {

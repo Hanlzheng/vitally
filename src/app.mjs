@@ -79,14 +79,15 @@ import { createRedrawHold } from "./redraw-hold.mjs";
 import { findItem, nextItem } from "./menu.mjs";
 import { createGesture, dragIgnores, dragLeavesHours, dragResult, gestureLive } from "./schedule-drag.mjs";
 import { SHIFT_REFUSALS } from "./volunteer-schedule.mjs";
-import { lostChaseDraft, sentChaseDraft } from "./find-client-views.mjs";
+import { lostChaseDraft } from "./find-client-views.mjs";
+import { createSentContacts } from "./sent-contacts.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
 import { defaultTaxYear, screenTaxYear } from "./tax-year.mjs";
 import { createToastTimer } from "./toast.mjs";
 import { createExits } from "./leave-exits.mjs";
-import { contactEntryFromForm, contactSummary, contactSummaries } from "./contact-log.mjs";
+import { contactEntryFromForm, contactFormKey, contactSummary, contactSummaries } from "./contact-log.mjs";
 import { decorateStaffCase, outcomeGroup, staffEligibility } from "./staff-views.mjs";
 import { volunteerFromForm, volunteerFormChanged, roleBoxesToUntick, untickedRolesMessage, rosterCsv, rosterCsvFilename, filterVolunteers } from "./volunteer-roster.mjs";
 import { actionToast, renderUpdatePreview, saveToast, updateFormFromValues } from "./update-views.mjs";
@@ -235,6 +236,7 @@ if (!config?.configured) {
   // another case opened (by any path), starts with none, so nothing can
   // reappear where it does not belong.
   const formDrafts = new Map();
+  const sentContacts = createSentContacts(formDrafts);
   // The season-end dialog's list as last drawn (closeUnsignedListKey), or null.
   let unsignedListShown = null;
   // Whose unsent entries formDrafts holds, and the case they were typed on
@@ -655,13 +657,6 @@ if (!config?.configured) {
     for (const field of form.querySelectorAll("[id]")) formDrafts.delete(field.id);
   }
 
-  // A contact sent again by Try again: its form must not offer it once more.
-  function forgetSentContact(caseId, type) {
-    const sent = [...formDrafts.keys()].filter((id) => sentChaseDraft(id, caseId, type));
-    for (const id of sent) formDrafts.delete(id);
-    if (sent.length) render();
-  }
-
   // A dialog's form put away unsent takes its ticks with it, and Log contact's
   // dropdown choices: opened again, it shows what is saved. (Its typed text is
   // kept, as it always was.)
@@ -669,8 +664,10 @@ if (!config?.configured) {
     if (!form) return;
     for (const field of form.querySelectorAll(
       "input[type=checkbox][id], input[type=radio][id], .contact-form select[id]",
-    ))
+    )) {
       formDrafts.delete(field.id);
+      sentContacts.dropped(field.id);
+    }
   }
 
   // The volunteer drawer is one form for every volunteer, so its typed text
@@ -824,6 +821,7 @@ if (!config?.configured) {
     dropStaleCloseConfirmation();
     forgetLostDrafts();
     forgetChaseDrafts();
+    if (signedInUserId() !== draftsOwner) sentContacts.clear();
     const userId = signedInUserId();
     if (userId !== draftsOwner) formDrafts.clear();
     draftsOwner = userId;
@@ -1973,6 +1971,7 @@ if (!config?.configured) {
     // Null: the person signed out while it was out. `about` names a client
     // whose drawer is no longer the open one.
     let sent;
+    sentContacts.sent(contactFormKey(form.dataset), [...form.querySelectorAll("[id]")].map((field) => field.id));
     if (!contactId) {
       sent = await controller.logContact(caseId, entry, followupId || null);
       if (!sent) return;
@@ -3499,7 +3498,7 @@ if (!config?.configured) {
         // Nothing to retry, or an envelope that no longer matches the draft:
         // the controller answers null and says so on screen. "Sent again."
         // would be a claim that something left this window.
-        const { errorCase } = controller.getState();
+        const { errorContactForm } = controller.getState();
         const sent = await controller.retryLast();
         const named = sent?.about ?? "";
         if (sent && !sent.local) notify("success", named + t("toast.sent_again", {}, screenLang()), by);
@@ -3507,8 +3506,8 @@ if (!config?.configured) {
         // always says.
         const { kind, type, about = "" } = sent?.done ?? {};
         if (kind === "assistance") notify("success", ASSISTANCE_NOTICES[type], by);
-        // It was typed in that client's drawer, whose form keeps its text.
-        if (kind === "contact" && errorCase) forgetSentContact(errorCase, type);
+        // Its form still holds what was sent, unless it was changed since.
+        if (kind === "contact" && sentContacts.landed(errorContactForm)) render();
         if (kind === "contact") notify("success", about + CONTACT_TOASTS[type], by);
         if (kind === "document") notify("success", about + STAFF_NOTICES[type], by);
         break;
