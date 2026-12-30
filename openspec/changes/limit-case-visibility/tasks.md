@@ -40,7 +40,7 @@
 
 ## 7. Checks
 
-- [ ] 7.1 `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`
-- [ ] 7.2 A full CI run on the final commit: `checks`, `database` with both migration states, `sign-in` and both `story` legs
-- [ ] 7.3 Look at the story's screenshots from the run
-- [ ] 7.4 Record the follow-ups: "My cases" in #110, and removing the two-state CI step after the hosted deploy
+- [x] 7.1 `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`
+- [x] 7.2 A full CI run on the final commit: `checks`, `database` with both migration states, `sign-in` and both `story` legs
+- [x] 7.3 Look at the story's screenshots from the run
+- [x] 7.4 Record the follow-ups: "My cases" in #110, and removing the two-state CI step after the hosted deploy
