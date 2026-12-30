@@ -105,7 +105,7 @@ Only these SHALL be accepted on a case the caller can't read:
 - **THEN** it is refused with `SELF_REVIEW`, because they can see the case
 
 ### Requirement: A repeated action still returns its result after access ended
-An action that was accepted SHALL return its stored result when it is sent again with the same action id by the same person, even if they can no longer read the case. This SHALL include an action that itself ended their access. The checks that already apply to a repeated action SHALL stay: the person is cleared and still holds the capability it needs.
+An action that was accepted SHALL return its stored result when it is sent again with the same action id by the same person, even if they can no longer read the case. This SHALL include an action that itself ended their access. The checks that already apply to a repeated action SHALL stay: the person is cleared and still holds the capability it needs. An action's answer, the first or a repeated one, SHALL leave out the Application ID for a staff member who can't read the case at that moment.
 
 The page SHALL then show the action's normal confirmation on the list, and no error about the case.
 
@@ -120,6 +120,10 @@ The page SHALL then show the action's normal confirmation on the list, and no er
 #### Scenario: Reassigned before the retry
 - **WHEN** a preparer's logged contact was saved but its reply was lost, an admin then reassigns the case, and the contact is sent again
 - **THEN** it returns the stored result, and only one entry exists
+
+#### Scenario: The Application ID in an answer
+- **WHEN** an Intaker records a document on a case they can't open, and sends the same action again
+- **THEN** neither answer holds the Application ID, and an admin's answer to the same action holds it both times
 
 #### Scenario: A new action after losing the case
 - **WHEN** the same preparer sends a new contact with a new action id

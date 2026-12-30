@@ -1266,8 +1266,13 @@ test("a person's own signal reaches only them, and none reaches someone whose cl
       assert.equal(got(watch, personal[0]), false, `${watch.label} got another person's signal`);
     }
 
-    // Clearance ends; the account and its channel stay.
-    await f.sql("delete from public.certificates where workspace_id=$1 and person_id=$2", [f.workspaceId, ending.personId]);
+    // Clearance ends (a photo ID is asked for); the account and its channel stay.
+    await f.sql("update public.roster_entries set is_new=true,photo_id_checked_at=null where workspace_id=$1 and person_id=$2", [
+      f.workspaceId,
+      ending.personId,
+    ]);
+    const { rows: clearance } = await f.sql("select vitally_private.cleared($1,$2) as cleared", [f.workspaceId, ending.personId]);
+    assert.deepEqual(clearance, [{ cleared: false }]);
     const missed = [await signal(ending.personId), await signal()];
     await otherWatch.waitFor(byId(missed[1]), "the signal for everyone");
     // What an uncleared staff member still reads: a person added later.

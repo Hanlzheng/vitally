@@ -394,7 +394,7 @@ the pause's three (`vitally_service_state`, `vitally_pause_service`, `vitally_re
 | Function | Purpose | Returns |
 | --- | --- | --- |
 | `vitally_create_case(p_action_id uuid, p_mode text, p_answers jsonb)` | New draft. `p_mode` is `client` (an applicant) or `assisted` (a staff account with the `admin` capability, for a walk-in client) | `{actionId, caseId, reference, revision}` |
-| `vitally_apply_action(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_type text, p_payload jsonb)` | Every case workflow action (the types in `CASE_ACTIONS`, [`src/contracts.mjs`](../../src/contracts.mjs)) | `{actionId, caseId, reference, revision}` |
+| `vitally_apply_action(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_type text, p_payload jsonb)` | Every case workflow action (the types in `CASE_ACTIONS`, [`src/contracts.mjs`](../../src/contracts.mjs)) | `{actionId, caseId, reference, revision}`; since 078 without `reference` for a staff member who can't open the case at that moment, on a repeat too |
 | `vitally_assistance_action(p_action_id uuid, p_item_id uuid, p_expected_revision bigint, p_type text, p_note text)` | `CLAIM` or `RESOLVE` an assistance item | `{actionId, itemId, revision}` |
 | `vitally_log_contact(p_action_id uuid, p_case_id uuid, p_followup_id uuid, p_entry jsonb)` | Log a contact on a case, optionally linked to an open follow-up task | `{actionId, contactId, caseId, revision}` |
 | `vitally_edit_contact(p_action_id uuid, p_contact_id uuid, p_expected_revision bigint, p_entry jsonb)` | Edit a logged contact; appends a version | `{actionId, contactId, caseId, revision}` |
@@ -1415,8 +1415,9 @@ exceptions from an application path; the browser would show them as `SERVER_ERRO
 - **A repeat still gets its receipt after the case is gone (078).** The receipt comes before the
   visibility check, so resolving a help request, or logging a contact just before the last document
   arrived, answers the same when it is sent again. The person must still be cleared and hold the
-  capability. A first try that finds the case lost is `NOT_FOUND` and leaves nothing. The browser's
-  side is in [Front end: lost replies](frontend.md#lost-replies).
+  capability. The answer has the Application ID only for someone who can open the case when it is given
+  (`answer_for`); the stored receipt keeps it. A first try that finds the case lost is `NOT_FOUND` and
+  leaves nothing. The browser's side is in [Front end: lost replies](frontend.md#lost-replies).
 - **Nothing partial.** Any raise rolls back the whole call, including the receipt reservation.
 - **One lock order (065).** An RPC that takes the workspace lock gets the caller's membership through
   `vitally_private.require_membership_under_workspace_lock()`, so it takes the workspace lock first and

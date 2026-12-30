@@ -6,7 +6,8 @@
 --   (a) the reads: every case-data policy asks whose case it is;
 --   (b) who may see one case or help request, in the actions;
 --   (c) the two locks decide it, on the row they locked;
---   (d) the three actions that name themselves to the lock;
+--   (d) the three actions that name themselves to the lock, and who is told the
+--       Application ID in an answer;
 --   (e) finished cases are read-only for their preparer and reviewer.
 -- Clients, admins and site coordinators read what they read before. No row
 -- changes. A re-created function is its latest definition with the added or
@@ -148,6 +149,23 @@ $$;
 -- (d) The actions that tell the lock which one they are. The other callers of
 -- lock_case (vitally_set_case_label, vitally_close_unsigned) have no other way
 -- in, so they still pass two arguments.
+--
+-- What vitally_apply_action answers: the Application ID (`reference`) only to
+-- someone who can open the case when the answer is given, a repeat's included
+-- (design D3). A client, and whoever sees every case, always gets it. The stored
+-- receipt stays whole. Someone whose own action ended their access is no
+-- exception. By id, because the case may be gone since. No other RPC a volunteer
+-- can call answers with it: vitally_create_case and vitally_close_unsigned ask
+-- for the admin capability on a repeat too.
+
+create function vitally_private.answer_for(p_member public.memberships,p_person_id uuid,p_receipt jsonb)
+returns jsonb language sql stable security definer set search_path='' as $$
+ select case when p_member.access='applicant'
+   or vitally_private.person_sees_all(p_member.workspace_id,p_person_id)
+   or (p_receipt->>'caseId')::uuid in (select vitally_private.person_case_ids(p_member.workspace_id,p_person_id))
+  then p_receipt else p_receipt-'reference' end;
+$$;
+revoke all on function vitally_private.answer_for(public.memberships,uuid,jsonb) from public,anon,authenticated,service_role;
 
 create or replace function public.vitally_apply_action(p_action_id uuid,p_case_id uuid,p_expected_revision bigint,p_type text,p_payload jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
@@ -157,6 +175,7 @@ declare v_member public.memberships;
  v_person public.people;
  v_outcome jsonb;
  v_digest text;
+ v_result jsonb; -- 078
 begin
  v_member=vitally_private.require_membership();
  v_person=vitally_private.acting_person(v_member);
@@ -174,7 +193,7 @@ begin
  -- reaching the target, which may since have been deleted.
  if v_receipt.receipt is not null then
   perform vitally_private.check_operation_authority(v_member,v_person.id,p_type);
-  return v_receipt.receipt;
+  return vitally_private.answer_for(v_member,v_person.id,v_receipt.receipt); -- 078
  end if;
  v_case=vitally_private.lock_case(v_member,p_case_id,p_type); -- 078
  -- A claim locks the claimer's current-season roster entry FOR SHARE, then -- 066
@@ -227,7 +246,8 @@ begin
   when 'ASSIGN_CASE' then v_outcome=vitally_private.act_assign_case(v_member,v_case,v_person,p_payload); -- 046
   else raise sqlstate 'VT007' using message='VALIDATION';
  end case;
- return vitally_private.commit_action(v_member,v_case,v_person,p_action_id,p_type,v_outcome,v_receipt);
+ v_result=vitally_private.commit_action(v_member,v_case,v_person,p_action_id,p_type,v_outcome,v_receipt); -- 078
+ return vitally_private.answer_for(v_member,v_person.id,v_result); -- 078
 end;
 $$;
 

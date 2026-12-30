@@ -105,7 +105,7 @@ They never get the answers, history, labels, preparer, reviewer, closing reason 
 - `vitally_waiting_cases()`, `vitally_documents_waiting()`, `vitally_find_client(p_name)`, `vitally_client_documents(p_case_id)` and `vitally_open_help_requests()`. Each builds its answer from a named list of keys, never from a row.
 - Each refuses a paused workspace, an uncleared caller, a client, and a caller without the capability, in the order other RPCs use.
 - Waiting time is counted from the event that put the case in the queue: the intake check or the last verified document for preparation, the hand-off for review. `updated_at` would move with every reminder. For missing documents it is counted from the oldest request still open, so a call, a Hold or another received document does not restart it.
-- The Application ID is not in any of them.
+- The Application ID is not in any of them. Nor is it in `vitally_apply_action`'s answer, the first or a repeat, to a staff member who can't open the case when the answer is given. The stored receipt keeps it.
 - `vitally_documents_waiting()` and the lock use the same `can_chase_documents`, so the list and what the Intaker may do can't differ. The contact tables' policies do not change for this: the Intaker reads no row of them.
 - An open help request leaves out the client's contact preference, because it is free text and often holds a phone number. The person who claims it sees it.
 - The name search follows the board's rules (`nameMatches`). One fixture of names and queries tests both.
