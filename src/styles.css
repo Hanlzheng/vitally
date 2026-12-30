@@ -4465,9 +4465,15 @@ textarea::placeholder {
   padding: 0;
   list-style: none;
 }
+/* Room for the ring around a number that is held open. */
 .chase-contact .phone-mask {
   min-height: var(--vt-tap);
+  margin-block: 4px;
   white-space: nowrap;
+}
+/* A surname of up to about ten letters stays in one piece beside the two buttons. */
+.office-queue .queue-client:has(.board-client-name) {
+  min-width: 100px;
 }
 .chase-contact small {
   display: block;

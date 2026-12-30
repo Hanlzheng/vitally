@@ -13051,6 +13051,26 @@ test(
         `contact-client-${walkIn}`,
         ARRIVAL_MS,
       );
+      // With the last contact in the row, as wide as it gets: each word of a
+      // name on one line, and nothing to scroll sideways inside the table.
+      assert.deepEqual(
+        await rowan.evaluate(() => {
+          const wrap = document.querySelector(".office-queue .board-table-wrap");
+          const split = [];
+          for (const name of document.querySelectorAll(".office-queue .board-client-name")) {
+            const text = name.firstChild;
+            for (const word of text.data.matchAll(/\S+/g)) {
+              const range = document.createRange();
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              if (range.getClientRects().length > 1) split.push(word[0]);
+            }
+          }
+          return { split, sideways: wrap.scrollWidth - wrap.clientWidth };
+        }),
+        { split: [], sideways: 0 },
+        "the queue's table at the desktop width",
+      );
       await shoot(rowan, "3-row-corrected");
       step("3 contact corrected");
 
