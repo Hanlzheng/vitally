@@ -12,7 +12,7 @@ import {
   REVIEWER,
 } from "./support/database-fixture.mjs";
 import { initializeWorkspace } from "../tools/admin/workspace-setup.mjs";
-import { holdHelp } from "./support/case-visibility.mjs";
+import { holdHelp, lockCaseFirst, lockedCaseId } from "./support/case-visibility.mjs";
 const FINDINGS = "Recheck the fictional mileage entry.";
 const RESOLUTION = "Corrected and rechecked in external software.";
 const CONTACT_NOTE = "Told the client the fictional return is ready to discuss.";
@@ -1645,7 +1645,7 @@ test("follow-ups have a purpose", async () => {
     assert.ok(existing.request_id);
     const insert = (purpose, requestId) =>
       f.sql(
-        "insert into public.admin_followups(workspace_id,case_id,request_id,purpose,assignee_person_id,reason,created_by_person_id) values($1,$2,$3,$4,$5,'Reason.',$5)",
+        `${lockCaseFirst("$2")} insert into public.admin_followups(workspace_id,case_id,request_id,purpose,assignee_person_id,reason,created_by_person_id) values($1,${lockedCaseId("$2")},$3,$4,$5,'Reason.',$5)`,
         [f.workspaceId, caseId, requestId, purpose, f.siteCoordinatorId],
       );
     await assert.rejects(() => insert("go_over_return", existing.request_id));
@@ -2193,7 +2193,7 @@ test("the three handlers store the answers", async (t) => {
       // inserted notice stands in for any purpose but go_over_return.
       const [other] = (
         await f.sql(
-          "insert into public.admin_followups(workspace_id,case_id,purpose,assignee_person_id,reason,created_by_person_id) values($1,$2,'withdrawal_notice',$3,'Fictional notice.',$3) returning id",
+          `${lockCaseFirst("$2")} insert into public.admin_followups(workspace_id,case_id,purpose,assignee_person_id,reason,created_by_person_id) values($1,${lockedCaseId("$2")},'withdrawal_notice',$3,'Fictional notice.',$3) returning id`,
           [f.workspaceId, caseId, f.siteCoordinatorId],
         )
       ).rows;

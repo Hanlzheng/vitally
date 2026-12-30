@@ -11,6 +11,7 @@ import { createAppError } from "../../src/errors.mjs";
 import { makeSampleAnswers } from "../../src/sample-data.mjs";
 import { createRun, ownedRun, saveRun, endRun } from "./run-manifest.mjs";
 import { extendTestWorkspace } from "./workspace-overrides.mjs";
+import { insertHelp } from "./case-visibility.mjs";
 // The fixture reads staff rows through the production adapter, so the browser
 // and these tests share one snake_case → camelCase mapping (Ruling R32). A
 // second copy here could drift from the shapes the application actually shows.
@@ -570,18 +571,8 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
     await f.act(f.applicantA, created.caseId, "SUBMIT", {
       confirmed: true,
     });
-    const inserted = await f.sql(
-      `insert into public.assistance_items(workspace_id,case_id,title,status,revision,assignee_person_id,language,contact_preference)
-       values($1,$2,$3,'open',1,null,$4,$5) returning id`,
-      [
-        f.workspaceId,
-        created.caseId,
-        SAMPLE_ASSISTANCE.title,
-        SAMPLE_ASSISTANCE.language,
-        SAMPLE_ASSISTANCE.contactPreference,
-      ],
-    );
-    return { itemId: inserted.rows[0].id, caseId: created.caseId };
+    const itemId = await insertHelp(f, { ...SAMPLE_ASSISTANCE, caseId: created.caseId });
+    return { itemId, caseId: created.caseId };
   };
   // Staff reads go through the production adapter on the Site Coordinator's
   // own client, so these helpers prove staff visibility *and* exercise the one

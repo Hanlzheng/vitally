@@ -4,7 +4,8 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createDatabaseFixture, PREPARER, REVIEWER, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
 import {
-  asUser, askFor, assign, CASE_TABLES, helpItem, officeCase, officeWaiting, requestId, rowsOfCase,
+  asUser, askFor, assign, CASE_TABLES, helpItem, lockCaseFirst, lockedCaseId, officeCase, officeWaiting, requestId,
+  rowsOfCase,
 } from "./support/case-visibility.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
 import { nameMatches } from "../src/case-names.mjs";
@@ -729,8 +730,9 @@ async function wholeCase(f) {
   await office("RETURN_TO_SIGNING", { confirmed: true, remarks: "Corrected dependent SSN" });
   const followup = await one(
     f,
-    `insert into public.admin_followups(workspace_id,case_id,request_id,assignee_person_id,reason,created_by_person_id)
-      select $1,$2,r.id,$3,'Office contact needed',$4 from public.document_requests r where r.case_id=$2 returning id`,
+    `${lockCaseFirst("$2")}
+     insert into public.admin_followups(workspace_id,case_id,request_id,assignee_person_id,reason,created_by_person_id)
+      select $1,${lockedCaseId("$2")},r.id,$3,'Office contact needed',$4 from public.document_requests r where r.case_id=$2 returning id`,
     [f.workspaceId, caseId, f.siteCoordinatorId, f.preparerId],
   );
   // An old contact attempt is never stored: the contact log's own test moves

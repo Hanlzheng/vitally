@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDatabaseFixture, TEST_SITE_NUMBER } from "./support/database-fixture.mjs";
+import { insertHelp } from "./support/case-visibility.mjs";
 
 // OpenSpec change add-season-export (design D1-D4), migration 062: the export
 // RPC (site coordinators only, current season only, one record per call), its
@@ -116,13 +117,8 @@ test("Season export against real Supabase", async (t) => {
       });
 
       await t.test("help requests on season cases and with no case", async () => {
-        const insert = async (caseId, title) =>
-          one(
-            f,
-            `insert into public.assistance_items(workspace_id,case_id,title,status,revision,assignee_person_id,language,contact_preference)
-             values($1,$2,$3,'open',1,null,'English','Phone') returning id`,
-            [f.workspaceId, caseId, title],
-          );
+        const insert = (caseId, title) =>
+          insertHelp(f, { caseId, title, language: "English", contactPreference: "Phone" });
         await insert(first, "Fictional: help on a season case");
         await insert(null, "Fictional: help with no case");
         await insert(past, "Fictional: help on a past case");

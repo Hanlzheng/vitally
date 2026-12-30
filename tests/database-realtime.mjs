@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDatabaseFixture, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
-import { assign } from "./support/case-visibility.mjs";
+import { assign, insertHelp } from "./support/case-visibility.mjs";
 import { createStore } from "../src/supabase-store.mjs";
 
 // What a client may watch, and what it must never receive.
@@ -510,18 +510,8 @@ const INTERNAL = Object.freeze([
     table: "assistance_items",
     identity: (row) => row.id,
     commit: async (f, owner) => {
-      const inserted = await f.sql(
-        `insert into public.assistance_items(workspace_id,case_id,title,status,revision,assignee_person_id,language,contact_preference)
-         values($1,$2,$3,'open',1,null,$4,$5) returning id`,
-        [
-          f.workspaceId,
-          owner.caseId,
-          `${f.sampleAssistance.title} ${marker()}`,
-          f.sampleAssistance.language,
-          f.sampleAssistance.contactPreference,
-        ],
-      );
-      return { id: inserted.rows[0].id };
+      const title = `${f.sampleAssistance.title} ${marker()}`;
+      return { id: await insertHelp(f, { ...f.sampleAssistance, caseId: owner.caseId, title }) };
     },
   },
   {

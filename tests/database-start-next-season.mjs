@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { helpItem as sharedHelpItem } from "./support/case-visibility.mjs";
+import { insertHelp, lockCaseFirst, lockedCaseId } from "./support/case-visibility.mjs";
 import { createDatabaseFixture } from "./support/database-fixture.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
 
@@ -39,23 +39,8 @@ async function acceptedCase(f) {
 }
 const stageOf = async (f, caseId) =>
   (await one(f, "select stage from public.cases where id=$1 and workspace_id=$2", [caseId, f.workspaceId])).stage;
-const helpItem = async (f, { caseId = null, assignee = null } = {}) =>
-  (
-    await one(
-      f,
-      `insert into public.assistance_items(workspace_id,case_id,title,status,revision,assignee_person_id,language,contact_preference)
-       values($1,$2,$3,$4,1,$5,$6,$7) returning id`,
-      [
-        f.workspaceId,
-        caseId,
-        f.sampleAssistance.title,
-        assignee ? "assigned" : "open",
-        assignee,
-        f.sampleAssistance.language,
-        f.sampleAssistance.contactPreference,
-      ],
-    )
-  ).id;
+const helpItem = (f, { caseId = null, assignee = null } = {}) =>
+  insertHelp(f, { ...f.sampleAssistance, caseId, assigneeId: assignee });
 const accountOf = (f, userId) =>
   one(f, "select to_jsonb(a.*) as row from public.accounts a where a.workspace_id=$1 and a.user_id=$2", [
     f.workspaceId,
@@ -157,8 +142,9 @@ test("starting the next season is refused", async (t) => {
     });
     await f.act(f.siteCoordinator, closed, "CLOSE_CASE", { confirmed: true, reason: "dismissed" });
     await f.sql(
-      `insert into public.admin_followups(workspace_id,case_id,request_id,purpose,assignee_person_id,status,reason,created_by_person_id)
-       values($1,$2,null,'go_over_return',$3,'open','Fictional: go over the return with the client.',$3)`,
+      `${lockCaseFirst("$2")}
+       insert into public.admin_followups(workspace_id,case_id,request_id,purpose,assignee_person_id,status,reason,created_by_person_id)
+       values($1,${lockedCaseId("$2")},null,'go_over_return',$3,'open','Fictional: go over the return with the client.',$3)`,
       [f.workspaceId, accepted, f.siteCoordinatorId],
     );
     await helpItem(f, { assignee: f.siteCoordinatorId });
@@ -581,7 +567,7 @@ test("the tests' help request waits for the case while holding no lock on help r
     try {
       await holder.query("begin");
       await holder.query("lock table public.cases in exclusive mode");
-      pending = sharedHelpItem(f, caseId).then(
+      pending = helpItem(f, { caseId }).then(
         (id) => ({ id }),
         (error) => ({ error }),
       );

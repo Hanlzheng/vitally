@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDatabaseFixture } from "./support/database-fixture.mjs";
+import { lockCaseFirst, lockedCaseId } from "./support/case-visibility.mjs";
 import { REFERENCE_PATTERN } from "../src/contracts.mjs";
 import { initializeWorkspace } from "../tools/admin/workspace-setup.mjs";
 import { extendTestWorkspace } from "./support/workspace-overrides.mjs";
@@ -105,7 +106,7 @@ async function seedWorkflow(f, caseId) {
     ],
   );
   await f.sql(
-    "insert into public.admin_followups(id,workspace_id,case_id,request_id,assignee_person_id,reason,created_by_person_id) values($1,$2,$3,$4,$5,$6,$7)",
+    `${lockCaseFirst("$3")} insert into public.admin_followups(id,workspace_id,case_id,request_id,assignee_person_id,reason,created_by_person_id) values($1,$2,${lockedCaseId("$3")},$4,$5,$6,$7)`,
     [
       seeded.followupId,
       f.workspaceId,
@@ -185,7 +186,7 @@ async function seedWorkflow(f, caseId) {
     [f.workspaceId, caseId, seeded.labelId, f.siteCoordinatorId],
   );
   await f.sql(
-    "insert into public.assistance_items(id,workspace_id,case_id,title,language,contact_preference) values($1,$2,$3,$4,$5,$6)",
+    `${lockCaseFirst("$3")} insert into public.assistance_items(id,workspace_id,case_id,title,language,contact_preference) values($1,$2,${lockedCaseId("$3")},$4,$5,$6)`,
     [
       seeded.assistanceId,
       f.workspaceId,
