@@ -248,7 +248,7 @@ Each result SHALL hold only the case's id, client number, name and stage. The pa
 - **THEN** 20 show, with "More clients match. Keep typing the name."
 
 ### Requirement: An Intaker sees a client's documents and records new ones
-From a result, a person with effective `receive_documents` SHALL be able to open the client's documents. `vitally_client_documents(p_case_id)` SHALL return only: the case's id, revision, client number, name and stage; whether the client has an account; each open document request's id, title and message; and each received document's name, its request's title and when it was received. For a case that is not a submitted case of this season it SHALL answer `NOT_FOUND`.
+From a result, a person with effective `receive_documents` SHALL be able to open the client's documents. `vitally_client_documents(p_case_id)` SHALL return only: the case's id, revision, client number, name, stage and, on a Hold, the stage it came from; whether the client has an account; each open document request's id, title and message; and each received document's name, its request's title and when it was received. For a case that is not a submitted case of this season it SHALL answer `NOT_FOUND`.
 
 For each open request the page SHALL offer **Record document received** when the client has no account and the stage allows it, and otherwise SHALL say why not. Recording SHALL use the action the office uses today, SHALL show the updated list, and SHALL NOT open the case.
 

@@ -261,6 +261,32 @@ A case that does not exist for this person any more (deleted, of a past season, 
 - **WHEN** a volunteer opens a case from the Work board that was reassigned a moment before
 - **THEN** the Work board shows with "You can't open this case any more. It may have been given to someone else.", and no Try again
 
+### Requirement: The Overview starts with the next step and states each fact once
+A volunteer's Overview SHALL show "Your next step" first. One "Case details" card SHALL then hold the intake checks, when the case was updated, the return version, who prepared it, the preparation milestones and the review. It SHALL show only what has happened; a case waiting for a reviewer SHALL say so, and that it can't be someone who prepared the return. Every review attempt, questionnaire, correction and Download Exit Form SHALL show once it exists. The office's Overview SHALL keep every office panel. While a return is being prepared, the volunteer's Overview SHALL say that it is prepared in TaxSlayer.
+
+#### Scenario: A case nobody has started
+- **WHEN** a site coordinator without effective `admin` opens an unclaimed case
+- **THEN** Case details names no preparation version, no milestone and no review
+
+#### Scenario: Two review attempts
+- **WHEN** a case was sent back once and then approved
+- **THEN** both attempts show with their questionnaires, and Download Exit Form shows on the approved one
+
+### Requirement: Each document is one row with its status as a menu
+The document checklist SHALL show each document as one row, with whose it is under its name. For a person who may set documents, the next step SHALL stay a visible button: Mark received, then Mark verified. The status SHALL be a menu holding the row's other actions, including undo and Move, and each refused action SHALL keep its reason. For anyone else the status SHALL be plain text. The list SHALL mark a document only when it is maybe needed, optional or moved up by the office. "Asked by" and the reported time SHALL stay.
+
+#### Scenario: Receiving a document
+- **WHEN** a preparer presses Mark received on a row
+- **THEN** its status reads Received, its visible button reads Mark verified, and focus stays on the row
+
+#### Scenario: Undoing
+- **WHEN** they open that row's status menu
+- **THEN** it offers the step back
+
+#### Scenario: Someone who may not set documents
+- **WHEN** a volunteer who holds the case's help request, and neither prepares nor reviews it, opens its Documents tab
+- **THEN** each status is text and no menu shows
+
 ## REMOVED Requirements
 
 ### Requirement: Staff see every case except a client's private draft
