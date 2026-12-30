@@ -340,7 +340,8 @@ stage](#who-can-change-a-case-at-each-stage).
 | `case_labels` | Nothing | Every label of the workspace (051) |
 | `case_label_links` | Nothing | On visible cases (051) |
 | `contact_attempts` | Nothing | On visible cases (empty) |
-| `preparer_questionnaires`, `reviewer_questionnaires` | Nothing | On visible cases |
+| `preparer_questionnaires`, `reviewer_questionnaires`, `preparer_shaded_fields` | Nothing | On visible cases |
+| `filing_attempts`, `filing_returns`, `filing_notes`, `return_to_signing_exit_forms` | Nothing | On visible cases |
 | `assistance_items` | Nothing | Someone who sees every case: all of them, except on a client's unsubmitted draft. Anyone else: only the items assigned to them (078); the open ones come from `vitally_open_help_requests` |
 | `case_access_signals` | Nothing | Cleared staff: the signals for everyone and those for themselves (077) |
 | `people` | Nothing | Everyone in the workspace, except a volunteer with no sign-in and no capabilities, whom only an admin reads (044) |
@@ -435,8 +436,8 @@ updated.
 ### The five reads
 
 What a person gets of cases they can't open (077). Each builds its answer from named fields, never
-from a row, and none has the Application ID. None writes or keeps a receipt. Each refuses, in this order, a paused workspace, an uncleared caller,
-a client, and a caller without the capability.
+from a row, and none has the Application ID. None writes or keeps a receipt. Each refuses, in this order, a paused workspace, a client,
+an uncleared caller, and a caller without the capability.
 
 | Function | Who | What it answers |
 | --- | --- | --- |

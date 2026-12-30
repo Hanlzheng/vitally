@@ -104,7 +104,7 @@ import { screeningCheckKeys } from "../src/case-actions.mjs";
 import { layoutRemarks } from "../src/exit-form-remarks.mjs";
 import { FORM_FONTS } from "../src/form-fonts.mjs";
 import { cardsFor } from "../src/document-cards.mjs";
-import { CASE_LOST, CHASE_LOST } from "../src/case-visibility.mjs";
+import { CASE_LOST, CHASE_LOST, CLAIM_LOST } from "../src/case-visibility.mjs";
 import { CONTACT_NOT_SHOWN } from "../src/staff-views.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
 import { todayIso } from "../src/questionnaires.mjs";
@@ -2920,7 +2920,6 @@ async function runPermutation(t, roles) {
         // The same check inside one window, where it can fail: the person
         // changes there. An admin — the only kind of account offered Edit on
         // the Preparer's entry — opens Edit in a window of its own and signs
-        // the Preparer's entry — opens Edit in a window of its own and signs
         // out, and the coordinator signs in in that window through the real
         // form: the open form went with the sign-out, and the coordinator gets
         // no Edit (#134). Supabase's sign-out ends every session of the
@@ -4492,39 +4491,59 @@ async function runPermutation(t, roles) {
     storyWindows.clientB = clientB;
     const draftWin = await openWindow(clientEngine);
 
-    await phase("two simultaneous claims leave exactly one owner", async () => {
+    await phase("simultaneous claims leave exactly one owner", async () => {
       const target = seeded.preparation_ready;
       // The Preparer and the Reviewer, who can also prepare, both have it on
-      // their own board as a case waiting for a preparer.
+      // their own board as a case waiting for a preparer. The coordinator, who
+      // sees every case and can prepare, has the unclaimed case itself open.
       await use("preparer");
-      const windows = [roleWins.preparer.page, roleWins.reviewer.page];
-      const names = ["the Preparer's window", "the Reviewer's window"];
+      const reader = roleWins.coordinator.page;
+      const windows = [roleWins.preparer.page, roleWins.reviewer.page, reader];
+      const READER = 2;
+      const names = ["the Preparer's window", "the Reviewer's window", "the coordinator's case page"];
       const claimants = [preparerId, reviewerId];
+      const claimantNames = [ROLE_NAMES.preparer, ROLE_NAMES.reviewer];
       const targetNumber = await clientNumberOf(target.id);
-      for (const page of windows) {
+      for (const page of windows.slice(0, READER)) {
         await openBoard(page, WORK_BOARD_HEADING);
         await findWaiting(page, target.id, targetNumber);
       }
+      await openBoard(reader, WORK_BOARD_HEADING);
+      await openCaseByReference(reader, target.reference);
+      // The case page's own button names no case; a row's does.
+      const ROW_CLAIM = `[data-case-action="CLAIM_PREPARATION"][data-case-id="${target.id}"]`;
+      const PAGE_CLAIM = '[data-case-action="CLAIM_PREPARATION"]:not([data-case-id])';
+      const claimButtons = [ROW_CLAIM, ROW_CLAIM, PAGE_CLAIM];
+      assert.equal(
+        (await reader.locator(PAGE_CLAIM).innerText({ timeout: RENDER_MS })).trim(),
+        "Claim preparation",
+        "the coordinator's page of an unclaimed case does not offer the claim",
+      );
+      // What each window is told when it loses: a volunteer's case is gone from
+      // their list; the coordinator still reads it, so theirs is a conflict.
+      const PAGE_CLAIM_REFUSED = "Someone else changed this case. The newest version is shown — check it and try again.";
+      const refusals = [CLAIM_LOST, CLAIM_LOST, PAGE_CLAIM_REFUSED];
       const before = await caseById(fixture, target.id);
       assert.equal(before.stage, "preparation_ready");
       assert.equal(before.preparer_id, null);
       // What the winner's own reply draws, as the recorder writes it.
       const CLAIMED = "toast: This case is yours to prepare.";
-      // One look at a window: whether it shows a refusal, the Preparer row or
-      // the row to claim now, and what it recorded since its mark.
+      // One look at a window: the refusals it shows, the preparer its case page
+      // names (the winner's says You) and whether the row to claim is gone, now,
+      // and what it recorded since its mark.
       const look = (page, from) =>
         page.evaluate(
-          ({ from, refusal, preparer, claim }) => {
+          ({ from, refusal, claim }) => {
             const refuses = new RegExp(refusal.source, refusal.flags);
             return {
-              refusalOnScreen: [...document.querySelectorAll('[role="alert"]')].some((node) =>
-                refuses.test(node.innerText.replace(/\s+/g, " ").trim()),
-              ),
-              preparerShown: [...document.querySelectorAll(".staff-header .case-person")].some(
-                (row) =>
-                  row.querySelector("span")?.textContent.trim() === "Preparer" &&
-                  row.querySelector("b")?.textContent.trim() === preparer,
-              ),
+              refusalsOnScreen: [...document.querySelectorAll('[role="alert"]')]
+                .map((node) => node.innerText.replace(/\s+/g, " ").trim())
+                .filter((text) => refuses.test(text)),
+              preparerShown:
+                [...document.querySelectorAll(".staff-header .case-person")]
+                  .find((row) => row.querySelector("span")?.textContent.trim() === "Preparer")
+                  ?.querySelector("b")
+                  ?.textContent.trim() ?? null,
               rowGone: Boolean(document.querySelector(".staff-board")) && !document.querySelector(claim),
               since: (window.__vitallyAlerts ?? []).slice(from),
             };
@@ -4532,9 +4551,7 @@ async function runPermutation(t, roles) {
           {
             from,
             refusal: { source: REFUSAL_NOTICE.source, flags: REFUSAL_NOTICE.flags },
-            // The winner's window says You.
-            preparer: "You",
-            claim: `[data-case-action="CLAIM_PREPARATION"][data-case-id="${target.id}"]`,
+            claim: ROW_CLAIM,
           },
         );
       // The recorder writes words each time they appear, and words still on
@@ -4549,16 +4566,34 @@ async function runPermutation(t, roles) {
           undefined,
           RENDER_MS,
         );
-        assert.equal(
-          (await look(page, 0)).refusalOnScreen,
-          false,
+        assert.deepEqual(
+          (await look(page, 0)).refusalsOnScreen,
+          [],
           `${names[index]} already shows a refusal before the claims: ${await alertText(page)}`,
         );
       }
       const mark = await Promise.all(
         windows.map(async (page) => ((await readAlerts(page)) ?? []).length),
       );
-      // Both presses are dispatched on the controls themselves, with no
+      // The coordinator's claim is held on its way out until the database has an
+      // owner, so it is always the one that comes too late, and what a refused
+      // case page says is checked in every run. The two rows still race.
+      const CLAIM_CALL = "**/rest/v1/rpc/vitally_apply_action";
+      let letGo;
+      const ownerKnown = new Promise((resolve) => {
+        letGo = resolve;
+      });
+      let heldClaims = 0;
+      const holdClaim = async (route) => {
+        const sent = route.request().postData() ?? "";
+        if (sent.includes("CLAIM_PREPARATION") && sent.includes(target.id)) {
+          heldClaims += 1;
+          await ownerKnown;
+        }
+        await route.continue();
+      };
+      await reader.route(CLAIM_CALL, holdClaim);
+      // The presses are dispatched on the controls themselves, with no
       // actionability wait in between: the winner's own change removes the
       // loser's button within a few tens of milliseconds, and waiting for a
       // control to settle would make this a sequence rather than a race. Each
@@ -4566,38 +4601,51 @@ async function runPermutation(t, roles) {
       // whether it found a live button to press.
       for (const page of windows) await waitForQuiet(page);
       const fired = await Promise.all(
-        windows.map((page) =>
-          page.evaluate((id) => {
-            const button = document.querySelector(`[data-case-action="CLAIM_PREPARATION"][data-case-id="${id}"]`);
+        windows.map((page, index) =>
+          page.evaluate((selector) => {
+            const button = document.querySelector(selector);
             if (!button || button.disabled) return false;
             button.click();
             return true;
-          }, target.id),
+          }, claimButtons[index]),
         ),
       );
       assert.deepEqual(
         fired,
-        [true, true],
-        "both windows must press their own claim for this to be a race",
+        [true, true, true],
+        "every window must press its own claim for this to be a race",
       );
+      const ownedBy = Date.now() + ARRIVAL_MS;
+      let owner = null;
+      while (!(owner && heldClaims) && Date.now() < ownedBy) {
+        owner = (await caseById(fixture, target.id)).preparer_id;
+        if (!(owner && heldClaims)) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      letGo();
+      assert.ok(owner, `neither row's claim landed within ${ARRIVAL_MS}ms`);
+      assert.equal(heldClaims, 1, "the coordinator's page did not send its claim once");
       // Each window's own reply is waited for, not only the screens. The
       // winner's change can take the loser's row away before the loser's reply
       // is drawn, and the loser's refusal stays on screen through those
       // re-reads (the controller leaves `state.error` alone for another
       // window's change), so it is read on screen as well as in the recorder.
       //
-      // Settled when the winner's window shows the Preparer row, the loser's is
-      // on its board with no such case to claim, exactly one shows a refusal,
-      // that one recorded it since the mark, and the other recorded its own
-      // claim toast since the mark. A refusal that never comes, or comes in
-      // both, never settles.
+      // Settled when the winner's window names them as the preparer, the losing
+      // row's is on its board with no such case to claim, the coordinator's
+      // still shows the case and names the winner, each of those two shows its
+      // own refusal and recorded it since the mark, and the winner recorded the
+      // claim toast. A refusal that never comes, comes in other words, or comes
+      // to the winner too, never settles.
+      const told = (view, index) =>
+        view.refusalsOnScreen.some((text) => text.includes(refusals[index])) &&
+        view.since.some((line) => line.includes(refusals[index]));
       const settledOn = (looks) => {
-        const refusing = looks.flatMap((view, index) => (view.refusalOnScreen ? [index] : []));
-        if (refusing.length !== 1) return null;
-        const [loser] = refusing;
-        const winner = 1 - loser;
-        if (!looks[winner].preparerShown || !looks[loser].rowGone) return null;
-        if (!looks[loser].since.some((line) => REFUSAL_NOTICE.test(line))) return null;
+        const winner = claimants.indexOf(owner);
+        const loser = 1 - winner;
+        if (winner < 0 || looks[winner].refusalsOnScreen.length) return null;
+        if (!told(looks[loser], loser) || !told(looks[READER], READER)) return null;
+        if (looks[winner].preparerShown !== "You" || !looks[loser].rowGone) return null;
+        if (looks[READER].preparerShown !== claimantNames[winner]) return null;
         if (!looks[winner].since.includes(CLAIMED)) return null;
         return { loser, winner };
       };
@@ -4614,7 +4662,7 @@ async function runPermutation(t, roles) {
         receipts: await receiptCount(fixture, target.id, "CLAIM_PREPARATION"),
         participants: await participantCount(fixture, target.id),
       };
-      // Both windows' whole records and what they show, for any failure below.
+      // Every window's whole record and what it shows, for any failure below.
       const report = async () =>
         JSON.stringify(
           await Promise.all(
@@ -4630,23 +4678,37 @@ async function runPermutation(t, roles) {
         );
       if (!outcome)
         assert.fail(
-          `after ${ARRIVAL_MS}ms, the two windows never settled as one refused and one told the case is theirs, ` +
-            `the winner on the case and the loser on a board without it. The database counted ${JSON.stringify(counts)}. The windows: ${await report()}`,
+          `after ${ARRIVAL_MS}ms, the windows never settled as one told the case is theirs and two refused in their own words, ` +
+            `the losing row off its board and the coordinator's page naming the winner. The database counted ${JSON.stringify(counts)}. The windows: ${await report()}`,
         );
       assert.deepEqual(counts, { events: 1, receipts: 1, participants: 1 });
       const { loser, winner } = outcome;
       // The winner was not refused: nothing recorded since its mark, and
       // nothing on screen now.
       const winnerNow = await look(windows[winner], mark[winner]);
-      if (winnerNow.refusalOnScreen || winnerNow.since.some((line) => REFUSAL_NOTICE.test(line)))
+      if (winnerNow.refusalsOnScreen.length || winnerNow.since.some((line) => REFUSAL_NOTICE.test(line)))
         assert.fail(`${names[winner]} won the claim and was refused as well. The windows: ${await report()}`);
-      const stillShowing = await Promise.all(windows.map((page) => alertText(page)));
+      // Neither loser was told anything else, and the coordinator's page, still
+      // open on the case, no longer offers the claim.
+      const saw = await Promise.all(
+        [loser, READER].map(async (index) =>
+          (await look(windows[index], mark[index])).since.filter((line) => REFUSAL_NOTICE.test(line)),
+        ),
+      );
+      for (const [at, index] of [loser, READER].entries())
+        assert.deepEqual(
+          saw[at].filter((line) => !line.includes(refusals[index])),
+          [],
+          `${names[index]} was also refused in other words`,
+        );
+      assert.equal(await reader.locator(PAGE_CLAIM).count(), 0, "the coordinator's page still offers the lost claim");
+      await reader.unroute(CLAIM_CALL, holdClaim);
       evidence.regressions.simultaneousClaims = {
         ...counts,
         winner: names[winner],
-        loserSaw: looks[loser].since.find((line) => REFUSAL_NOTICE.test(line)).slice(0, 140),
-        refusalStillOnScreen:
-          stillShowing.filter((text) => REFUSAL_NOTICE.test(text ?? "")).length === 1,
+        loserSaw: saw[0][0].slice(0, 140),
+        casePageSaw: saw[1][0].slice(0, 140),
+        casePageNames: looks[READER].preparerShown,
       };
       assert.equal((await caseById(fixture, target.id)).preparer_id, claimants[winner], "the case is somebody else's than the window told");
       // The case is no longer the loser's to find.
@@ -13441,7 +13503,8 @@ test(
 // case to open. One case's read is held, or refused, so that each step sees
 // the page before the answer. While a read is held, the steps press and wait on
 // the page itself: waitForQuiet, and every helper that uses it, would wait for
-// the held read. Fictional people only.
+// the held read. Step 11 claims a case from its own page, which only somebody
+// who sees every case can do. Fictional people only.
 test(
   "a case page asks before dropping a half-typed note",
   { timeout: 300_000 },
@@ -13580,7 +13643,7 @@ test(
       const { reference, stage, preparer_id: preparerId } = await caseById(fixture, caseId);
       assert.equal(stage, "review_ready", "the case Mara opens");
       assert.notEqual(preparerId, mara.personId, "Mara prepared the case");
-      // Two cases nobody has claimed, for steps 6 to 10.
+      // Two cases nobody has claimed, for steps 6 to 11.
       const firstId = await db.readyCase();
       const secondId = await db.readyCase();
       const { reference: firstRef } = await caseById(fixture, firstId);
@@ -13888,6 +13951,23 @@ test(
       assert.equal(untouched.stage, "preparation_ready", "the opened case's stage");
       await claim.unroute();
       step("10 claimed the row's case");
+
+      // 11. Claim preparation on the open case's own page, for somebody who
+      //     sees every case: the case is Mara's and the page stays on it.
+      const pageClaim = page.locator('[data-case-action="CLAIM_PREPARATION"]:not([data-case-id])');
+      assert.equal((await pageClaim.innerText({ timeout: RENDER_MS })).trim(), "Claim preparation", "the case page's claim");
+      await clickCaseAction(page, "CLAIM_PREPARATION", { attributes: ":not([data-case-id])" });
+      await waitFor(page, "Mara as the preparer", HAS_DETAIL, { label: "Preparer", value: "You" }, ARRIVAL_MS);
+      await waitForQuiet(page);
+      assert.equal(await shownReference(page), secondRef, "the case on the page after its own claim");
+      assert.equal(await pageClaim.count(), 0, "the claimed case's page still offers the claim");
+      const own = await caseById(fixture, secondId);
+      assert.deepEqual(
+        { stage: own.stage, preparer: own.preparer_id },
+        { stage: "preparing", preparer: mara.personId },
+        "the case after the claim on its page",
+      );
+      step("11 claimed on the case page");
 
       // The page threw nothing. The console may hold refused or failed
       // requests, as step 9's reads are, and nothing else.

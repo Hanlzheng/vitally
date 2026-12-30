@@ -971,7 +971,10 @@ privileged test cleanup against the classroom project.**
 
    `VITALLY_ADMIN_DATABASE_URL` is that same Session pooler URL with its password and
    `?sslmode=verify-full`; the transaction pooler (port 6543) is refused.
-2. **Apply the migrations:**
+2. **Apply the migrations.** Before you run this on a site that is already live, check whether 077 or
+   078 is still to be applied (the query below shows which are). If so, do not run this command yet:
+   it applies both at once, and the old site can't work with 078. Follow "Migrations 077 and 078"
+   below instead.
 
    ```sh
    NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
@@ -986,7 +989,8 @@ privileged test cleanup against the classroom project.**
    **Migrations 077 and 078: the site goes out between them.** 077 adds the reads the new site uses;
    078 narrows what volunteers read, which the old site can't work with. Do it outside site hours, in
    this order:
-   1. Apply up to 077. The old site does not use what it adds:
+   1. Before the merge, from a checkout of the change's branch (`main` does not have the files yet),
+      apply up to 077. The old site does not use what it adds:
 
       ```sh
       NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \

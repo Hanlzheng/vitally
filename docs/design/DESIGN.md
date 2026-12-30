@@ -358,7 +358,7 @@ The volunteer work board shows only three phases as tabs (Unclaimed, Preparation
 ### Access
 - **Admins:** every case, every detail, documents included.
 - **Volunteers:** every detail of cases they claimed, this season. An unclaimed case is a row to claim: number, name, languages, service and labels. It has no link, no phone and no answers until it is claimed.
-- **Intakers:** no case. They get the clients who owe documents, with a masked phone, and find any other client by name to record a document.
+- **Intakers:** no case, except the one they open while they hold a help request about it. They get the clients who owe documents, with a masked phone, and find any other client by name to record a document.
 - A preparer can never claim the review of a return they prepared.
 
 ### Waiting and aging
