@@ -35,8 +35,8 @@
 
 ## 6. Browser story and documentation
 
-- [ ] 6.1 Browser tests: the waiting list updates live, an open case closes after reassignment, an Intaker chases and records a document, a help request is claimed and resolved
-- [ ] 6.2 Update the developer guide, the setup guide (hosted order), the roadmap line, the demo script and the on-screen notes about names
+- [x] 6.1 Browser tests: the waiting list updates live, an open case closes after reassignment, an Intaker chases and records a document, a help request is claimed and resolved
+- [x] 6.2 Update the developer guide, the setup guide (hosted order), the roadmap line and the demo script (the on-screen notes about names stay as the specs word them)
 
 ## 7. Checks
 
