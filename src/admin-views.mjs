@@ -39,6 +39,7 @@ import {
   NO_LINKED_VOLUNTEER,
   UNKNOWN_PERSON,
   contactsPanel,
+  finishedNote,
   logContactForm,
   taskContacts,
   filingPanel,
@@ -1207,6 +1208,7 @@ export function renderAdminCase(caseRecord, ui = {}) {
       "Overview",
       [
         hint,
+        finishedNote(record, staffRights),
         origin,
         intakeChecksPanel(record, rights, view),
         draftForOffice ? continueInAddCase(record, rights) : "",

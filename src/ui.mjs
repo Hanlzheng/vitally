@@ -176,6 +176,19 @@ export function relativeDay(value, now = Date.now(), lang = "en") {
   return at.toLocaleDateString(localeOf(lang), { month: "short", day: "numeric" });
 }
 
+// How many calendar days something has waited, for the lists' waiting times.
+const calendarDay = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+export function waitingDays(value, now = Date.now()) {
+  const at = new Date(value ?? "");
+  if (Number.isNaN(at.getTime())) return null;
+  return Math.max(0, Math.round((calendarDay(new Date(now)) - calendarDay(at)) / 86_400_000));
+}
+export const waitingLabel = (days) =>
+  days === null || days === undefined ? "—" : days === 0 ? "Today" : days === 1 ? "1 day" : `${days} days`;
+// The same as a phrase: "Waiting 4 days".
+export const waitingSaid = (days) =>
+  days === null || days === undefined ? "—" : `Waiting ${days === 0 ? "since today" : waitingLabel(days)}`;
+
 // The ARIA tab pattern's keys: the arrows move one tab and wrap around, Home
 // and End jump to the ends. Anything else is not a tab key (null).
 export function nextTabIndex(key, at, count) {

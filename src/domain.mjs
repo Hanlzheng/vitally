@@ -412,12 +412,14 @@ export function describeStage(stage, lang = "en", record = null) {
 // The volunteer work board's three tabs (spec 2026-09-28, section 5), on
 // today's nine stages. Draft and received cases are the office's intake;
 // approved and closed cases are finished. Neither has a tab, and the board's
-// search is how a volunteer reaches them. Part 3 of the roadmap replaces the
+// search is how a volunteer reaches them. Preparation holds claimed cases, so
+// its name doesn't say that they wait (limit-case-visibility, D10); All cases'
+// menu keeps its phase names. Part 3 of the roadmap replaces the
 // stage list, and with it this mapping.
 export const BOARD_TABS = Object.freeze([
   ["available", "Unclaimed"],
-  ["preparation", "Waiting for preparation"],
-  ["review", "Waiting for review"],
+  ["preparation", "Preparation"],
+  ["review", "Review"],
 ]);
 
 export function phaseTab(record) {

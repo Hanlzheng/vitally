@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { caseLink, caseName, nameMatches } from "../src/case-names.mjs";
+import { caseLink, caseName, caseText, nameMatches } from "../src/case-names.mjs";
 
 const named = (first, last) => ({ id: "c1", reference: "VT-AAAA-1111", clientNumber: 1044, answers: { tp_first_name: first, tp_last_name: last } });
 
@@ -21,6 +21,15 @@ test("caseLink is the client number, then the name as the link; the Application 
   );
   // A draft has no number yet, and may have no name.
   assert.match(caseLink({ id: "d", reference: "VT-D", clientNumber: null }), /No number yet<\/span><button[^>]*>No name yet<\/button>/);
+});
+
+test("caseText is the same number and name with nothing to press", () => {
+  assert.equal(
+    caseText(named("Wei", "Chen")),
+    '<span class="client-number">#1044</span><span class="board-client-name">Wei Chen</span>',
+  );
+  assert.match(caseText({ id: "d", clientNumber: 7, answers: {} }), /<span class="board-client-name">No name yet<\/span>/);
+  assert.doesNotMatch(caseText(named("<img>", "Chen")), /<img>|<button|data-|VT-/);
 });
 
 test("caseLink escapes the name, the id and the reference", () => {

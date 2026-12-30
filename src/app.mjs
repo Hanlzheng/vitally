@@ -2463,6 +2463,14 @@ if (!config?.configured) {
     }
     draftOffers.drop();
     showDraftLink();
+    // As the drafts' (`left` in viewDraft): the case was lost, or the person
+    // signed out or stopped being staff, while the form was made or its tab waited.
+    const left = () => {
+      const now = controller.getState();
+      if (by === signedInUserId() && isStaffWindow(now.principal) && !caseTaken(now, record.id)) return false;
+      if (tab && !tab.closed) tab.close();
+      return true;
+    };
     const waiting = waitingTab(tab, "exit-form", (mb) =>
       `Preparing the Exit Form… This device is downloading fonts for the first time (about ${mb} MB). On slow Wi-Fi this can take a few minutes.`,
     );
@@ -2477,10 +2485,7 @@ if (!config?.configured) {
       const bytes = await buildExitFormPdf({
         PDFLib, fontkit: PDFLib.fontkit, formBytes, labelFont, fontFiles, marks: withBlanks(marks, blanks),
       });
-      if (by !== signedInUserId() || !isStaffWindow(controller.getState().principal)) {
-        if (tab && !tab.closed) tab.close();
-        return;
-      }
+      if (left()) return;
       // Made when the form is opened or offered, and revoked a minute on.
       const formUrl = () => {
         const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
@@ -2492,8 +2497,7 @@ if (!config?.configured) {
       };
       // The tab can wait for hours: a press in it counts only for whoever asked.
       const ifStillBy = (press) => () => {
-        if (by !== signedInUserId() || !isStaffWindow(controller.getState().principal)) tab.close();
-        else press();
+        if (!left()) press();
       };
       const askInTab = () =>
         writeTab(tab, blanksText(blanks), "exit-form", [
@@ -2511,8 +2515,8 @@ if (!config?.configured) {
       controller.clearError("DRAFT");
     } catch {
       waiting.done();
+      if (left()) return;
       if (tab && !tab.closed) writeTab(tab, "The Exit Form could not be made. Close this tab and try again.", "exit-form");
-      if (by !== signedInUserId()) return;
       controller.noteLocalFailure(
         { code: "DRAFT", message: "The Exit Form could not be made. Try again." },
         () => viewExitForm(reviewId, by),

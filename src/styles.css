@@ -2840,17 +2840,16 @@ textarea::placeholder {
   background: var(--vt-primary-soft);
   font-size: 12px;
 }
-/* When the tabs' full names don't fit on one line (about 560 px: a phone, or a
-   narrow window with the sidebar open), "Waiting for" is clipped and they read
-   "Preparation" and "Review", so the last tab is not off-screen (issue 147).
-   The container is the tabs' own box and not the board: see the work board's
-   block below. */
+/* Where the three tabs and their counts don't fit on one line at full size (a
+   phone), they are smaller and share the width, so the last tab is not
+   off-screen (issue 147). The container is the tabs' own box and not the board:
+   see the work board's block below. */
 .board-tabs-box {
-  flex: 1 1 570px;
+  flex: 1 1 460px;
   min-width: 0;
   container: board-tabs / inline-size;
 }
-@container board-tabs (max-width: 569px) {
+@container board-tabs (max-width: 459px) {
   .board-tabs {
     justify-content: space-between;
     gap: 8px;
@@ -2866,21 +2865,6 @@ textarea::placeholder {
   }
   .board-tabs .btn.tab:focus-visible {
     outline-offset: 1px;
-  }
-  .board-tabs .tab-lead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .board-tabs .tab-name {
-    display: inline-block;
-  }
-  .board-tabs .tab-name::first-letter {
-    text-transform: uppercase;
   }
   .board-tabs .tab-count {
     white-space: nowrap;
@@ -2949,6 +2933,11 @@ textarea::placeholder {
 }
 .board-table .board-reference {
   color: var(--vt-primary);
+}
+/* The client's name on a row that can't be opened (a case that only waits). */
+.board-client-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .board-table .board-actions {
   display: table-cell;
@@ -4066,6 +4055,9 @@ textarea::placeholder {
     min-height: var(--vt-tap);
     margin: 0;
     padding: 8px 0;
+  }
+  .case-list .board-client-name {
+    padding: 8px 0 4px;
   }
   .case-list .case-row .case-meta {
     order: 1;

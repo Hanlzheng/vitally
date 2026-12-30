@@ -12,6 +12,7 @@ import {
   waitingRecord,
 } from "../src/case-visibility.mjs";
 import { staffScreen } from "../src/views.mjs";
+import { renderStaffBoard } from "../src/staff-views.mjs";
 
 // OpenSpec change limit-case-visibility (#162): who sees every case, and the
 // records made from the read functions' answers.
@@ -179,4 +180,64 @@ test("a case is taken when its person can't open it any more, not when they went
   assert.equal(caseTaken(at({ principal: principal([], { cleared: false }), cases: [], lists: { cases: "loading" }, savedCase: null }), "a"), true, "not cleared any more");
   assert.equal(caseTaken(at({ principal: { access: "applicant" }, cases: [], savedCase: null }), "a"), false, "a client's own application");
   assert.equal(caseTaken(at({ cases: [] }), null), false, "no case yet");
+});
+
+const boardPage = (capabilities, { clearance = {}, ...extra } = {}) =>
+  staffScreen({
+    principal: principal(capabilities, clearance),
+    screen: "staff",
+    workspaceSide: "cases",
+    people: [{ id: "person-me", name: "Alex", capabilities }, { id: "person-2", name: "Morgan", capabilities: ["review"] }],
+    cases: [],
+    assistance: [],
+    documentsWaiting: [],
+    lists: { cases: "ready", assistance: "ready" },
+    boardFilters: {},
+    openPanels: [],
+    ...extra,
+  });
+
+test("a Greeter's Work board page is a note, with no tabs, search or filters", () => {
+  for (const extra of [{}, { lists: { cases: "loading", assistance: "loading" } }, { boardFilters: { search: "chen" } }]) {
+    const page = boardPage([], extra);
+    assert.match(page, /<h1>Work board<\/h1>/);
+    assert.match(page, /You don&#39;t work on client cases in ViTally, so none are listed here\. Your schedule and updates are in the menu\./);
+    assert.doesNotMatch(page, /board-tabs|board-search|filter-menus|Showing|Search results|Loading cases/);
+  }
+  // Nobody with a side gets it, the people read or not; nor does a site coordinator with no role.
+  for (const page of [
+    boardPage(["prepare"]),
+    boardPage(["review"], { people: [] }),
+    boardPage([], { clearance: { isSiteCoordinator: true } }),
+  ]) {
+    assert.match(page, /class="board-tabs"/);
+    assert.doesNotMatch(page, /You don&#39;t work on client cases/);
+  }
+});
+
+test("a volunteer gets their own board; an admin or site coordinator who prepares gets the whole one", () => {
+  const cases = [
+    { id: "a", reference: "VT-AAAA-0001", clientNumber: 1, stage: "preparing", revision: 1, preparerId: "person-me", answers: {}, updatedAt: "2026-12-20T15:00:00Z", phone: "2155550123" },
+    { id: "b", reference: "VT-AAAA-0002", clientNumber: 2, stage: "preparing", revision: 1, preparerId: "person-2", answers: {}, updatedAt: "2026-12-20T15:00:00Z", phone: "2155550124" },
+  ];
+  const boardFilters = { status: "preparation" };
+  const own = boardPage(["prepare"], { cases, boardFilters });
+  assert.match(own, /To find a finished case, search by name or client number\./);
+  assert.doesNotMatch(own, /menu-filter-assignment|VT-AAAA-0002/);
+  for (const [capabilities, clearance] of [
+    [["prepare", "admin"], {}],
+    [["prepare"], { isSiteCoordinator: true }],
+  ]) {
+    const person = { id: "person-me", name: "Alex", capabilities };
+    const page = boardPage(capabilities, { clearance, cases, boardFilters });
+    const names = { a: "Alex", b: "Morgan" };
+    const whole = renderStaffBoard(
+      cases.map((record) => ({ ...record, preparerName: names[record.id], reviewerName: null })),
+      [person],
+      { person, filters: boardFilters },
+    );
+    assert.ok(page.includes(whole), capabilities.join());
+    assert.match(page, /menu-filter-assignment/);
+    assert.match(page, /VT-AAAA-0002/);
+  }
 });

@@ -37,10 +37,12 @@ import {
   logContactForm,
   mayEditContact,
   CORRECTIONS_READ_ONLY,
+  renderNoBoard,
   taskContacts,
   outcomeGroup,
   shadedPanel,
 } from "../src/staff-views.mjs";
+import { FINISHED_READ_ONLY, waitingRecord } from "../src/case-visibility.mjs";
 import { groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
 import { exitFormFrom } from "../src/questionnaires.mjs";
 import { renderAdminCase } from "../src/admin-views.mjs";
@@ -422,11 +424,11 @@ test("the board draws tabs with counts, a search box and one table", () => {
   const now = new Date(2026, 8, 14, 12, 0).getTime();
   const html = board({ person: ALEX, filters: { status: "review" }, now });
   // Tabs keep the filter hook and say how many each holds.
-  for (const [value, count] of [["available", 1], ["preparation", 1], ["review", 2]])
+  for (const [value, label, count] of [["available", "Unclaimed", 1], ["preparation", "Preparation", 1], ["review", "Review", 2]])
     assert.match(
       html,
       new RegExp(
-        `data-action="set-board-filter" data-filter="status" data-value="${value}" aria-pressed="${value === "review"}"[^>]*>(?:[^<]|</?span(?: class="tab-(?:label|lead|name)")?>)*<span class="tab-count">${count}</span>`,
+        `data-action="set-board-filter" data-filter="status" data-value="${value}" aria-pressed="${value === "review"}"[^>]*>${label} <span class="tab-count">${count}</span>`,
       ),
     );
   assert.match(html, /Showing 2 of 5 cases/);
@@ -481,7 +483,7 @@ test("search results replace the tab, and empty states say what to do", () => {
   assert.match(found, /<h2>Search results<\/h2>/);
   assert.match(found, /Showing 1 of 5 cases/);
   assert.ok(shows(found, "VT-EEEE-5555"), "a closed case is reachable by search");
-  assert.match(found, /aria-pressed="false"[^>]*><span class="tab-label"><span class="tab-lead">Waiting for <\/span><span class="tab-name">review<\/span>/);
+  assert.match(found, /aria-pressed="false"[^>]*>Review <span/);
   assert.match(found, /data-action="set-board-filter" data-filter="search" data-value=""/);
 
   const none = board({ person: ALEX, filters: { search: "ZZZZ" } });
@@ -4259,4 +4261,202 @@ test("a corrected case keeps the preparation tab and is not the reviewer's revie
   assert.match(html, /VT-AAAA-1111/);
   assert.doesNotMatch(html, /CLAIM_REVIEW/);
   assert.doesNotMatch(nextStep(record, rights), /CLAIM_REVIEW/);
+});
+
+// ---------------------------------------------------------------------------
+// A volunteer's own board, and finished cases (change limit-case-visibility)
+// ---------------------------------------------------------------------------
+
+const KIM = { id: "kim", name: "Kim", capabilities: ["prepare", "review"] };
+const WAIT_NOW = new Date(2026, 11, 24, 12, 0).getTime();
+const waiting = (over = {}) =>
+  decorateStaffCase(
+    waitingRecord({
+      caseId: "wait-1",
+      revision: 7,
+      queue: "preparation",
+      clientNumber: 1044,
+      answers: { tp_first_name: "Wei", tp_last_name: "Chen", language: "Cantonese", service: "Same-day" },
+      labels: [CITY],
+      waitingSince: new Date(2026, 11, 20, 9, 0).toISOString(),
+      ...over,
+    }),
+    PEOPLE,
+  );
+const waitingReview = (over = {}) => waiting({ caseId: "wait-2", queue: "review", clientNumber: 1045, preparerName: "Alex Chen", ...over });
+const ownBoard = (cases, ui = {}) =>
+  renderStaffBoard(cases, PEOPLE, { person: KIM, ownOnly: true, currentSeason: 2026, now: WAIT_NOW, ...ui });
+const rowsOf = (html) => html.split('<tr class="board-row').slice(1).map((row) => row.split("</tr>")[0]);
+
+test("a waiting row is text with Claim: no link, Open, phone or reference", () => {
+  const html = ownBoard([waiting(), waitingReview()]);
+  assert.equal(rowsOf(html).length, 1);
+  const [row] = rowsOf(html);
+  assert.match(row, /<span class="client-number">#1044<\/span><span class="board-client-name">Wei Chen<\/span>/);
+  assert.match(row, /Cantonese/);
+  assert.match(row, />Same-day</);
+  assert.match(row, /City Tax/);
+  assert.match(row, /data-label="Updated">Waiting 4 days<\/td>/);
+  assert.match(row, /<button type="button" class="btn primary" data-case-action="CLAIM_PREPARATION" data-case-id="wait-1" data-revision="7" >/);
+  assert.equal(row.match(/<button/g).length, 1, "Claim is the only button");
+  assert.doesNotMatch(row, /open-case|phone-mask|data-reference|undefined/);
+  assert.match(ownBoard([waiting()], { busy: true }), /data-revision="7" disabled>/);
+});
+
+test("a waiting row in the review queue names its preparer", () => {
+  const [row] = rowsOf(ownBoard([waiting(), waitingReview()], { filters: { status: "review" } }));
+  assert.match(row, /data-label="Preparer">Alex Chen<\/td>/);
+  assert.match(row, /data-label="Reviewer"><span class="unassigned">Unassigned<\/span>/);
+  assert.match(row, /data-label="Phone">—<\/td>/);
+  assert.match(row, /data-case-action="CLAIM_REVIEW" data-case-id="wait-2" data-revision="7"/);
+  assert.doesNotMatch(row, /open-case|phone-mask|CLAIM_PREPARATION/);
+});
+
+test("a waiting row the person can't claim says why, and offers no Open", () => {
+  for (const person of [ALEX, null]) {
+    const [row] = rowsOf(ownBoard([waitingReview()], { person, filters: { status: "review" } }));
+    assert.match(row, /staff-reason/);
+    assert.doesNotMatch(row, /<button/);
+  }
+});
+
+test("how long a waiting case has waited is in words", () => {
+  const said = (waitingSince) => /data-label="Updated">(.*?)<\/td>/.exec(ownBoard([waiting({ waitingSince })]))[1];
+  assert.equal(said(new Date(2026, 11, 24, 9, 0).toISOString()), "Waiting since today");
+  assert.equal(said(new Date(2026, 11, 23, 9, 0).toISOString()), "Waiting 1 day");
+  assert.equal(said(null), "—");
+});
+
+const OWN = boardCase({ id: "own-1", reference: "VT-OWNN-0001", clientNumber: 1041, season: 2026, stage: "preparing", preparerId: "kim", answers: { tp_first_name: "Lena", tp_last_name: "Ortiz" }, phone: "2155550123" });
+const FINISHED = [
+  boardCase({ id: "done-1", reference: "VT-DONE-0001", clientNumber: 1031, season: 2026, stage: "accepted", preparerId: "kim", answers: { tp_first_name: "José", tp_last_name: "García" } }),
+  boardCase({ id: "done-2", reference: "VT-DONE-0002", clientNumber: 1032, season: 2026, stage: "closed", preparerId: "alex", reviewerId: "kim", answers: { tp_first_name: "Mina", tp_last_name: "García" } }),
+];
+// Someone else's case that Kim holds a help request on.
+const HELPED = boardCase({ id: "help-1", reference: "VT-HELP-0001", clientNumber: 1051, season: 2026, stage: "preparing", preparerId: "alex", helpingPersonId: "kim", answers: { tp_first_name: "Rosa", tp_last_name: "Diaz" }, phone: "2155550177" });
+
+test("a volunteer's board lists and counts their own and waiting cases, with no Whose cases menu", () => {
+  const cases = [OWN, HELPED, ...FINISHED, waiting(), waitingReview()];
+  // Mine, kept from a board that had the menu, narrows nothing here.
+  for (const assignment of ["anyone", "mine"]) {
+    const at = (status) => ownBoard(cases, { filters: { status, assignment } });
+    const preparation = at("preparation");
+    assert.deepEqual([...preparation.matchAll(/class="tab-count">(\d+)</g)].map((m) => m[1]), ["1", "1", "1"]);
+    assert.equal(rowsOf(preparation).length, 1);
+    assert.match(preparation, /Lena Ortiz/);
+    assert.doesNotMatch(preparation, /Rosa Diaz|menu-filter-assignment|Whose cases/);
+    assert.match(preparation, /Showing 1 of 5 cases/);
+    assert.equal(rowsOf(at("review")).length, 1);
+    assert.doesNotMatch(at("review"), />Clear</);
+  }
+});
+
+test("a volunteer's board says how to find a finished case, and nothing about other people's", () => {
+  const html = ownBoard([OWN]);
+  assert.ok(
+    html.includes(
+      ">Names are shown so you can recognize returning clients. To find a finished case, search by name or client number. Phone numbers stay masked: on cases you work on, select a number to see it.</p>",
+    ),
+  );
+  assert.doesNotMatch(html, /closed cases are not on these tabs/);
+});
+
+test("a volunteer's search finds their finished cases, a waiting one by name or number, and a case they help with", () => {
+  const cases = [OWN, HELPED, ...FINISHED, waiting(), waitingReview()];
+  const found = (search) => {
+    const html = ownBoard(cases, { filters: { search } });
+    assert.match(html, /<h2>Search results<\/h2>/);
+    return rowsOf(html).map((row) => /class="client-number">#(\d+)</.exec(row)[1]);
+  };
+  assert.deepEqual(found("garc"), ["1031", "1032"]);
+  assert.deepEqual(found("1032"), ["1032"]);
+  assert.deepEqual(found("VT-DONE-0001"), ["1031"]);
+  assert.deepEqual(found("chen wei"), ["1044", "1045"]);
+  assert.deepEqual(found("#1044"), ["1044"]);
+  assert.deepEqual(found("VT-WAIT"), []);
+  assert.deepEqual(found("rosa"), ["1051"]);
+  assert.match(ownBoard(cases, { filters: { search: "garc" } }), /data-action="open-case" data-case-id="done-1"/);
+  // The phone of a case they help with follows the case page's rule.
+  assert.match(ownBoard(cases, { filters: { search: "rosa" } }), /class="phone-mask" id="board-phone-help-1"/);
+  assert.match(rowsOf(ownBoard(cases, { filters: { search: "#1044" } }))[0], /data-label="Phone">—<\/td>/);
+});
+
+test("a volunteer's filters cover their own and the waiting rows", () => {
+  const html = ownBoard([waiting(), waiting({ caseId: "wait-3", answers: { language: "Mandarin", service: "Online" } })], { openMenu: "filter-language" });
+  assert.equal(boardChoice(html, "language", "Mandarin"), 1);
+  assert.match(html, /id="menu-filter-service"/);
+});
+
+test("the board of someone who works on no case is one sentence", () => {
+  const html = renderNoBoard();
+  assert.ok(html.includes(escaped("You don't work on client cases in ViTally, so none are listed here. Your schedule and updates are in the menu.")));
+  assert.doesNotMatch(html, /<button|<input|<form|board-tabs|Showing/);
+});
+
+const finishedCase = (stage, over = {}) =>
+  correctingCase({
+    stage,
+    closingReason: stage === "closed" ? "withdrawn" : null,
+    reviews: [reviewRow({ status: "approved", decidedAt: "2026-10-18T12:00:00Z" })],
+    contacts: [contactEntry({ id: "c1", loggedByPersonId: "alex" }), contactEntry({ id: "c2", loggedByPersonId: "morgan" })],
+    ...withRequests,
+    ...over,
+  });
+
+test("a finished case is read-only for its preparer and its reviewer, and says so", () => {
+  for (const stage of ["accepted", "closed"])
+    for (const person of [ALEX, MORGAN]) {
+      const name = `${stage}, ${person.name}`;
+      const record = finishedCase(stage);
+      const rights = staffEligibility(record, person);
+      for (const key of ["editContact", "recordMaterials", "markDocumentCard", "moveDocumentCard"])
+        assert.deepEqual(rights[key], { allowed: false, reason: FINISHED_READ_ONLY }, `${name}: ${key}`);
+      for (const html of [
+        renderStaffCase(record, person, { ...leftOpen, openPanels: ["edit-contact", "contact-edit:c1", "contact-edit:c2"] }),
+        renderAdminCase(record, { ...leftOpen, person: { ...person, capabilities: [...person.capabilities, "assist", "receive_documents"] } }),
+      ]) {
+        assert.doesNotMatch(html, CHANGES_THE_CASE, name);
+        assert.doesNotMatch(html, /contact-edit-c2|<form(?! id="materials-form")/, name);
+        for (const box of html.match(/<input[^>]*name="received"[^>]*>/g)) assert.match(box, / disabled/);
+        const overview = html.slice(html.indexOf('id="case-panel-overview"'), html.indexOf('id="case-panel-intake"'));
+        assert.equal(overview.split(FINISHED_READ_ONLY).length - 1, 1, `${name}: once on the Overview`);
+        assert.ok(!html.includes(escaped(CORRECTIONS_READ_ONLY)), name);
+        assert.match(html, /class="phone-mask" id="contact-phone"/, name);
+        assert.equal(html.match(/data-action="copy-contact"/g).length, 2, "both contacts are listed");
+      }
+    }
+});
+
+test("a finished case stays the office's to work on, and keeps its page", () => {
+  const html = renderStaffCase(finishedCase("accepted"), { ...ALEX, capabilities: ["prepare", "admin"] }, leftOpen);
+  assert.doesNotMatch(html, /You can read it until the season ends/);
+  assert.match(html, /contact-new/);
+  assert.match(html, /data-case-action="UPDATE_CONTACT"/);
+  assert.match(html, /data-action="toggle-case-label"/);
+  const closed = renderStaffCase(finishedCase("closed"), { ...ALEX, capabilities: ["prepare", "admin"] }, leftOpen);
+  assert.match(closed, /contact-new/);
+  assert.doesNotMatch(closed, /You can read it until the season ends|open-label-menu/);
+});
+
+test("whoever helps with a claimed request reads the case, logs, and edits their own entries only", () => {
+  const helper = { id: "ines", name: "Ines", capabilities: ["assist", "receive_documents"] };
+  const record = correctingCase({
+    stage: "preparing",
+    helpingPersonId: "ines",
+    contacts: [contactEntry({ id: "c1", loggedByPersonId: "ines" }), contactEntry({ id: "c2", loggedByPersonId: "morgan" })],
+  });
+  const view = { ...leftOpen, openPanels: ["edit-contact", "contact-edit:c1", "contact-edit:c2"] };
+  for (const html of [renderAdminCase(record, { ...view, person: helper }), renderStaffCase(record, helper, view)]) {
+    assert.match(html, /class="phone-mask" id="contact-phone"/);
+    assert.doesNotMatch(html, /phone-mask is-locked/);
+    assert.match(html, /What the client told us/);
+    assert.match(html, /contact-new/, "Log contact");
+    assert.match(html, /contact-edit-c1/);
+    assert.doesNotMatch(html, /contact-edit-c2/);
+    assert.equal(html.match(/data-action="toggle-contact-edit"[^>]*aria-expanded/g).length, 1);
+    assert.doesNotMatch(html, /open-label-menu|toggle-case-label|Remove label|label-search|toggle-edit-contact|UPDATE_CONTACT|RECORD_MATERIALS|mark-card|move-card/);
+    assert.match(html, /City Tax/);
+  }
+  const without = renderStaffCase({ ...record, helpingPersonId: undefined }, helper, view);
+  assert.match(without, /phone-mask is-locked/);
 });

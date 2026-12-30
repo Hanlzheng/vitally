@@ -36,6 +36,9 @@ import {
   emptyLine,
   fieldId,
   confirmBody,
+  waitingDays,
+  waitingLabel,
+  waitingSaid,
 } from "./ui.mjs";
 import {
   adminEligibility,
@@ -106,14 +109,7 @@ const KIND_ICONS = Object.freeze({
   unclaimed: "user",
 });
 
-const calendarDay = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-export function waitingDays(value, now = Date.now()) {
-  const at = new Date(value ?? "");
-  if (Number.isNaN(at.getTime())) return null;
-  return Math.max(0, Math.round((calendarDay(new Date(now)) - calendarDay(at)) / 86_400_000));
-}
-export const waitingLabel = (days) =>
-  days === null || days === undefined ? "—" : days === 0 ? "Today" : days === 1 ? "1 day" : `${days} days`;
+export { waitingDays, waitingLabel };
 // Amber at three days, red at five (the design's rule). The words carry the
 // same fact, so the color is never the only signal.
 const waitingTone = (days) => (days >= 5 ? "late" : days >= 3 ? "aging" : "");
@@ -391,7 +387,7 @@ function rowAction(row, person, ui) {
 function waitingCell(days) {
   const label = waitingLabel(days);
   if (label === "—") return label;
-  return `<span class="waiting-days">${esc(label)}</span><span class="waiting-said">Waiting ${esc(days === 0 ? "since today" : label)}</span>`;
+  return `<span class="waiting-days">${esc(label)}</span><span class="waiting-said">${esc(waitingSaid(days))}</span>`;
 }
 
 function queueRow(row, person, ui) {

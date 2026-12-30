@@ -10,6 +10,7 @@ import { TEXT, SENTENCES, t } from "../src/client-text.mjs";
 import { defaultTaxYear } from "../src/tax-year.mjs";
 import { toggleLabel } from "../src/sidebar-peek.mjs";
 import { isStaffWindow } from "../src/contracts.mjs";
+import { caseTaken } from "../src/case-visibility.mjs";
 import { cleared } from "./support/clearance.mjs";
 import { siteUrl } from "../src/site-root.mjs";
 import { EXIT_FORM_FILE, EXIT_FORM_LABEL_FONT, blanksText, withBlanks } from "../src/exit-form.mjs";
@@ -122,7 +123,9 @@ test("app.mjs makes the Exit Form for a staff window only, and records nothing",
   assert.match(app, /case "view-exit-form":/);
   const body = app.slice(app.indexOf("async function viewExitForm"), app.indexOf("// ---- leaving Add a case"));
   assert.match(body, /if \(!isStaffWindow\(state\.principal\) \|\| by !== signedInUserId\(\)\) return;/);
-  assert.match(body, /if \(by !== signedInUserId\(\) \|\| !isStaffWindow\(controller\.getState\(\)\.principal\)\) \{\s*if \(tab && !tab.closed\) tab.close\(\);\s*return;\s*\}/);
+  assert.match(body, /const left = \(\) => \{\s*const now = controller\.getState\(\);\s*if \(by === signedInUserId\(\) && isStaffWindow\(now\.principal\) && !caseTaken\(now, record\.id\)\) return false;\s*if \(tab && !tab\.closed\) tab\.close\(\);\s*return true;/);
+  // After the build, before a press in the tab, and before a failure is said.
+  assert.equal(body.match(/if \(!?left\(\)\)/g).length, 3);
   assert.match(body, /draftOffers\.offer\(\{ url, fileName: marks\.fileName, caseId: record\.id, userId: by, kind: "exit-form", reviewId, blanks \}\)/);
   assert.match(body, /spouseShown\(visible\)/);
   // What it prints follows the rule in src/exit-form-source.mjs (#173).
@@ -2089,7 +2092,12 @@ function downloadOfferHarness({ tab = null, fonts = async () => ({ fontFiles: []
   const revoked = [];
   const setTimeout = (run, delay = 0) => timers.push({ run, delay });
   let userId = "user-1";
-  const state = { savedCase: { id: "case-1" }, principal: { access: "staff" } };
+  const state = {
+    savedCase: { id: "case-1" },
+    principal: { access: "staff", clearance: { cleared: true } },
+    cases: [{ id: "case-1" }, { id: "case-2" }],
+    lists: { cases: "ready" },
+  };
   const downloadReady = (reviewId) => ({
     dataset: { exitFormReady: reviewId },
     isConnected: true,
@@ -2140,7 +2148,7 @@ function downloadOfferHarness({ tab = null, fonts = async () => ({ fontFiles: []
       buildExitFormPdf: async ({ marks }) => (made.builds.push(marks.text.map(({ value }) => value)), new Uint8Array([made.builds.length])),
       EXIT_FORM_FILE, EXIT_FORM_LABEL_FONT, blanksText, withBlanks, downloadMeter,
       root: { querySelector: () => draft, querySelectorAll: () => [review, otherReview] },
-      draftLink, document, setTimeout, isStaffWindow, t: () => "Draft ready", screenLang: () => "en",
+      draftLink, document, setTimeout, isStaffWindow, caseTaken, t: () => "Draft ready", screenLang: () => "en",
     },
   );
   return {
@@ -2239,6 +2247,36 @@ test("a client cannot generate an Exit Form", async () => {
 const BLANKS = "A font could not be downloaded, so this Exit Form has blanks. Write in by hand: Taxpayer name.";
 const staffCase = () => ({ id: "case-1", reviews: [{ id: "review-1" }] });
 const nameBlank = async () => ({ fontFiles: [], blanks: ["Taxpayer name"] });
+// Reassigned: it left the person's list, and its page closed.
+const loseTheCase = ({ state }) => Object.assign(state, { savedCase: null, cases: [{ id: "case-2" }] });
+
+test("an Exit Form that fails after its case was lost closes its tab and says nothing", async () => {
+  const page = fakeTab();
+  const harness = downloadOfferHarness({
+    tab: page.tab,
+    fonts: async () => {
+      loseTheCase(harness);
+      throw new Error("no font");
+    },
+  });
+  harness.state.savedCase = staffCase();
+  await harness.viewExitForm("review-1", "user-1");
+  assert.equal(page.tab.closed, true);
+  assert.deepEqual(harness.made.failures, []);
+});
+
+test("an Exit Form still opens after its person went back to the list, or to another case of theirs", async () => {
+  for (const savedCase of [null, { id: "case-2" }]) {
+    const page = fakeTab();
+    const harness = downloadOfferHarness({
+      tab: page.tab,
+      fonts: async () => ((harness.state.savedCase = savedCase), { fontFiles: [], blanks: [] }),
+    });
+    harness.state.savedCase = staffCase();
+    await harness.viewExitForm("review-1", "user-1");
+    assert.equal(page.tab.location.href, "blob:made-1");
+  }
+});
 
 test("an Exit Form with every font opens in its tab", async () => {
   const page = fakeTab();
@@ -2329,6 +2367,7 @@ test("an Exit Form whose user changes while its fonts load is never shown", asyn
     ["signed out", (harness) => harness.signIn(null)],
     ["another user", (harness) => harness.signIn("user-2")],
     ["no longer staff", (harness) => (harness.state.principal = { access: "applicant" })],
+    ["the case given to someone else", loseTheCase],
   ])
     for (const retried of [false, true])
       for (const [result, last] of [["whole", whole], ["with blanks", nameBlank]]) {
@@ -2349,7 +2388,8 @@ test("an Exit Form whose user changes while its fonts load is never shown", asyn
         assert.equal(page.tab.location.href, "about:blank", name);
         assert.deepEqual(harness.made.urls, [], name);
         // Signed in again as the same person: a link kept back would show now.
-        harness.state.principal = { access: "staff" };
+        harness.state.principal = { access: "staff", clearance: { cleared: true } };
+        harness.state.cases = [{ id: "case-1" }];
         harness.signIn("user-1");
         assert.deepEqual(harness.review.children, [], name);
         assert.deepEqual(harness.made.failures, [], name);
@@ -2362,6 +2402,7 @@ test("the blanks tab closes when its user is no longer the one signed in", async
       (harness) => harness.signIn(null),
       (harness) => harness.signIn("user-2"),
       (harness) => (harness.state.principal = { access: "applicant" }),
+      loseTheCase,
     ]) {
       const page = fakeTab();
       const harness = downloadOfferHarness({ tab: page.tab, fonts: nameBlank });
@@ -2638,8 +2679,10 @@ test("the three lists: too narrow for its table, each is compact, the board at o
     ".case-list .queue-client .badge i",
   ]);
   assert.match(list, /\.case-list \.case-actions \.btn\s*\{[^}]*min-height:\s*var\(--vt-tap\)/);
-  // The tabs' short names, only where the full ones don't fit.
-  assert.match(css, /@container board-tabs \(max-width: 569px\) \{[^]*?\.board-tabs \.tab-lead \{[^}]*clip-path:\s*inset\(50%\)/);
+  // The tabs have one short name each (change limit-case-visibility, D10): on a
+  // phone they only get smaller.
+  assert.doesNotMatch(css, /tab-lead|tab-name|tab-label/);
+  assert.match(css, /@container board-tabs \(max-width: 459px\) \{\s*\.board-tabs \{[^}]*justify-content:\s*space-between[^]*?min-height:\s*var\(--vt-tap\)/);
 });
 // Issue 147 follow-ups from PR 288's list.
 test("issue 147: on a staff screen the connection notice starts after the fixed sidebar toggle", () => {

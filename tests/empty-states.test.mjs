@@ -38,6 +38,8 @@ import { STATES, SENTENCES } from "./empty-states.states.mjs";
 // only when Other is chosen. Both case pages' Intake answers gained the "Name and
 // contact" sub-heading on purpose. The preparer form's labels were shortened on
 // purpose (change shorten-hand-off-questions-and-default-dates).
+// The work board's tabs read "Preparation" and "Review" at every width, on purpose
+// (change limit-case-visibility, design D10).
 //
 // The case pages print "Updated" with formatTime, in the machine's own time
 // zone, and the fixture was captured in New York. Node re-reads TZ when it is

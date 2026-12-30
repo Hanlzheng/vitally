@@ -1,12 +1,14 @@
 import { esc, icon, button, officeContact, formatClientNumber, loadingLine, confirmBody } from "./ui.mjs";
 import { viewLang } from "./language.mjs";
 import { siteUrl } from "./site-root.mjs";
-import { isStaffWindow, hasWorkspaceSwitch, workspaceSide } from "./contracts.mjs";
+import { isStaffWindow, hasCasesSide, hasOfficeSide, hasWorkspaceSwitch, workspaceSide } from "./contracts.mjs";
+import { seesAllCases } from "./case-visibility.mjs";
 import { withdrawDialogBody } from "./client-views.mjs";
 import { t, sentence } from "./client-text.mjs";
 import { trainingStrip } from "./training.mjs";
 import { TOAST_ICONS } from "./toast.mjs";
 import {
+  renderNoBoard,
   renderStaffBoard,
   renderStaffCase,
   decorateStaffCase,
@@ -615,6 +617,11 @@ export function staffScreen(state) {
           now: Date.now(),
         }),
       );
+    // Neither side, by the account and by its person: no case is theirs to list.
+    const noCases =
+      !seesAllCases(state.principal) &&
+      ![person, state.principal?.clearance].some((entry) => hasOfficeSide(entry) || hasCasesSide(entry));
+    if (noCases) return frame(state, { line: "Volunteer workspace", title: "Work board" }, renderNoBoard());
     return office
       ? frame(
           state,
@@ -641,6 +648,8 @@ export function staffScreen(state) {
           { line: "Volunteer workspace", title: "Work board" },
           renderStaffBoard(cases, people, {
             person,
+            personId: state.principal?.personId ?? null,
+            ownOnly: !seesAllCases(state.principal),
             list: state.lists?.cases ?? "ready",
             filters: state.boardFilters,
             openMenu: state.openMenu ?? null,

@@ -7619,10 +7619,24 @@ export function createController({
     }
   }
 
+  // A case the signed-in person holds a claimed help request on says so, for as
+  // long as they hold it: it shows them the phone (limit-case-visibility, D8).
+  function withHelping() {
+    const me = state.principal?.personId ?? null;
+    const held = new Set(
+      state.assistance
+        .filter((item) => me !== null && item?.assigneeId === me && item.status === "assigned" && item.caseId)
+        .map((item) => item.caseId),
+    );
+    return (record) => (held.has(record?.id) ? { ...record, helpingPersonId: me } : record);
+  }
+
   function getState() {
+    const helping = withHelping();
     return {
       ...state,
-      cases: [...state.cases],
+      savedCase: helping(state.savedCase),
+      cases: state.cases.map(helping),
       labels: state.labels.map((label) => ({ ...label })),
       labelMenu: state.labelMenu
         ? {

@@ -33,6 +33,14 @@ test("canLabelCase: not the reviewer while the preparer makes corrections", () =
   assert.equal(canLabelCase(correcting, { id: "r1", capabilities: ["review", "admin"] }), true);
 });
 
+test("canLabelCase: not an Accepted case's volunteers, nor whoever only helps with a case", () => {
+  const accepted = { ...record, stage: "accepted" };
+  assert.equal(canLabelCase(accepted, { id: "p1", capabilities: ["prepare"] }), false);
+  assert.equal(canLabelCase(accepted, { id: "r1", capabilities: ["review"] }), false);
+  assert.equal(canLabelCase(accepted, { id: "a", capabilities: ["admin"] }), true);
+  assert.equal(canLabelCase({ ...record, helpingPersonId: "i1" }, { id: "i1", capabilities: ["assist"] }), false);
+});
+
 test("canManageLabels is admin only", () => {
   assert.equal(canManageLabels({ capabilities: ["admin"] }), true);
   assert.equal(canManageLabels({ capabilities: ["followup"] }), false);

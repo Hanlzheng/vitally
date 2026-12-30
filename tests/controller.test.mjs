@@ -18325,6 +18325,26 @@ test("a person's cases come first, then the waiting ones, and a waiting one neve
   controller.stop();
 });
 
+test("a case says who is helping with it only while the person holds its claimed request", async () => {
+  const store = volunteerStore({
+    capabilities: ["assist"],
+    cases: [{ ...OWN_CASE, preparerId: "person-other" }, { ...OWN_CASE, id: "case-2" }],
+    assistance: [HELD_HELP, { ...HELD_HELP, id: "help-3", caseId: "case-2", assigneeId: "person-other" }],
+  });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  const helping = () => {
+    const state = controller.getState();
+    return [state.savedCase?.helpingPersonId, ...state.cases.map((record) => record.helpingPersonId)];
+  };
+  assert.deepEqual(helping(), ["person-alex", "person-alex", undefined]);
+  store.items.delete("help-2");
+  await controller.refresh();
+  assert.deepEqual(helping(), [undefined, undefined, undefined]);
+  controller.stop();
+});
+
 test("clients waiting for documents are kept apart from the cases, and open help requests join the assigned ones", async () => {
   const store = volunteerStore({
     capabilities: ["receive_documents", "assist"],
