@@ -992,7 +992,8 @@ export function dialog(state) {
         chase: (state.documentsWaiting ?? []).find((record) => record.id === caseId) ?? null,
         person,
         ui: { ...ui, status, openPanels: state.openPanels ?? [] },
-        error: state.error,
+        // Another client's failure is never said here.
+        error: caseId && state.errorCase === caseId ? state.error : null,
       });
     } else if (state.dialog === "log-call") {
       title = "Log contact";

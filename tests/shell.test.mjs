@@ -1255,15 +1255,20 @@ test("a draft built for a case that was lost, or before a sign-out, closes its t
 test("a contact's write that ended with a sign-out confirms nothing", () => {
   const app = appSource();
   const submit = app.slice(app.indexOf("async function submitContact("), app.indexOf("async function copyContacts("));
-  assert.match(submit, /if \(!\(await controller\.logContact\(caseId, entry, followupId \|\| null\)\)\) return;/);
-  assert.match(submit, /if \(!\(await controller\.editContact\(contactId, entry\)\)\) return;/);
+  assert.match(submit, /sent = await controller\.logContact\(caseId, entry, followupId \|\| null\);\s+if \(!sent\) return;/);
+  assert.match(submit, /sent = await controller\.editContact\(contactId, entry\);\s+if \(!sent\) return;/);
+  // A client whose drawer is no longer the open one is named.
+  assert.match(submit, /notify\("success", about \+ CONTACT_TOASTS\.logged, by\)/);
+  assert.match(submit, /notify\("success", about \+ CONTACT_TOASTS\.updated, by\)/);
 });
 
 test("a repeat of a help request's or a contact's write says what the write says", () => {
   const app = appSource();
   const retry = app.slice(app.indexOf('case "retry-action": {'), app.indexOf('case "retry-connection":'));
   assert.match(retry, /if \(kind === "assistance"\) notify\("success", ASSISTANCE_NOTICES\[type\], by\);/);
-  assert.match(retry, /if \(kind === "contact"\) notify\("success", CONTACT_TOASTS\[type\], by\);/);
+  assert.match(retry, /const \{ kind, type, about = "" \} = sent\?\.done \?\? \{\};/);
+  assert.match(retry, /if \(kind === "contact"\) notify\("success", about \+ CONTACT_TOASTS\[type\], by\);/);
+  assert.match(retry, /if \(kind === "document"\) notify\("success", about \+ STAFF_NOTICES\[type\], by\);/);
 });
 
 // Cleanup (messages): a press awaits the controller and then says how it went.

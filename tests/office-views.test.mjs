@@ -1668,6 +1668,16 @@ test("a documents row shows the last contact's time, method, outcome and name", 
   assert.doesNotMatch(row, /No contact yet/);
   const met = rowOf(ownPage({ documents: [owing({ lastContact: { ...lastContact, method: "in_person", outcome: "reached" } })] }), "case-owes");
   assert.match(met, /in person, reached, Jordan P\./i);
+  assert.doesNotMatch(row + met, /contacted us/);
+  const called = rowOf(ownPage({ documents: [owing({ lastContact: { ...lastContact, direction: "incoming", outcome: "reached" } })] }), "case-owes");
+  assert.match(called, /Last contact: 12\/22\/2026 10:05 AM, the client contacted us, phone, reached, Jordan P\./i);
+});
+
+test("a documents row's buttons say whose they are, and never the phone", () => {
+  const html = ownPage({ documents: [owing()] });
+  assert.match(html, /id="contact-client-case-owes"[^>]*aria-label="Log contact with #1051 Mina Park"/);
+  assert.match(html, /id="documents-client-case-owes"[^>]*aria-label="Documents for #1051 Mina Park"/);
+  assert.doesNotMatch(attributes(html), /2155550199|555-0199/);
 });
 
 test("a client who left no phone, time or note leaves no empty line", () => {

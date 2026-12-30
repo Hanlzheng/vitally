@@ -812,6 +812,7 @@ export function createController({
 
   const show = (focus = false) => {
     syncTaxYear();
+    settleFailures();
     return render?.(focus);
   };
 
@@ -1006,6 +1007,7 @@ export function createController({
   function answered(write) {
     for (const [key, kept] of [...unansweredWrites]) if (kept.thing === write.thing) unansweredWrites.delete(key);
     if (lastUnanswered?.thing === write.thing) lastUnanswered = null;
+    setAside = setAside.filter((entry) => entry.lost?.thing !== write.thing);
   }
   const saysUnanswered = () => state.error !== null && state.error === lastUnanswered?.failure;
   function noteUnanswered(write) {
@@ -1034,12 +1036,124 @@ export function createController({
     localRetry = async () => {
       try {
         // Null: the person signed out meanwhile.
-        return (await write.send(write)) ? write.done : null;
+        const sent = await write.send(write);
+        return sent && { ...write.done, ...(sent.about ? { about: sent.about } : {}) };
       } catch {
         return null; // said on screen
       }
     };
     state.retryable = true;
+  }
+
+  // ---- whose failure a drawer shows ---------------------------------------
+  // A client's documents drawer says only what is about that client
+  // (`errorCase`). A write sent from a drawer (`drawer`) can end while another
+  // client's is open, or none: its failure then waits in `setAside`, with its
+  // own Try again, until the page or its own drawer can say it. Away from that
+  // drawer it says the client's number and name first, as a list row's does.
+  const drawerFailures = new WeakMap(); // error -> { write, said }
+  let setAside = [];
+  // The open drawer's documents couldn't be read: `{ error, caseId }`.
+  let documentsFailure = null;
+  const ownerOf = (error) => (error ? (failureCase.get(error) ?? null) : null);
+  const awayFrom = (caseId) => !drawerOpenFor(caseId);
+  function clientSaid(caseId) {
+    const read = state.clientDocuments?.caseId === caseId ? state.clientDocuments.documents : null;
+    const record =
+      state.documentsWaiting.find((entry) => entry.id === caseId) ??
+      (read && { clientNumber: read.clientNumber, answers: { tp_first_name: read.firstName, tp_last_name: read.lastName } });
+    return record ? `${clientNumberLabel(record)} ${caseName(record)}: ` : "";
+  }
+  // Read when the write is made: the client may leave the list meanwhile.
+  const fromDrawer = (caseId) => (drawerOpenFor(caseId) ? { drawer: true, named: clientSaid(caseId) } : { drawer: false });
+  // What a write that landed answers: `about` names its client once their
+  // drawer is not the open one.
+  const landedWrite = (write) =>
+    write.drawer && write.named && awayFrom(write.caseId) ? { ...write.request, about: write.named } : write.request;
+
+  function putAside() {
+    const pending = state.retryable && !localRetry ? pendingAction : null;
+    setAside = [
+      ...setAside,
+      { error: state.error, caseId: ownerOf(state.error), lost: saysUnanswered() ? lastUnanswered : null, left: awayFrom(ownerOf(state.error)), retry: localRetry, pending },
+    ];
+    state.error = null;
+    localRetry = null;
+    state.retryable = false;
+    if (pending?.about) pendingAction = null;
+  }
+  function putBack(entry) {
+    setAside = setAside.filter((other) => other !== entry);
+    state.error = entry.error;
+    if (entry.lost) {
+      lastUnanswered = entry.lost;
+      // In a drawer that stayed open, its own button still sends it.
+      if (entry.left || entry.retry) return offerAgain(entry.lost);
+    }
+    keepFailure(entry.caseId);
+    localRetry = entry.retry;
+    if (entry.pending) pendingAction = entry.pending;
+    state.retryable = Boolean(entry.retry || entry.pending);
+  }
+  // Another client's failure on screen makes way for this write's.
+  function makeRoom(write) {
+    if (!write.drawer) return;
+    const owner = ownerOf(state.error);
+    if (owner !== null && owner !== write.caseId) putAside();
+  }
+  // The person sends it: what this client's drawer had to say is answered.
+  function startWrite(write) {
+    makeRoom(write);
+    if (write.drawer) setAside = setAside.filter((entry) => entry.caseId !== write.caseId);
+    state.error = null;
+  }
+  function noteDrawerFailure(write, error, options) {
+    makeRoom(write);
+    const before = state.error;
+    noteFailure(error, options);
+    if (!write.drawer || !state.error || state.error === before) return;
+    keepFailure(write.caseId);
+    drawerFailures.set(state.error, { write, said: state.error.message });
+  }
+  // A list that couldn't be read after a write landed is said in the drawer the
+  // write was sent from.
+  function noteDrawerReread(write, error) {
+    makeRoom(write);
+    const before = state.error;
+    noteRereadFailure(error);
+    if (write.drawer && state.error && state.error !== before && ownerOf(state.error) === null) failureCase.set(state.error, write.caseId);
+  }
+  // What the open drawer's own press was refused for is its client's.
+  function ownDrawerFailure() {
+    if (state.dialog === CHASE_DIALOG && state.error && ownerOf(state.error) === null)
+      failureCase.set(state.error, state.dialogContext?.caseId);
+  }
+
+  // Before every drawing: each failure in its place.
+  function settleFailures() {
+    const here = state.dialog === CHASE_DIALOG ? (state.dialogContext?.caseId ?? null) : null;
+    if (documentsFailure && documentsFailure.caseId !== here) dropDocumentsFailure();
+    const owner = ownerOf(state.error);
+    if (state.dialog && owner !== null && owner !== here && (here !== null || drawerFailures.has(state.error))) putAside();
+    if (setAside.length && !(rowFailed() || (here !== null && ownerOf(state.error) === here))) {
+      const place = state.dialog ? here !== null : state.openingCase?.status !== "failed";
+      const next = place ? setAside.find((entry) => here === null || entry.caseId === here) : null;
+      if (next) putBack(next);
+    }
+    const told = drawerFailures.get(state.error);
+    if (!told) return;
+    const away = awayFrom(told.write.caseId);
+    state.error.message = `${away ? told.write.named : ""}${told.said}`;
+    // The button that sent it is no longer there to press.
+    if (away && !localRetry && saysUnanswered()) offerAgain(lastUnanswered);
+  }
+  function dropDocumentsFailure() {
+    const { error } = documentsFailure;
+    documentsFailure = null;
+    setAside = setAside.filter((entry) => entry.error !== error);
+    if (state.error !== error) return;
+    dropLocalRetry();
+    state.error = null;
   }
 
   // A client left the list of those who still owe documents. Their panel holds
@@ -1121,6 +1235,7 @@ export function createController({
       if (stale()) return;
       read.applied();
       state.clientDocuments = { caseId, status: "ready", documents };
+      if (documentsFailure?.caseId === caseId) dropDocumentsFailure();
       noteConnected();
     } catch (error) {
       if (stale()) return;
@@ -1130,7 +1245,12 @@ export function createController({
         else sayLost(CHASE_LOST, caseId);
       } else {
         if (state.clientDocuments?.status !== "ready") state.clientDocuments = { caseId, status: "failed", documents: null };
+        const before = state.error;
         noteLocalFailure(error, () => readClientDocuments(caseId), { byItself: true });
+        if (state.error && state.error !== before) {
+          keepFailure(caseId);
+          documentsFailure = { error: state.error, caseId };
+        }
       }
     }
     show();
@@ -1148,6 +1268,8 @@ export function createController({
         key,
         thing: `document:${requestId}`,
         caseId,
+        ...fromDrawer(caseId),
+        drawer: true,
         request: {
           actionId: newActionId(),
           caseId,
@@ -1179,7 +1301,7 @@ export function createController({
     };
     recording.add(caseId);
     state.busy = true;
-    state.error = null;
+    startWrite(write);
     dropLocalRetry();
     dropRowRetry();
     show();
@@ -1192,27 +1314,26 @@ export function createController({
       noteConnected();
       const failure = await readAgain();
       if (signOuts !== generation) return null;
-      if (failure) noteRereadFailure(failure);
+      if (failure) noteDrawerReread(write, failure);
       finish();
       show();
-      return request;
+      return landedWrite(write);
     } catch (error) {
       if (signOuts !== generation) return null;
       state.busy = false;
       const missing = error?.code === "NOT_FOUND";
       const changed = error?.code === "CONFLICT" || error?.code === "INVALID_TRANSITION";
       if (missing && drawerOpenFor(caseId)) closeClientDocuments();
-      noteFailure(error, changed ? { message: STAFF_DOCUMENT_CONFLICT_MESSAGE } : missing ? { message: CHASE_LOST } : undefined);
+      noteDrawerFailure(write, error, changed ? { message: STAFF_DOCUMENT_CONFLICT_MESSAGE } : missing ? { message: CHASE_LOST } : undefined);
       if (UNKNOWN_OUTCOME.includes(error?.code)) {
         noteUnanswered(write);
         // The next read may take the button away, or the client.
         offerAgain(write);
         keepOpenRetry();
       } else answered(write);
-      if (changed || missing) {
-        keepFailure(caseId);
-        await readAgain();
-      }
+      // In its place before anything is read: a read's own failure may follow.
+      settleFailures();
+      if (changed || missing) await readAgain();
       finish();
       show();
       throw error;
@@ -1488,6 +1609,7 @@ export function createController({
   function refuse(code, message) {
     replaceFailedSave();
     noteFailure({ code }, { message });
+    ownDrawerFailure();
     state.retryable = false;
     show();
     return controllerError(code, message);
@@ -1509,6 +1631,7 @@ export function createController({
     replaceFailedSave();
     const note = byItself ? noteReadFailure : noteFailure;
     note(error ?? {}, { message: error?.message ?? "Something went wrong.", clearanceRead });
+    if (!byItself) ownDrawerFailure();
     setLocalRetry(retry);
     show();
   }
@@ -1751,6 +1874,8 @@ export function createController({
     if (!chasesDocuments()) {
       if (state.dialog === CHASE_DIALOG) closeClientDocuments();
       forgetSearch();
+      // A refusal is nothing they can act on now. A lost reply may have landed.
+      setAside = setAside.filter((entry) => entry.lost);
     }
     if (sawAll && volunteerWindow()) {
       const me = state.principal.personId;
@@ -4412,6 +4537,7 @@ export function createController({
     landedOn = null;
     unansweredWrites.clear();
     lastUnanswered = null;
+    setAside = [];
   }
 
   function dropWork() {
@@ -4976,6 +5102,12 @@ export function createController({
 
   function openDialog(name, context = null) {
     place += 1;
+    // A client's drawer opens without an earlier error, except a write's: one
+    // about another client waits, and a lost reply keeps its Try again.
+    if (name === CHASE_DIALOG) {
+      const told = drawerFailures.get(state.error);
+      if (!told || (told.write.caseId === context?.caseId && !saysUnanswered())) dismissError();
+    }
     // The shift drawer opens only on the Schedule, for an admin (openShiftDrawer).
     if (name === "shift") return openShiftDrawer(context?.shiftId ?? null);
     // So does the check-in drawer (openCheckIn, openAddCheckIn).
@@ -6710,6 +6842,7 @@ export function createController({
       done,
       rereadList,
       chase: volunteerWindow() && chasing(caseId) && state.selectedCaseId !== caseId,
+      ...fromDrawer(caseId),
       losses: state.accessLosses,
       send: sendContact,
     });
@@ -6720,7 +6853,7 @@ export function createController({
     const generation = signOuts;
     const release = holdWrite(caseId);
     state.busy = true;
-    state.error = null;
+    startWrite(write);
     dropLocalRetry();
     dropRowRetry();
     show();
@@ -6736,7 +6869,7 @@ export function createController({
           await loadList();
           release();
           show();
-          return request;
+          return landedWrite(write);
         }
         // A new entry moves the case's lastContactAt in the list (Workload's
         // Stalled count); an edit keeps the logged time, so it does not.
@@ -6745,19 +6878,20 @@ export function createController({
         if ((await loadSelected()) && state.selectedCaseId === caseId) clearReadError();
       } catch (error) {
         if (error?.code === "NOT_FOUND" && volunteerWindow()) forgetGoneCase(error);
-        else noteRereadFailure(error);
+        else noteDrawerReread(write, error);
       }
       release();
       show();
       // A start skipped while this was out (busy) is sent now.
       void startScreeningIfDue();
-      return request;
+      return landedWrite(write);
     } catch (error) {
       release();
       if (signOuts !== generation) return null;
       state.busy = false;
       const missing = volunteerWindow() && error?.code === "NOT_FOUND";
-      noteFailure(
+      noteDrawerFailure(
+        write,
         error,
         error?.code === "CONFLICT"
           ? { message: STAFF_CONTACT_CONFLICT_MESSAGE }
@@ -6770,8 +6904,9 @@ export function createController({
         if (left) offerAgain(write);
         keepOpenRetry();
       } else answered(write);
+      if (write.drawer) settleFailures();
       if (chase && (missing || error?.code === "CONFLICT")) {
-        if (missing) keepFailure(caseId);
+        if (missing && !write.drawer) keepFailure(caseId);
         await loadList().catch(() => {});
       } else if (missing) await afterCaseRefusal(caseId);
       if (error?.code === "CONFLICT" && !chase) await rereadAfterRefusal();
@@ -7821,6 +7956,7 @@ export function createController({
     const helping = withHelping();
     return {
       ...state,
+      errorCase: ownerOf(state.error),
       savedCase: helping(state.savedCase),
       cases: state.cases.map(helping),
       labels: state.labels.map((label) => ({ ...label })),

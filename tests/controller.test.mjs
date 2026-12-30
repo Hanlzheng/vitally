@@ -19626,7 +19626,7 @@ test("a contact whose reply was lost, on a client who then leaves, is sent again
     assert.equal(controller.getState().retryable, true);
     assert.deepEqual(await controller.retryLast(), {
       local: true,
-      done: { kind: "contact", type: method === "logContact" ? "logged" : "updated" },
+      done: { kind: "contact", type: method === "logContact" ? "logged" : "updated", about: "#1051 Mina Park: " },
     });
     assert.equal(new Set(ids).size, 1);
     assert.equal(controller.getState().error, null);
@@ -19648,7 +19648,7 @@ test("a repeat that is refused after all says the client may not be waiting any 
   store.owing = [];
   await store.handlers.onChange(SIGNAL);
   assert.deepEqual(await controller.retryLast(), { local: true });
-  assert.equal(controller.getState().error.message, CHASE_LOST);
+  assert.equal(controller.getState().error.message, `#1051 Mina Park: ${CHASE_LOST}`);
   assert.equal(controller.getState().retryable, false);
   controller.stop();
 });
@@ -20028,4 +20028,319 @@ test("a changed case makes the same press a new request, and a later answer ends
   await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code: "CONFLICT" });
   assert.equal(new Set(store.writes.map((entry) => entry.actionId)).size, 3);
   controller.stop();
+});
+
+// Two clients who owe documents, for a write of one that ends while the other
+// one's drawer, or none, is open.
+const OTHER_ENTRY = Object.freeze({
+  ...OWING_ENTRY,
+  caseId: "case-other",
+  clientNumber: 1052,
+  answers: { tp_first_name: "Ana", tp_last_name: "Ruiz" },
+  myContacts: [],
+});
+const CONTACT_CHANGED = "Someone else changed this contact. The newest version is shown — check it and try again.";
+const MINA = "#1051 Mina Park: ";
+function twoClients() {
+  const store = recordingStore({ owing: [OWING_ENTRY, OTHER_ENTRY] });
+  store.documents["case-other"] = { ...structuredClone(CLIENT_DOCUMENTS), caseId: "case-other", clientNumber: 1052, firstName: "Ana", lastName: "Ruiz" };
+  // Neither leaves the list by one recorded document.
+  for (const held of Object.values(store.documents)) held.requests.push({ id: "request-2", title: "1099-INT", message: null });
+  store.logContact = async (request) => void store.writes.push(request);
+  return store;
+}
+const DRAWER_WRITES = [
+  {
+    name: "a recording",
+    method: "act",
+    send: (c, caseId = "case-owes") => c.recordClientDocument(caseId, "request-1", 3),
+    done: { kind: "document", type: "RECORD_DOCUMENT_RESPONSE" },
+    changed: "This case changed. Check the list and try again.",
+  },
+  {
+    name: "a contact",
+    method: "logContact",
+    send: (c, caseId = "case-owes") => c.logContact(caseId, CONTACT_ENTRY),
+    done: { kind: "contact", type: "logged" },
+    changed: CONTACT_CHANGED,
+  },
+];
+const REFUSALS = ["CONFLICT", "NOT_FOUND", "OFFLINE"];
+const saidOf = (write, code) => ({ CONFLICT: write.changed, NOT_FOUND: CHASE_LOST, OFFLINE: "OFFLINE" })[code];
+// The next call of `method` waits until `end` is called with its failure, or
+// with nothing to let it through.
+function holdNext(store, method) {
+  const original = store[method].bind(store);
+  const ids = [];
+  let end;
+  const held = new Promise((resolve, reject) => (end = (failure) => (failure ? reject(failure) : resolve())));
+  store[method] = async (request) => {
+    ids.push(request.actionId);
+    if (ids.length === 1) await held;
+    return await original(request);
+  };
+  return { ids, end };
+}
+// What the page under a drawer, or the drawer, has to say.
+const saying = (controller) => {
+  const { error, errorCase, retryable } = controller.getState();
+  return error ? [error.message, errorCase, retryable] : null;
+};
+// Mina's write is out, her drawer is closed, and then `open` is opened.
+async function leftWhileOut(write, open) {
+  const store = twoClients();
+  const held = holdNext(store, write.method);
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  const sending = write.send(controller);
+  controller.closeDialog();
+  if (open) await controller.openClientDocuments(open);
+  return { store, controller, sending, ...held };
+}
+
+test("a client's failed write is never said in another client's drawer, and waits for the page", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const code of REFUSALS) {
+      const label = write.name + " " + code;
+      const { controller, sending, end, ids } = await leftWhileOut(write, "case-other");
+      end(refusedAs(code));
+      await assert.rejects(sending, { code });
+      assert.equal(controller.getState().dialogContext.caseId, "case-other", label);
+      assert.equal(saying(controller), null, label);
+      assert.equal(controller.getState().retryable, false, label);
+      assert.equal(controller.getState().busy, false, label);
+      controller.closeDialog();
+      assert.deepEqual(saying(controller), [MINA + saidOf(write, code), "case-owes", code === "OFFLINE"], label);
+      if (code === "OFFLINE") {
+        assert.deepEqual(await controller.retryLast(), { local: true, done: { ...write.done, about: MINA } }, label);
+        assert.equal(new Set(ids).size, 1, label);
+        assert.equal(ids.length, 2, label);
+      } else controller.dismissError();
+      assert.equal(saying(controller), null, label);
+      controller.stop();
+    }
+});
+
+test("a write that fails once its drawer is closed names its client on the page", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const code of REFUSALS) {
+      const label = write.name + " " + code;
+      const { controller, sending, end, ids } = await leftWhileOut(write, null);
+      end(refusedAs(code));
+      await assert.rejects(sending, { code });
+      assert.deepEqual(saying(controller), [MINA + saidOf(write, code), "case-owes", code === "OFFLINE"], label);
+      if (code === "OFFLINE") {
+        assert.deepEqual(await controller.retryLast(), { local: true, done: { ...write.done, about: MINA } }, label);
+        assert.equal(new Set(ids).size, 1, label);
+        assert.equal(saying(controller), null, label);
+      }
+      controller.stop();
+    }
+});
+
+test("two clients' failures are each said in their place, with their own Try again", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const code of REFUSALS) {
+      const label = write.name + " " + code;
+      const { store, controller, sending, end, ids } = await leftWhileOut(write, "case-other");
+      // The other client's own request is lost, and then Mina's fails.
+      const lost = loseFirstReply(store, write.method === "act" ? "logContact" : "act");
+      const other = DRAWER_WRITES.find((entry) => entry !== write);
+      await assert.rejects(other.send(controller, "case-other"), { code: "OFFLINE" });
+      const own = saying(controller);
+      assert.equal(own[1], "case-other", label);
+      end(refusedAs(code));
+      await assert.rejects(sending, { code });
+      assert.deepEqual(saying(controller), own, label);
+      controller.closeDialog();
+      assert.deepEqual(saying(controller), ["#1052 Ana Ruiz: OFFLINE", "case-other", true], label);
+      assert.deepEqual((await controller.retryLast()).done, { ...other.done, about: "#1052 Ana Ruiz: " }, label);
+      assert.deepEqual([lost.length, new Set(lost).size], [2, 1], label);
+      assert.deepEqual(saying(controller), [MINA + saidOf(write, code), "case-owes", code === "OFFLINE"], label);
+      if (code === "OFFLINE") {
+        assert.deepEqual((await controller.retryLast()).done, { ...write.done, about: MINA }, label);
+        assert.deepEqual([ids.length, new Set(ids).size], [2, 1], label);
+        assert.equal(saying(controller), null, label);
+      }
+      controller.stop();
+    }
+});
+
+test("another client's failure leaves a drawer's own documents error and its Try again", async () => {
+  for (const write of DRAWER_WRITES) {
+    const { store, controller, sending, end } = await leftWhileOut(write, null);
+    const read = store.clientDocuments;
+    store.clientDocuments = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    await controller.openClientDocuments("case-other");
+    const own = saying(controller);
+    assert.deepEqual(own, ["OFFLINE", "case-other", true]);
+    end(refusedAs("CONFLICT"));
+    await assert.rejects(sending, { code: "CONFLICT" });
+    assert.deepEqual(saying(controller), own, write.name);
+    store.clientDocuments = read;
+    await controller.retryLast();
+    assert.equal(controller.getState().clientDocuments.documents.caseId, "case-other");
+    assert.equal(saying(controller), null, write.name);
+    controller.closeDialog();
+    assert.deepEqual(saying(controller), [MINA + write.changed, "case-owes", false], write.name);
+    controller.stop();
+  }
+});
+
+test("a failure already said moves to the page when another client opens, and back in its own drawer", async () => {
+  for (const write of DRAWER_WRITES) {
+    const store = twoClients();
+    const ids = loseFirstReply(store, write.method);
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    await assert.rejects(write.send(controller), { code: "OFFLINE" });
+    assert.equal(saying(controller)[0], "OFFLINE");
+    controller.closeDialog();
+    assert.deepEqual(saying(controller), [MINA + "OFFLINE", "case-owes", true], write.name);
+    await controller.openClientDocuments("case-other");
+    assert.equal(saying(controller), null, write.name);
+    // What the other client's drawer does leaves it alone.
+    const other = DRAWER_WRITES.find((entry) => entry !== write);
+    assert.equal((await other.send(controller, "case-other")).about, undefined);
+    controller.dismissError();
+    assert.equal(saying(controller), null, write.name);
+    await controller.openClientDocuments("case-owes");
+    assert.deepEqual(saying(controller), ["OFFLINE", "case-owes", true], write.name);
+    assert.deepEqual(await controller.retryLast(), { local: true, done: write.done }, write.name);
+    assert.equal(new Set(ids).size, 1);
+    controller.closeDialog();
+    assert.equal(saying(controller), null, write.name);
+    controller.stop();
+  }
+});
+
+test("a write that lands names its client once their drawer is not the open one, and clears no error", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const open of ["case-other", null]) {
+      const { store, controller, sending, end } = await leftWhileOut(write, null);
+      const read = store.clientDocuments;
+      if (open) {
+        store.clientDocuments = async (caseId) => {
+          if (caseId === open) throw refusedAs("OFFLINE");
+          return await read(caseId);
+        };
+        await controller.openClientDocuments(open);
+      }
+      const own = saying(controller);
+      end();
+      assert.equal((await sending).about, MINA, write.name);
+      assert.deepEqual(saying(controller), own, write.name);
+      controller.stop();
+    }
+  // In its own drawer nothing needs the name.
+  const store = twoClients();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  for (const write of DRAWER_WRITES.toReversed()) assert.equal((await write.send(controller)).about, undefined, write.name);
+  controller.stop();
+});
+
+test("a failure that waits goes at sign-out, and a lost role takes a refusal along", async () => {
+  for (const leaving of ["sign-out", "role"]) {
+    const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[0], "case-other");
+    end(refusedAs("CONFLICT"));
+    await assert.rejects(sending);
+    if (leaving === "sign-out") await controller.signOut();
+    else {
+      store.nextClearance = { cleared: true, missing: [], capabilities: ["assist"], isAdmin: false };
+      await controller.checkClearance();
+    }
+    assert.equal(controller.getState().dialog, null, leaving);
+    assert.equal(saying(controller), null, leaving);
+    controller.stop();
+  }
+});
+
+test("what a drawer's own press is refused for is said there", async () => {
+  const store = twoClients();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-other");
+  await assert.rejects(controller.editContact("contact-none", CONTACT_ENTRY), { code: "NOT_FOUND" });
+  assert.equal(controller.getState().errorCase, "case-other");
+  controller.dismissError();
+  controller.noteLocalFailure({ code: "VALIDATION", message: "Choose a time." });
+  assert.deepEqual(saying(controller), ["Choose a time.", "case-other", false]);
+  controller.stop();
+});
+
+test("a documents error goes when a later read of that client succeeds, and only that error", async () => {
+  const store = twoClients();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  const read = store.clientDocuments;
+  store.clientDocuments = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  assert.deepEqual(saying(controller), ["OFFLINE", "case-owes", true]);
+  store.clientDocuments = read;
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  assert.equal(saying(controller), null);
+  assert.equal(controller.getState().retryable, false);
+  // A refusal of the person's own stays through the same read.
+  store.failNext = refusedAs("CONFLICT");
+  await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code: "CONFLICT" });
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  assert.equal(saying(controller)[0], "This case changed. Check the list and try again.");
+  controller.stop();
+});
+
+test("a lost reply that waits outlives a failed read and its client leaving the list", async () => {
+  const writes = [...DRAWER_WRITES, { method: "editContact", send: (c) => c.editContact("contact-7", CONTACT_ENTRY), done: { kind: "contact", type: "updated" } }];
+  for (const write of writes) {
+    const store = twoClients();
+    store.editContact = async (request) => void store.writes.push(request);
+    const held = holdNext(store, write.method);
+    const { controller, events } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    const sending = write.send(controller);
+    controller.closeDialog();
+    await controller.openClientDocuments("case-other");
+    held.end(refusedAs("OFFLINE"));
+    await assert.rejects(sending, { code: "OFFLINE" });
+    const online = goOffline(store);
+    await events.emit("focus");
+    online();
+    store.owing = [OTHER_ENTRY];
+    await store.handlers.onChange(SIGNAL);
+    await tick();
+    assert.equal(controller.getState().dialog, "client-documents", write.method);
+    assert.notEqual(controller.getState().errorCase, "case-owes", write.method);
+    controller.closeDialog();
+    assert.deepEqual(saying(controller), [MINA + "OFFLINE", "case-owes", true], write.method);
+    assert.deepEqual(await controller.retryLast(), { local: true, done: { ...write.done, about: MINA } }, write.method);
+    assert.deepEqual([held.ids.length, new Set(held.ids).size], [2, 1], write.method);
+    controller.stop();
+  }
+});
+
+test("a list that couldn't be read after a write is said in that client's drawer", async () => {
+  for (const write of DRAWER_WRITES) {
+    const store = twoClients();
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    store.listDocumentsWaiting = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    assert.ok(await write.send(controller));
+    assert.equal(controller.getState().errorCase, "case-owes", write.name);
+    controller.stop();
+  }
 });

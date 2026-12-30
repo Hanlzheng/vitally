@@ -67,7 +67,7 @@ import { dialogLocked, rolesChangedLine } from "./role-gates.mjs";
 import { clearFilters, filterMenu } from "./menu.mjs";
 import { caseLink, caseText, joinedName } from "./case-names.mjs";
 import { contactTime, outcomeWords, staffShortName } from "./contact-log.mjs";
-import { findClientBox, reachWords } from "./find-client-views.mjs";
+import { clientWords, findClientBox, reachWords } from "./find-client-views.mjs";
 
 // Sam's office screens that are not one case: the Follow-ups queue. Pure
 // functions of records and one persona, exactly like `admin-views.mjs` — no
@@ -446,12 +446,12 @@ export function documentsRow(record, person, ui = {}) {
     `${icon("phone")} Log contact`,
     "open-client-contact",
     "primary",
-    `data-case-id="${id}" id="contact-client-${id}"`,
+    `data-case-id="${id}" id="contact-client-${id}" aria-label="Log contact with ${esc(clientWords(record))}"`,
   )}${button(
     `${icon("file")} Documents`,
     "open-client-documents",
     "secondary",
-    `data-case-id="${id}" id="documents-client-${id}"`,
+    `data-case-id="${id}" id="documents-client-${id}" aria-label="Documents for ${esc(clientWords(record))}"`,
   )}</td></tr>`;
 }
 

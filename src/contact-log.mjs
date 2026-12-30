@@ -107,9 +107,9 @@ export const contactSummary = (entry, { answers = {} } = {}) => {
   return `${parts.join(" — ")}.${note ? ` Note: ${note}` : ""}`;
 };
 
-/** How it went, without its case: "phone, left voicemail". */
-export const outcomeWords = ({ method, outcome }) =>
-  `${METHOD_WORDS[method] ?? method}, ${labelOf([...VOICE_OUTCOMES, ...WRITTEN_OUTCOMES], outcome).toLowerCase()}`;
+/** How it went, without its case: "phone, left voicemail". An incoming one says so first. */
+export const outcomeWords = ({ direction, method, outcome }) =>
+  `${direction === "incoming" ? `${labelOf(CONTACT_DIRECTIONS, direction).toLowerCase()}, ` : ""}${METHOD_WORDS[method] ?? method}, ${labelOf([...VOICE_OUTCOMES, ...WRITTEN_OUTCOMES], outcome).toLowerCase()}`;
 
 export const contactSummaries = (entries, options) =>
   [...entries]

@@ -79,7 +79,7 @@ import { createRedrawHold } from "./redraw-hold.mjs";
 import { findItem, nextItem } from "./menu.mjs";
 import { createGesture, dragIgnores, dragLeavesHours, dragResult, gestureLive } from "./schedule-drag.mjs";
 import { SHIFT_REFUSALS } from "./volunteer-schedule.mjs";
-import { lostChaseDraft } from "./find-client-views.mjs";
+import { lostChaseDraft, sentChaseDraft } from "./find-client-views.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
@@ -653,6 +653,13 @@ if (!config?.configured) {
   function clearFormDrafts(form) {
     if (!form) return;
     for (const field of form.querySelectorAll("[id]")) formDrafts.delete(field.id);
+  }
+
+  // A contact sent again by Try again: its form must not offer it once more.
+  function forgetSentContact(caseId, type) {
+    const sent = [...formDrafts.keys()].filter((id) => sentChaseDraft(id, caseId, type));
+    for (const id of sent) formDrafts.delete(id);
+    if (sent.length) render();
   }
 
   // A dialog's form put away unsent takes its ticks with it, and Log contact's
@@ -1963,17 +1970,22 @@ if (!config?.configured) {
     // `required` and reportValidity have already refused a blank time.
     const entry = contactEntryFromForm(values);
     const { caseId, followupId, contactId } = form.dataset;
+    // Null: the person signed out while it was out. `about` names a client
+    // whose drawer is no longer the open one.
+    let sent;
     if (!contactId) {
-      // Null: the person signed out while it was out.
-      if (!(await controller.logContact(caseId, entry, followupId || null))) return;
+      sent = await controller.logContact(caseId, entry, followupId || null);
+      if (!sent) return;
       // The form stays (it is the tab's, or the task's): back to its defaults.
       clearFormDrafts(form);
       render();
-      notify("success", CONTACT_TOASTS.logged, by);
+      const { about = "" } = sent;
+      notify("success", about + CONTACT_TOASTS.logged, by);
       return;
     }
     try {
-      if (!(await controller.editContact(contactId, entry))) return;
+      sent = await controller.editContact(contactId, entry);
+      if (!sent) return;
     } catch (error) {
       // The newest version is on screen now; what was typed over the old one
       // is not put back over it.
@@ -1987,7 +1999,8 @@ if (!config?.configured) {
     const panel = `contact-edit:${contactId}`;
     if (controller.getState().openPanels.includes(panel)) controller.togglePanel(panel);
     document.getElementById(`contact-${contactId}`)?.focus();
-    notify("success", CONTACT_TOASTS.updated, by);
+    const { about = "" } = sent;
+    notify("success", about + CONTACT_TOASTS.updated, by);
   }
 
   // Copy and Copy all: the same lines the page shows, built from the open
@@ -3140,7 +3153,6 @@ if (!config?.configured) {
       // the same drawer, at its form.
       case "open-client-documents":
       case "open-client-contact":
-        controller.dismissError();
         openDialog("client-documents", { caseId: target.dataset.caseId }, describeFocus(target));
         if (action === "open-client-contact")
           // After the frame that gives a new dialog the keyboard.
@@ -3149,8 +3161,10 @@ if (!config?.configured) {
       case "record-client-document": {
         const { caseId, requestId, revision } = target.dataset;
         // Null: the person signed out while it was out.
-        if (await controller.recordClientDocument(caseId, requestId, revision))
-          notify("success", STAFF_NOTICES.RECORD_DOCUMENT_RESPONSE, by);
+        const sent = await controller.recordClientDocument(caseId, requestId, revision);
+        if (!sent) break;
+        const { about = "" } = sent;
+        notify("success", about + STAFF_NOTICES.RECORD_DOCUMENT_RESPONSE, by);
         break;
       }
       case "open-resolve-help":
@@ -3485,15 +3499,18 @@ if (!config?.configured) {
         // Nothing to retry, or an envelope that no longer matches the draft:
         // the controller answers null and says so on screen. "Sent again."
         // would be a claim that something left this window.
+        const { errorCase } = controller.getState();
         const sent = await controller.retryLast();
         const named = sent?.about ?? "";
         if (sent && !sent.local) notify("success", named + t("toast.sent_again", {}, screenLang()), by);
         // A help request's or a contact's write that landed says what it
         // always says.
-        const { kind, type } = sent?.done ?? {};
+        const { kind, type, about = "" } = sent?.done ?? {};
         if (kind === "assistance") notify("success", ASSISTANCE_NOTICES[type], by);
-        if (kind === "contact") notify("success", CONTACT_TOASTS[type], by);
-        if (kind === "document") notify("success", STAFF_NOTICES[type], by);
+        // It was typed in that client's drawer, whose form keeps its text.
+        if (kind === "contact" && errorCase) forgetSentContact(errorCase, type);
+        if (kind === "contact") notify("success", about + CONTACT_TOASTS[type], by);
+        if (kind === "document") notify("success", about + STAFF_NOTICES[type], by);
         break;
       }
       case "retry-connection":

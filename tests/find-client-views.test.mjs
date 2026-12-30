@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { clientDocumentsBody, findClientBox, lostChaseDraft } from "../src/find-client-views.mjs";
+import { clientDocumentsBody, findClientBox, lostChaseDraft, sentChaseDraft } from "../src/find-client-views.mjs";
 import { documentsRecord } from "../src/case-visibility.mjs";
-import { DRAWERS, dialog, staffScreen } from "../src/views.mjs";
+import { DRAWERS, dialog, page, staffScreen } from "../src/views.mjs";
 
 const ME = { id: "person-me", name: "Ines Rivera", capabilities: ["receive_documents"] };
 const NOW = Date.parse("2026-12-29T15:00:00Z");
@@ -37,6 +37,20 @@ test("more than twenty asks to keep typing, nobody says so, and a failure says w
   assert.match(found([]), /No client this season matches that name\./);
   assert.match(findClientBox({ query: "garc", results: null, status: "loading" }), /role="status"/);
   assert.match(findClientBox({ query: "garc", results: null, status: "failed" }), /couldn't|didn(?:'|&#39;)t/);
+});
+
+test("how many clients match is announced, once", () => {
+  const statuses = (html) => [...html.matchAll(/role="status">([^<]*)</g)].map((match) => match[1]);
+  const three = ["case-1", "case-2", "case-3"].map((caseId) => client({ caseId }));
+  assert.deepEqual(statuses(found(three)), ["3 clients match."]);
+  assert.deepEqual(statuses(found([client()])), ["1 client matches."]);
+  assert.deepEqual(statuses(found(three, true)), ["More clients match. Keep typing the name."]);
+});
+
+test("each result's button says whose documents it opens", () => {
+  const html = found([client(), client({ caseId: "case-2", clientNumber: 1010, firstName: '"Jo"', lastName: "Lee" })]);
+  assert.match(html, /id="found-case-1"[^>]*aria-label="Documents for #1009 José García"/);
+  assert.match(html, /id="found-case-2"[^>]*aria-label="Documents for #1010 &quot;Jo&quot; Lee"/);
 });
 
 test("what is typed is escaped", () => {
@@ -113,6 +127,15 @@ test("the contact form's fields differ per client, and from a case page's", () =
   assert.deepEqual([...first, ...other, "field-contact-new-note"].filter((id) => lostChaseDraft(id, [CHASE])), other);
 });
 
+test("a contact sent again leaves nothing of itself in its form", () => {
+  const ids = ["field-chase-case-1-contact-new-note", "field-chase-case-1-contact-edit-contact-7-note", "field-chase-case-2-contact-new-note", "field-contact-new-note"];
+  assert.deepEqual(ids.filter((id) => sentChaseDraft(id, "case-1", "logged")), [ids[0]]);
+  assert.deepEqual(ids.filter((id) => sentChaseDraft(id, "case-1", "updated")), [ids[1]]);
+  const app = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
+  assert.match(app, /const \{ errorCase \} = controller\.getState\(\);\s+const sent = await controller\.retryLast\(\);/);
+  assert.match(app, /if \(kind === "contact" && errorCase\) forgetSentContact\(errorCase, type\);/);
+});
+
 test("a client who isn't on the list has no phone, form or entry", () => {
   assert.doesNotMatch(body(), /phone-mask|Best time|contact-form|contact-entry|contact-7/);
 });
@@ -141,7 +164,7 @@ test("the drawer uses the office drawer's frame and says its own error once", ()
   assert.ok(DRAWERS.includes("client-documents"));
   const html = dialog(state({
     dialog: "client-documents", dialogContext: { caseId: "case-1" }, clientDocuments: { caseId: "case-1", status: "ready", documents: DOCS },
-    error: { code: "CONFLICT", message: "This case changed. Check the list and try again." }, retryable: false,
+    error: { code: "CONFLICT", message: "This case changed. Check the list and try again." }, errorCase: "case-1", retryable: false,
   }));
   assert.match(html, /class="modal office-drawer" role="dialog" aria-modal="true"/);
   assert.match(html, /OFFICE FOLLOW-UP/);
@@ -149,6 +172,16 @@ test("the drawer uses the office drawer's frame and says its own error once", ()
   assert.equal(html.match(/role="alert"/g).length, 1);
   assert.match(html, /This case changed\. Check the list and try again\./);
   assert.match(html, /chase-phone-case-1/);
+});
+
+test("the drawer says nothing about another client's failure, and the page under it says it once closed", () => {
+  for (const errorCase of ["case-2", null]) {
+    const failed = { error: { code: "OFFLINE", message: "#1010 Ana Ruiz: No connection." }, errorCase, retryable: true };
+    const open = dialog(state({ dialog: "client-documents", dialogContext: { caseId: "case-1" }, clientDocuments: { caseId: "case-1", status: "ready", documents: DOCS }, ...failed }));
+    assert.doesNotMatch(open, /role="alert"|Ana Ruiz|retry-action/);
+    const closed = page(state(failed), "");
+    assert.match(closed, /role="alert"[^]*#1010 Ana Ruiz: No connection\.[^]*data-action="retry-action"/);
+  }
 });
 
 test("Follow-ups draws the search and the row, and an admin's or a site coordinator's has neither", () => {
@@ -170,6 +203,10 @@ test("app.mjs wires the search and the drawer, and never puts the name in an add
   const app = readFileSync(new URL("../src/app.mjs", import.meta.url), "utf8");
   for (const wired of ['case "open-client-documents"', 'case "open-client-contact"', 'case "record-client-document"', 'field.name === "findClient"', 'form.id === "find-client-form"'])
     assert.ok(app.includes(wired), wired);
+  // The controller drops an earlier error, and keeps another client's.
+  const open = app.slice(app.indexOf('case "open-client-documents"'), app.indexOf('case "record-client-document"'));
+  assert.doesNotMatch(open, /dismissError/);
+  assert.match(app, /notify\("success", about \+ STAFF_NOTICES\.RECORD_DOCUMENT_RESPONSE, by\)/);
   assert.match(app, /lostChaseDraft\(id, /);
   assert.doesNotMatch(app, /(?:pushState|replaceState|location\.\w+ =)[^\n]*findClient/);
 });

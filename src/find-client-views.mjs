@@ -1,8 +1,8 @@
 // What someone who chases documents has instead of the case (OpenSpec change
 // limit-case-visibility): Find a client on Follow-ups, and one client's
 // documents in the office drawer. Nothing here opens a case. Pure.
-import { esc, icon, button, emptyLine, fieldId, formatTime, loadingLine, stageBadge, unloadedLine } from "./ui.mjs";
-import { caseText } from "./case-names.mjs";
+import { esc, icon, button, clientNumberLabel, emptyLine, fieldId, formatTime, loadingLine, stageBadge, unloadedLine } from "./ui.mjs";
+import { caseName, caseText } from "./case-names.mjs";
 import { describeStage, holdKind } from "./domain.mjs";
 import { contactSummary, contactTime } from "./contact-log.mjs";
 import { canSeeContact, findQuestion } from "./intake-catalogue.mjs";
@@ -20,12 +20,15 @@ const namedClient = ({ clientNumber, firstName, lastName }) => ({
   answers: { tp_first_name: firstName, tp_last_name: lastName },
 });
 
+/** A client in a button's label: "#1009 José García". */
+export const clientWords = (record) => `${clientNumberLabel(record)} ${caseName(record)}`;
+
 const foundClient = (client) =>
   `<li>${caseText(namedClient(client))}<span class="find-client-stage">${esc(describeStage(client.stage, "en", client).label)}</span>${button(
     `${icon("file")} Documents`,
     "open-client-documents",
     "secondary",
-    `data-case-id="${esc(client.caseId)}" id="found-${esc(client.caseId)}"`,
+    `data-case-id="${esc(client.caseId)}" id="found-${esc(client.caseId)}" aria-label="Documents for ${esc(clientWords(namedClient(client)))}"`,
   )}</li>`;
 
 /**
@@ -44,10 +47,9 @@ export function findClientBox({ query = "", results = null, status = "idle" } = 
     failed: () => say("The search didn't go through. Press Find to try again."),
     ready: () =>
       clients.length
-        ? `<ul class="find-client-results">${clients.map(foundClient).join("")}</ul>${when(
-            results.more,
-            say("More clients match. Keep typing the name."),
-          )}`
+        ? `${when(!results.more, say(clients.length === 1 ? "1 client matches." : `${clients.length} clients match.`))}<ul class="find-client-results">${clients
+            .map(foundClient)
+            .join("")}</ul>${when(results.more, say("More clients match. Keep typing the name."))}`
         : say("No client this season matches that name."),
   }[status];
   return `<section class="panel find-client" aria-labelledby="find-client-title"><h2 id="find-client-title">Find a client</h2><form id="find-client-form" class="board-search" role="search"><label class="sr-only" for="field-find-client">Client's name</label><input id="field-find-client" name="findClient" type="search" value="${esc(query)}" placeholder="Client's name" autocomplete="off"><button id="find-client-submit" type="submit" aria-label="Find">${icon("search")}</button></form>${answer?.() ?? ""}</section>`;
@@ -154,3 +156,7 @@ export function clientDocumentsBody({ documents = null, chase = null, person = n
  */
 export const lostChaseDraft = (id, documentsWaiting) =>
   id.startsWith(fieldId("", "chase")) && !documentsWaiting.some((record) => id.startsWith(fieldId("", chaseScope(record))));
+
+/** Whether a typed field belongs to the form of a contact that was sent. */
+export const sentChaseDraft = (id, caseId, type) =>
+  id.startsWith(fieldId("", `${chaseScope({ id: caseId })}-${type === "logged" ? "contact-new" : "contact-edit"}`));
