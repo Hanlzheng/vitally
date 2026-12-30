@@ -887,9 +887,11 @@ export function createController({
   // state.error     | the failure on screen             | noteFailure, putBack,       | the next press, dismissError,
   //                 |                                   | offerAgain                  | a read that succeeds
   // state.retryable | whether Try again shows           | with either retry below     | with it
-  // localRetry      | what Try again runs, first choice | setLocalRetry, offerAgain   | dropLocalRetry, retryLast
-  // pendingAction   | dispatch's lost request, the very | dispatch, putBack           | its answer, clearSelection,
-  //                 | object; Try again's second choice |                             | dropRowRetry, forgetPendingSave
+  // localRetry      | what Try again runs, first choice | setLocalRetry, offerAgain,  | dropLocalRetry, retryLast,
+  //                 |                                   | putBack                     | putAside
+  // pendingAction   | dispatch's lost request, the very | dispatch, putBack, loseCase | its answer, clearSelection,
+  //                 | object; Try again's second choice |                             | dropRowRetry, putAside,
+  //                 |                                   |                             | forgetPendingSave
   // rowFailure      | the error only the person's next  | keepFailure                 | the next one (compared with
   //                 | step replaces                     |                             | state.error), sayLost
   // failureCase     | error -> the case it is about     | keepFailure, drawer notes   | with the error (WeakMap)
@@ -913,7 +915,8 @@ export function createController({
   // The rules they serve:
   // 1. The same action id goes only with the very same request; anything
   //    changed is a new action with a new id.
-  // 2. A failed background read never replaces a lost reply (`byItself`).
+  // 2. In a staff window, a failed background read never replaces a lost reply
+  //    (`byItself`).
   // 3. A newer refusal of what the person pressed does.
   // 4. Try again does what the message on screen says.
 

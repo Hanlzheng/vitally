@@ -152,7 +152,7 @@ sequenceDiagram
   C->>S: act(envelope)
   S->>DB: rpc("vitally_apply_action", ...)
   Note over DB: one transaction: membership, acting person, receipt, lock case,<br/>authority, revision, payload, stage, eligibility,<br/>then mutate + history + revision + receipt
-  DB-->>S: receipt {actionId, caseId, reference, revision}
+  DB-->>S: receipt {actionId, caseId, reference if the caller can open the case, revision}
   S-->>C: receipt
   C->>C: refresh() and re-render
   DB-->>RT: UPDATE cases, INSERT case_events, ...

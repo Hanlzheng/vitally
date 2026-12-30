@@ -974,7 +974,8 @@ privileged test cleanup against the classroom project.**
 2. **Apply the migrations.** Before you run this on a site that is already live, run the
    query below. It lists the migrations already applied. If 077 or 078 is not in the list, do not run
    this command yet: it applies every migration not yet applied, 078 included, and the old site can't
-   work with 078. Follow "Migrations 077 and 078" below instead.
+   work with 078. Follow "Migrations 077 and 078" below instead, from step 2 when
+   077 is already applied.
 
    ```sh
    NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
