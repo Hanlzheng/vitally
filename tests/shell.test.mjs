@@ -361,7 +361,7 @@ test("the drawer is the modal frame at the edge, and each dialog names its place
 });
 
 test("the drawer list is exported once, for the renderer and app.mjs's focus fallback alike", () => {
-  assert.deepEqual([...DRAWERS], ["log-call", "resolve-help", "volunteer", "assign", "notifications"]);
+  assert.deepEqual([...DRAWERS], ["log-call", "resolve-help", "volunteer", "assign", "notifications", "client-documents"]);
   assert.ok(Object.isFrozen(DRAWERS));
   const app = readFileSync(fileURLToPath(new URL("../src/app.mjs", import.meta.url)), "utf8");
   assert.doesNotMatch(app, /\["log-call",\s*"resolve-help"\]/);
@@ -1402,7 +1402,7 @@ test("a pressed control is found again after a redraw (design D5)", () => {
 
 test("app.mjs marks only the allow-listed press while it runs (design D5)", () => {
   const app = appSource();
-  assert.match(app, /const BUSY_ACTIONS = Object\.freeze\(\["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service"\]\);/);
+  assert.match(app, /const BUSY_ACTIONS = Object\.freeze\(\["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service", "record-client-document"\]\);/);
   const allow = app.slice(app.indexOf("function busyControl("), app.indexOf("function busyControl(") + 600);
   assert.match(allow, /dataset\.caseAction \|\| control\.dataset\.assistanceAction/);
   assert.match(allow, /BUSY_ACTIONS\.includes\(control\.dataset\.action\)/);

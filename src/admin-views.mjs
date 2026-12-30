@@ -110,7 +110,7 @@ const NEEDS = Object.freeze({
   assist: "Needs client assistance access.",
 });
 
-const DOCUMENT_STAGES = Object.freeze(["preparing", "corrections_required", "awaiting_documents"]);
+export const DOCUMENT_STAGES = Object.freeze(["preparing", "corrections_required", "awaiting_documents"]);
 // The stages the office can ask the client for documents from, or add to.
 const ASK_STAGES = Object.freeze(["screening", "preparation_ready", "awaiting_documents"]);
 // The stages `vitally_private.act_close_case` accepts, plus the assisted draft

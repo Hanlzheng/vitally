@@ -4246,6 +4246,15 @@ textarea::placeholder {
     align-items: center;
     justify-content: space-between;
   }
+  /* The phone, best time and note of a client to chase have a line of their own. */
+  .case-list .case-row .queue-contact.chase-contact {
+    flex: 0 0 100%;
+    order: 3;
+  }
+  .case-list .case-row .queue-contact.chase-contact::before,
+  .case-list .case-row .queue-contact.chase-contact::after {
+    content: none;
+  }
 }
 /* A phone: the stage, phone, preparer and reviewer one per line, with the
    button beside them. Follow-ups has none of them: its tag takes a line. */
@@ -4396,6 +4405,68 @@ textarea::placeholder {
   background: var(--vt-background);
   border-color: var(--vt-line);
   color: var(--vt-muted);
+}
+
+/* ---- Someone who chases documents (limit-case-visibility): Find a client
+   above the queue, and the queue's rows for the clients who owe one ---- */
+.find-client {
+  padding: 18px 24px;
+  margin-bottom: 18px;
+}
+.find-client h2 {
+  margin-bottom: 10px;
+  font-size: 19px;
+}
+.find-client .board-search {
+  width: min(100%, 420px);
+  height: calc(var(--vt-tap) + 2px); /* 44 px inside the border */
+  margin-left: 0;
+}
+.find-client .board-search button {
+  width: var(--vt-tap);
+}
+.find-client-note,
+.find-client .loading-line {
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: var(--vt-muted);
+}
+.find-client-results {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.find-client-results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--vt-line);
+}
+.find-client-results .board-client-name {
+  min-width: 0;
+}
+.find-client-stage {
+  color: var(--vt-muted);
+  font-size: 14px;
+}
+.find-client-results .btn {
+  margin-left: auto;
+}
+.queue-missing {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chase-contact .phone-mask {
+  min-height: var(--vt-tap);
+  white-space: nowrap;
+}
+.chase-contact small {
+  display: block;
+  color: var(--vt-muted);
+  overflow-wrap: anywhere;
 }
 
 /* ---- The office drawer: the modal frame at the right edge ---- */

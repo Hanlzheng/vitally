@@ -4,6 +4,7 @@ import { siteUrl } from "./site-root.mjs";
 import { isStaffWindow, hasCasesSide, hasOfficeSide, hasWorkspaceSwitch, workspaceSide } from "./contracts.mjs";
 import { seesAllCases } from "./case-visibility.mjs";
 import { withdrawDialogBody } from "./client-views.mjs";
+import { clientDocumentsBody } from "./find-client-views.mjs";
 import { t, sentence } from "./client-text.mjs";
 import { trainingStrip } from "./training.mjs";
 import { TOAST_ICONS } from "./toast.mjs";
@@ -148,7 +149,7 @@ export const announcesBackOnline = (drawn, state) =>
 
 // The office's drawers: the modal frame placed at the right edge.
 // The Notifications panel (change add-posted-updates) is one too.
-export const DRAWERS = Object.freeze(["log-call", "resolve-help", "volunteer", "assign", "notifications"]);
+export const DRAWERS = Object.freeze(["log-call", "resolve-help", "volunteer", "assign", "notifications", "client-documents"]);
 
 function problemBanner(state) {
   if (!state.error || state.saveState === "failed") return "";
@@ -631,6 +632,9 @@ export function staffScreen(state) {
             (state.assistance ?? []).map((item) => decorateAssistance(item, people)),
             {
               person,
+              ownOnly: !seesAllCases(state.principal),
+              documentsWaiting: state.documentsWaiting ?? [],
+              findClient: state.findClient,
               list: combineLists(state.lists?.cases, state.lists?.assistance),
               filters: state.boardFilters,
               openMenu: state.openMenu ?? null,
@@ -978,6 +982,17 @@ export function dialog(state) {
           accountNotice: state.volunteerAccountNotice ?? null,
           reviewReasonFor: state.reviewReasonFor ?? null,
         },
+      });
+    } else if (state.dialog === "client-documents") {
+      title = "Client's documents";
+      const caseId = state.dialogContext?.caseId;
+      const { status = "loading", documents = null } = state.clientDocuments ?? {};
+      body = clientDocumentsBody({
+        documents,
+        chase: (state.documentsWaiting ?? []).find((record) => record.id === caseId) ?? null,
+        person,
+        ui: { ...ui, status, openPanels: state.openPanels ?? [] },
+        error: state.error,
       });
     } else if (state.dialog === "log-call") {
       title = "Log contact";

@@ -2328,9 +2328,12 @@ function contactSelect(label, name, options, chosen, scope) {
     .join("")}</select></label>`;
 }
 
+/** What every field of a listed client's drawer is named after. */
+export const chaseScope = (record) => `chase-${record?.id ?? ""}`;
+
 /**
  * The only Log contact form (design D8), in the Contacts tab, inside each open
- * task on the case page's Follow-up tab, and in the office drawer. Given
+ * task on the case page's Follow-up tab, and in the office drawers. Given
  * `contact`, the same form edits that entry, prefilled. Field ids are scoped
  * per form, so a draft survives a redraw and two forms never share an id.
  * Both outcome dropdowns are drawn, each in its own fieldset; the one the
@@ -2349,11 +2352,11 @@ export function logContactForm(
   { followupId = null, contact = null, purpose = null } = {},
 ) {
   const view = ui ?? {};
-  const scope = contact
-    ? `contact-edit-${contact.id}`
-    : followupId
-      ? `contact-task-${followupId}`
-      : "contact-new";
+  // A client's drawer can be open over any page, and the next client's after
+  // it, so its fields are named after the client as well.
+  const scope = `${record?.chasing ? `${chaseScope(record)}-` : ""}${
+    contact ? `contact-edit-${contact.id}` : followupId ? `contact-task-${followupId}` : "contact-new"
+  }`;
   const direction = contact?.direction ?? "outgoing";
   const method = contact?.method ?? "phone";
   const shown = outcomeGroup(method, direction);

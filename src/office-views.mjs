@@ -54,6 +54,7 @@ import {
   when,
   explain,
   detailRow,
+  listPhone,
   UNKNOWN_PERSON,
   stageWork,
   isAvailableWork,
@@ -64,7 +65,9 @@ import {
 } from "./staff-views.mjs";
 import { dialogLocked, rolesChangedLine } from "./role-gates.mjs";
 import { clearFilters, filterMenu } from "./menu.mjs";
-import { caseLink, joinedName } from "./case-names.mjs";
+import { caseLink, caseText, joinedName } from "./case-names.mjs";
+import { contactTime, outcomeWords, staffShortName } from "./contact-log.mjs";
+import { findClientBox, reachWords } from "./find-client-views.mjs";
 
 // Sam's office screens that are not one case: the Follow-ups queue. Pure
 // functions of records and one persona, exactly like `admin-views.mjs` — no
@@ -141,7 +144,8 @@ const stopWorkName = (record) =>
 // The tasks that are calls to the client: the notice is the office's own job.
 const callTasks = (record) => Math.max(0, openFollowupCount(record) - openWithdrawalNotices(record));
 
-export function followupQueue(cases = [], assistance = [], now = Date.now()) {
+// `known`: the cases a help request may name, when `cases` are not they.
+export function followupQueue(cases = [], assistance = [], now = Date.now(), known = cases) {
   const records = Array.isArray(cases) ? cases : [];
   const rows = [];
   for (const record of records) {
@@ -181,7 +185,7 @@ export function followupQueue(cases = [], assistance = [], now = Date.now()) {
     if (item?.status === "open" || item?.status === "assigned")
       rows.push({
         kind: "help",
-        record: records.find((record) => record?.id === item?.caseId) ?? null,
+        record: (known ?? []).find((record) => record?.id === item?.caseId) ?? null,
         item,
         draft: false,
         since: item.createdAt,
@@ -198,7 +202,8 @@ export function followupQueue(cases = [], assistance = [], now = Date.now()) {
 
 // What a person without effective admin may act on in Follow-ups (design D8):
 // open help, or help assigned to them, with assist; document waits with no
-// client account and an open request, with receive_documents. An admin (and a
+// client account and an open request, with receive_documents, or any client of
+// the documents list, which holds only those who still owe one. An admin (and a
 // signed-in person with no linked volunteer) keeps the full queue.
 const holds = (person, capability) => Array.isArray(person?.capabilities) && person.capabilities.includes(capability);
 const isIntaker = (person) => Boolean(person) && !holds(person, "admin");
@@ -212,7 +217,7 @@ export function intakerRows(rows, person) {
     if (row.kind === "help")
       return canHelp && (row.item?.status === "open" || (row.item?.status === "assigned" && row.item?.assigneeId === person?.id));
     if (row.kind === "documents")
-      return canReceive && row.record?.ownerUserId === null && Number(row.record?.openRequests ?? 0) > 0;
+      return canReceive && (row.record?.chasing || (row.record?.ownerUserId === null && Number(row.record?.openRequests ?? 0) > 0));
     return false;
   });
 }
@@ -394,14 +399,60 @@ function queueRow(row, person, ui) {
   const { kind, record, item } = row;
   // A help request can name a case this window's list doesn't hold; say so
   // rather than claiming there is no case.
+  // An open one names its client, whose case nobody can open from here.
   const client = record
     ? caseLink(record)
-    : `<span class="muted">${item?.caseId ? "A case in this workspace" : "No case yet"}</span>`;
+    : item?.clientNumber != null || joinedName(item?.answers)
+      ? caseText(item)
+      : `<span class="muted">${item?.caseId ? "A case in this workspace" : "No case yet"}</span>`;
   const contact = item?.contactPreference;
   // A compact row says the stage in words, unless the task's tag has the same ones.
   const repeated = record && describeStage(record.stage, "en", record).label === KIND_LABELS[kind];
   // The case-* classes and data-labels let a narrow list show the row as a few short lines.
   return `<tr class="queue-row case-row" data-kind="${kind}"><td class="queue-kind"><span class="kind-pill ${kind}">${icon(KIND_ICONS[kind])} ${esc(KIND_LABELS[kind])}</span></td><th scope="row" class="queue-client case-client${repeated ? " is-tag-stage" : ""}"><span class="board-name">${client}</span>${when(record, stageBadge(record?.stage, "en", { record }))}</th><td class="queue-needed">${needed(row)}</td><td class="queue-language case-meta" data-label="Language">${languageCell(languageSummary(rowLanguages(row)))}</td><td class="queue-contact case-meta${contact ? "" : " is-empty"}" data-label="Contact preference">${esc(contact || "—")}</td><td class="queue-waiting case-meta ${rowTone(row)}" data-label="Waiting">${waitingCell(row.days)}</td><td class="queue-action case-actions">${rowAction(row, person, ui)}</td></tr>`;
+}
+
+// "12/22/2026 10:05 AM, phone, left voicemail, Jordan P."
+const lastContactWords = (contact) =>
+  contact
+    ? `Last contact: ${contactTime(contact.contactedAt)}, ${outcomeWords(contact)}, ${staffShortName(contact.loggedByName)}`
+    : "No contact yet";
+
+/**
+ * A client who still owes documents, for someone who chases them: their number
+ * and name with nothing to press, since the case is not this person's to open.
+ *
+ * @param {object} record a `documentsRecord`
+ */
+export function documentsRow(record, person, ui = {}) {
+  const days = waitingDays(record.updatedAt, ui.now ?? Date.now());
+  const phone = record.phone ? listPhone(record, person, "followups-phone") : "";
+  const { time, note } = reachWords(record.contact);
+  const id = esc(record.id);
+  const reach = `${phone}${when(time, `<small>Best time: ${esc(time)}</small>`)}${when(note, `<small>${esc(note)}</small>`)}`;
+  return `<tr class="queue-row case-row" data-kind="documents"><td class="queue-kind"><span class="kind-pill documents">${icon(
+    KIND_ICONS.documents,
+  )} ${esc(KIND_LABELS.documents)}</span></td><th scope="row" class="queue-client case-client"><span class="board-name">${caseText(
+    record,
+  )}</span></th><td class="queue-needed"><ul class="queue-missing">${record.missing
+    .map((title) => `<li>${esc(title)}</li>`)
+    .join("")}</ul><small>${esc(
+    lastContactWords(record.lastContact),
+  )}</small></td><td class="queue-language case-meta" data-label="Language">${languageCell(
+    languageSummary(clientLanguages(record.answers)),
+  )}</td><td class="queue-contact case-meta ${reach ? "chase-contact" : "is-empty"}" data-label="Contact">${reach || "—"}</td><td class="queue-waiting case-meta ${waitingTone(
+    days ?? 0,
+  )}" data-label="Waiting">${waitingCell(days)}</td><td class="queue-action case-actions">${button(
+    `${icon("phone")} Log contact`,
+    "open-client-contact",
+    "primary",
+    `data-case-id="${id}" id="contact-client-${id}"`,
+  )}${button(
+    `${icon("file")} Documents`,
+    "open-client-documents",
+    "secondary",
+    `data-case-id="${id}" id="documents-client-${id}"`,
+  )}</td></tr>`;
 }
 
 /**
@@ -410,18 +461,23 @@ function queueRow(row, person, ui) {
  *
  * @param {object[]} cases      decorated Cases (`decorateStaffCase`)
  * @param {object[]} assistance `listAssistance()`, decorated with helper names
- * @param {object}   ui         `{person, filters, openMenu, busy, now}`
+ * @param {object}   ui         `{person, filters, openMenu, busy, now}`, and for
+ *   someone who doesn't see every case (limit-case-visibility) `{ownOnly,
+ *   documentsWaiting, findClient}`: the clients who owe documents then come
+ *   from `documentsWaiting` alone.
  */
 export function renderFollowups(cases = [], assistance = [], ui = {}) {
   const view = ui ?? {};
+  const ownOnly = view.ownOnly === true;
+  const search = ownOnly && holds(view.person, "receive_documents") ? findClientBox(view.findClient ?? {}) : "";
   if (view.list === "loading" || view.list === "failed")
-    return `<section class="panel office-queue" aria-labelledby="office-queue-title"><div class="section-head"><div><h2 id="office-queue-title" tabindex="-1">Office queue</h2></div></div>${
+    return `${search}<section class="panel office-queue" aria-labelledby="office-queue-title"><div class="section-head"><div><h2 id="office-queue-title" tabindex="-1">Office queue</h2></div></div>${
       view.list === "loading" ? loadingLine("Loading cases…") : unloadedLine("The cases couldn't load.")
     }</section>`;
   const person = view.person ?? null;
   const narrow = isIntaker(person);
   const chosen = officeFilters(view.filters, narrow ? intakerKinds(person) : KIND_VALUES);
-  const queue = followupQueue(cases, assistance, view.now ?? Date.now());
+  const queue = followupQueue(ownOnly ? (view.documentsWaiting ?? []) : cases, assistance, view.now ?? Date.now(), cases);
   const rows = narrow ? intakerRows(queue, person) : queue;
   const counts = queueCounts(rows, chosen);
   const scoped = rows.filter((row) => inLanguage(row, chosen));
@@ -438,7 +494,7 @@ export function renderFollowups(cases = [], assistance = [], ui = {}) {
     name: "Type of work",
     open: view.openMenu === "filter-officeKind",
     options: [["all", "All work"], ...QUEUE_KINDS.filter(([kind]) => !narrow || intakerKinds(person).includes(kind))].map(
-      ([kind, label]) => [kind, label, counts[kind]],
+      ([kind, label]) => [kind, ownOnly && kind === "help" ? "Help requests" : label, counts[kind]],
     ),
   })}${filterMenu({
     key: "language",
@@ -468,8 +524,8 @@ export function renderFollowups(cases = [], assistance = [], ui = {}) {
     ],
   });
 
-  const table = `<div class="case-list"><div class="board-table-wrap"><table class="board-table queue-table"><thead><tr><th scope="col">Task</th><th scope="col">Client</th><th scope="col">What's needed</th><th scope="col">Language</th><th scope="col">Contact preference</th><th scope="col">Waiting</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>${shown
-    .map((row) => queueRow(row, person, view))
+  const table = `<div class="case-list"><div class="board-table-wrap"><table class="board-table queue-table"><thead><tr><th scope="col">Task</th><th scope="col">Client</th><th scope="col">What's needed</th><th scope="col">Language</th><th scope="col">${ownOnly ? "Contact" : "Contact preference"}</th><th scope="col">Waiting</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>${shown
+    .map((row) => (row.record?.chasing ? documentsRow(row.record, person, view) : queueRow(row, person, view)))
     .join("")}</tbody></table></div></div>`;
 
   // The season-end close: for an admin, with the signing work on screen and a
@@ -480,7 +536,7 @@ export function renderFollowups(cases = [], assistance = [], ui = {}) {
       : "";
   const filters = `${menus}${clearFilters(["officeKind", "language"], kindOn || languageOn)}`;
 
-  return `<section class="panel office-queue" aria-labelledby="office-queue-title"><div class="section-head"><div><h2 id="office-queue-title" tabindex="-1">Office queue</h2> <span class="muted small">most urgent first</span></div><span class="muted small">${esc(counts.all)} open · ${esc(over3)} over 3 days</span></div>${when(filters, `<div class="filter-row"><div class="filter-menus" role="group" aria-label="Filters">${filters}</div>${seasonEnd}</div>`)}${when(
+  return `${search}<section class="panel office-queue" aria-labelledby="office-queue-title"><div class="section-head"><div><h2 id="office-queue-title" tabindex="-1">Office queue</h2> <span class="muted small">most urgent first</span></div><span class="muted small">${esc(counts.all)} open · ${esc(over3)} over 3 days</span></div>${when(filters, `<div class="filter-row"><div class="filter-menus" role="group" aria-label="Filters">${filters}</div>${seasonEnd}</div>`)}${when(
     !person,
     `<p class="staff-reason" role="note">${icon("user")} ${esc(NO_LINKED_VOLUNTEER)} Until then this queue is read-only.</p>`,
   )}${shown.length ? table : empty}<p class="field-note board-note">Waiting turns amber at 3 days and red at 5. Names are shown so you can recognize returning clients.</p></section>${

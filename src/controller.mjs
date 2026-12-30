@@ -116,6 +116,10 @@ const CASE_LISTS = Object.freeze(["staff", "office-cases", "office-volunteers"])
 // client who still owes documents (change limit-case-visibility).
 const CLAIMS = Object.freeze(["CLAIM_PREPARATION", "CLAIM_REVIEW"]);
 const CHASE_DIALOG = "client-documents";
+const STAFF_DOCUMENT_CONFLICT_MESSAGE = "This case changed. Check the list and try again.";
+// Find a client: what is typed, and what the last search answered
+// (`{clients, more}`). Window-local, never persisted.
+const freshSearch = () => ({ query: "", results: null, status: "idle" });
 // The screens only a schedule viewer may be on (design D11).
 // My profile is main's (change add-my-profile), a cleared window's, not a
 // schedule viewer's; its "Your shifts this week" follows a cleared window's
@@ -455,6 +459,10 @@ export function createController({
     // The clients who still owe documents, for someone who chases them and
     // doesn't see every case (`documentsRecord`). Never among `cases`.
     documentsWaiting: [],
+    findClient: freshSearch(),
+    // The documents the open drawer (CHASE_DIALOG) shows: `{caseId, status,
+    // documents}`. `getState` gives them for the drawer's own client only.
+    clientDocuments: null,
     // How often this window lost a case, or a client's panel: the page then
     // drops what was typed on it (change limit-case-visibility, design D6).
     accessLosses: 0,
@@ -1042,7 +1050,8 @@ export function createController({
     const entries = gone.flatMap((record) => record.contacts.map((contact) => `contact-edit:${contact.id}`));
     if (!gone.some((record) => record.id === state.savedCase?.id))
       state.openPanels = state.openPanels.filter((panel) => !entries.includes(panel));
-    const open = state.dialog === CHASE_DIALOG ? gone.find((record) => record.id === state.dialogContext?.caseId) : null;
+    // Someone who recorded the last document here sees the documents still.
+    const open = gone.find((record) => drawerOpenFor(record.id) && !recording.has(record.id) && !recorded.has(record.id));
     const unknown = saysUnanswered() && gone.some((record) => record.id === lastUnanswered.caseId) ? lastUnanswered : null;
     if (!open && !unknown) return;
     if (open) {
@@ -1053,6 +1062,161 @@ export function createController({
     if (unknown) offerAgain(unknown);
     else if (!writtenHere(open.id)) sayLost(CHASE_LOST, open.id);
     persistSession();
+  }
+
+  const drawerOpenFor = (caseId) => state.dialog === CHASE_DIALOG && state.dialogContext?.caseId === caseId;
+  // Someone who chases documents and doesn't see every case.
+  const chasesDocuments = () => volunteerWindow() && able("receive_documents");
+
+  // ---- Find a client ------------------------------------------------------
+  let searchRun = 0;
+  function forgetSearch() {
+    searchRun += 1;
+    state.findClient = freshSearch();
+    state.clientDocuments = null;
+  }
+  // The box's text as it is typed. Like `setBoardSearchDraft`, no redraw.
+  function setFindClientDraft(value) {
+    state.findClient = { ...state.findClient, query: String(value ?? "") };
+  }
+  // The name goes to the search and nowhere else: a failure is said in the box.
+  async function findClient(name) {
+    if (!chasesDocuments()) return;
+    const run = (searchRun += 1);
+    const query = String(name ?? "");
+    const letters = [...query.replace(/\s/g, "")].length;
+    const answer = (status, results = null) => {
+      state.findClient = { query: state.findClient.query, results, status };
+      show();
+    };
+    setFindClientDraft(query);
+    if (letters < 2) return answer(letters ? "short" : "idle");
+    answer("loading");
+    try {
+      const results = await store.findClient(query.trim());
+      if (run === searchRun) answer("ready", results);
+    } catch (error) {
+      if (run !== searchRun) return;
+      if (!UNKNOWN_OUTCOME.includes(error?.code)) noteReadFailure(error);
+      answer("failed");
+    }
+  }
+
+  // ---- one client's documents ---------------------------------------------
+  const openClientDocuments = (caseId) => openDialog(CHASE_DIALOG, { caseId });
+  function closeClientDocuments() {
+    state.dialog = null;
+    state.dialogContext = null;
+    state.clientDocuments = null;
+    state.accessLosses += 1;
+  }
+
+  const documentsOrder = readOrder();
+  async function readClientDocuments(caseId) {
+    const span = workSpan;
+    const read = documentsOrder.start();
+    const stale = () => workSpan !== span || !drawerOpenFor(caseId) || read.overtaken();
+    try {
+      const documents = await store.clientDocuments(caseId);
+      if (stale()) return;
+      read.applied();
+      state.clientDocuments = { caseId, status: "ready", documents };
+      noteConnected();
+    } catch (error) {
+      if (stale()) return;
+      if (error?.code === "NOT_FOUND") {
+        closeClientDocuments();
+        if (saysUnanswered() && lastUnanswered.caseId === caseId) offerAgain(lastUnanswered);
+        else sayLost(CHASE_LOST, caseId);
+      } else {
+        if (state.clientDocuments?.status !== "ready") state.clientDocuments = { caseId, status: "failed", documents: null };
+        noteLocalFailure(error, () => readClientDocuments(caseId), { byItself: true });
+      }
+    }
+    show();
+  }
+
+  // The clients with a document of theirs on its way from this window, and
+  // those with one that landed, until a list read since then is in: such a
+  // client leaves the list by this person's own doing.
+  const recording = new Set();
+  const recorded = new Set();
+  async function recordClientDocument(caseId, requestId, revision) {
+    const key = `document:${caseId}:${requestId}:${revision}`;
+    return await sendDocument(
+      unansweredWrites.get(key) ?? {
+        key,
+        thing: `document:${requestId}`,
+        caseId,
+        request: {
+          actionId: newActionId(),
+          caseId,
+          expectedRevision: Number(revision),
+          type: "RECORD_DOCUMENT_RESPONSE",
+          payload: { requestId },
+        },
+        send: sendDocument,
+        done: { kind: "document", type: "RECORD_DOCUMENT_RESPONSE" },
+      },
+    );
+  }
+
+  // Shaped like `sendContact`: the list and the drawer's documents are read
+  // again, never the case.
+  async function sendDocument(write) {
+    const { request, caseId } = write;
+    const generation = signOuts;
+    const release = holdWrite(caseId);
+    const finish = () => {
+      release();
+      recording.delete(caseId);
+    };
+    const readAgain = async () => {
+      let failure = null;
+      await loadList().catch((error) => (failure = error));
+      if (signOuts === generation && drawerOpenFor(caseId)) await readClientDocuments(caseId);
+      return failure;
+    };
+    recording.add(caseId);
+    state.busy = true;
+    state.error = null;
+    dropLocalRetry();
+    dropRowRetry();
+    show();
+    try {
+      await store.act(request);
+      if (signOuts !== generation) return null;
+      answered(write);
+      recorded.add(caseId);
+      state.busy = false;
+      noteConnected();
+      const failure = await readAgain();
+      if (signOuts !== generation) return null;
+      if (failure) noteRereadFailure(failure);
+      finish();
+      show();
+      return request;
+    } catch (error) {
+      if (signOuts !== generation) return null;
+      state.busy = false;
+      const missing = error?.code === "NOT_FOUND";
+      const changed = error?.code === "CONFLICT" || error?.code === "INVALID_TRANSITION";
+      if (missing && drawerOpenFor(caseId)) closeClientDocuments();
+      noteFailure(error, changed ? { message: STAFF_DOCUMENT_CONFLICT_MESSAGE } : missing ? { message: CHASE_LOST } : undefined);
+      if (UNKNOWN_OUTCOME.includes(error?.code)) {
+        noteUnanswered(write);
+        // The next read may take the button away, or the client.
+        offerAgain(write);
+        keepOpenRetry();
+      } else answered(write);
+      if (changed || missing) {
+        keepFailure(caseId);
+        await readAgain();
+      }
+      finish();
+      show();
+      throw error;
+    }
   }
 
   // The same for a help request that left while its answer is unknown.
@@ -1506,6 +1670,7 @@ export function createController({
     const span = workSpan;
     const read = listOrder.start();
     const landed = landedOn;
+    const taken = [...recorded];
     const volunteer = volunteerWindow();
     const [cases, waiting, owing] = await Promise.all([
       store.listCases({ person: state.principal }),
@@ -1528,6 +1693,11 @@ export function createController({
     const chased = state.documentsWaiting;
     state.documentsWaiting = owing.map(documentsRecord);
     noteChaseGone(chased);
+    for (const id of taken) recorded.delete(id);
+    // What changes the list may have changed the open drawer's documents.
+    // Never awaited: a slow answer must not hold the list.
+    const shown = state.dialog === CHASE_DIALOG ? state.dialogContext?.caseId : null;
+    if (shown && !recording.has(shown)) void readClientDocuments(shown);
     // The office's labels ride with the case list, so a live refresh brings
     // both. Only a staff window reads them. The open menu is left alone.
     if (staffWindow()) {
@@ -1578,6 +1748,10 @@ export function createController({
   // is dropped, and an office list they may no longer hold goes at once.
   async function rereadForStanding(sawAll) {
     workSpan += 1;
+    if (!chasesDocuments()) {
+      if (state.dialog === CHASE_DIALOG) closeClientDocuments();
+      forgetSearch();
+    }
     if (sawAll && volunteerWindow()) {
       const me = state.principal.personId;
       // The case a dialog is about. The leave dialogs name where to go next.
@@ -4231,6 +4405,9 @@ export function createController({
   function forgetVolunteerWork() {
     workSpan += 1;
     state.documentsWaiting = [];
+    forgetSearch();
+    recording.clear();
+    recorded.clear();
     ownWrites.clear();
     landedOn = null;
     unansweredWrites.clear();
@@ -4815,7 +4992,9 @@ export function createController({
     // Start next season is about the season the page read when it opened.
     if (name === "start-season" && state.seasonSettings?.season != null)
       state.dialogContext = { ...state.dialogContext, expectedSeason: Number(state.seasonSettings.season) };
+    if (name === CHASE_DIALOG) state.clientDocuments = { caseId: context?.caseId ?? null, status: "loading", documents: null };
     show();
+    return name === CHASE_DIALOG ? readClientDocuments(context?.caseId ?? null) : undefined;
   }
 
   function closeDialog() {
@@ -7655,6 +7834,8 @@ export function createController({
       people: [...state.people],
       assistance: [...state.assistance],
       documentsWaiting: [...state.documentsWaiting],
+      findClient: { ...state.findClient },
+      clientDocuments: drawerOpenFor(state.clientDocuments?.caseId) ? { ...state.clientDocuments } : null,
       volunteers: state.volunteers.map((entry) => ({ ...entry })),
       earlierVolunteers: state.earlierVolunteers.map((entry) => ({ ...entry })),
       volunteerFilters: { ...state.volunteerFilters },
@@ -7710,6 +7891,10 @@ export function createController({
     toggleAddSubstep,
     saveOfficeDraft,
     runAssistanceAction,
+    findClient,
+    setFindClientDraft,
+    openClientDocuments,
+    recordClientDocument,
     logContact,
     openLabelMenu,
     closeLabelMenu,

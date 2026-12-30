@@ -79,6 +79,7 @@ import { createRedrawHold } from "./redraw-hold.mjs";
 import { findItem, nextItem } from "./menu.mjs";
 import { createGesture, dragIgnores, dragLeavesHours, dragResult, gestureLive } from "./schedule-drag.mjs";
 import { SHIFT_REFUSALS } from "./volunteer-schedule.mjs";
+import { lostChaseDraft } from "./find-client-views.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
@@ -387,6 +388,7 @@ if (!config?.configured) {
     showDraftLink();
     markPressed(state);
     tickCooldown(state);
+    const chaseClosed = shownDialog === "client-documents" && !state.dialog;
     const opened = Boolean(state.dialog) && state.dialog !== shownDialog;
     shownDialog = state.dialog ?? null;
     const held = heldInDialog;
@@ -431,6 +433,10 @@ if (!config?.configured) {
     } else if (keyboard && !restoreMenuItem(menuBefore)) {
       if (!restoreField(keyboard) && docRow && !findField(keyboard)) focusDocRow(docRow);
     }
+    // The client left the list and took their drawer along: the keyboard goes
+    // where closing it would have put it.
+    if (chaseClosed && keyboard && document.activeElement === document.body)
+      root.querySelector("#office-queue-title")?.focus();
     // A held upload read that has just appeared takes the keyboard, to its
     // heading (Task 3 draws it); a redraw of the same read leaves it be.
     const review = state.shadedReview ?? null;
@@ -800,9 +806,17 @@ if (!config?.configured) {
     draftOffers.follow(null);
   }
 
+  // What was typed in the drawer of a client who still owes documents goes once
+  // they have left that list, whether the drawer was open or not.
+  function forgetChaseDrafts() {
+    const { documentsWaiting = [] } = controller.getState();
+    for (const id of [...formDrafts.keys()]) if (lostChaseDraft(id, documentsWaiting)) formDrafts.delete(id);
+  }
+
   function restoreFormDrafts() {
     dropStaleCloseConfirmation();
     forgetLostDrafts();
+    forgetChaseDrafts();
     const userId = signedInUserId();
     if (userId !== draftsOwner) formDrafts.clear();
     draftsOwner = userId;
@@ -842,7 +856,7 @@ if (!config?.configured) {
   // buttons, and found again after every draw while the press runs. A
   // sub-step move is never marked because it is not on the allow-list (its
   // `pressed` stays null); the save chip says Saving.
-  const BUSY_ACTIONS = Object.freeze(["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service"]);
+  const BUSY_ACTIONS = Object.freeze(["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service", "record-client-document"]);
   function busyControl(control) {
     if (!control?.dataset) return false;
     if (control.dataset.caseAction || control.dataset.assistanceAction) return true;
@@ -3122,6 +3136,23 @@ if (!config?.configured) {
         if (await controller.readInPlace(caseId)) openDialog("log-call", { caseId }, opener);
         break;
       }
+      // A client's documents, from their row or from a search. Log contact is
+      // the same drawer, at its form.
+      case "open-client-documents":
+      case "open-client-contact":
+        controller.dismissError();
+        openDialog("client-documents", { caseId: target.dataset.caseId }, describeFocus(target));
+        if (action === "open-client-contact")
+          // After the frame that gives a new dialog the keyboard.
+          requestAnimationFrame(() => root.querySelector(".modal form.contact-form:not([data-contact-id]) select")?.focus());
+        break;
+      case "record-client-document": {
+        const { caseId, requestId, revision } = target.dataset;
+        // Null: the person signed out while it was out.
+        if (await controller.recordClientDocument(caseId, requestId, revision))
+          notify("success", STAFF_NOTICES.RECORD_DOCUMENT_RESPONSE, by);
+        break;
+      }
       case "open-resolve-help":
         controller.dismissError();
         openDialog("resolve-help", { itemId: target.dataset.itemId }, describeFocus(target));
@@ -3462,6 +3493,7 @@ if (!config?.configured) {
         const { kind, type } = sent?.done ?? {};
         if (kind === "assistance") notify("success", ASSISTANCE_NOTICES[type], by);
         if (kind === "contact") notify("success", CONTACT_TOASTS[type], by);
+        if (kind === "document") notify("success", STAFF_NOTICES[type], by);
         break;
       }
       case "retry-connection":
@@ -3691,6 +3723,13 @@ if (!config?.configured) {
     }
   }
 
+  // Find a client asks the server, so it waits for a pause in the typing.
+  let searchTimer = null;
+  function searchSoon(name) {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => void controller.findClient(name), 300);
+  }
+
   // Send back is off until a pick or a note is there.
   function syncSendBack(field) {
     const row = field.closest?.(".volunteer-review");
@@ -3777,6 +3816,10 @@ if (!config?.configured) {
       keepTyping(field, "#assign-search", () => controller.setAssignSearch(field.value));
     } else if (field.name === "lookup") controller.setLookup(field.value);
     else if (field.name === "boardSearch") controller.setBoardSearchDraft(field.value);
+    else if (field.name === "findClient") {
+      controller.setFindClientDraft(field.value);
+      searchSoon(field.value);
+    }
     // Kept in state so a re-render re-renders them rather than blanking them.
     // None of these three re-render: the field already shows what was typed.
     else if (field.name === "code") controller.editAuthCode(field.value);
@@ -3903,7 +3946,10 @@ if (!config?.configured) {
       const assistControl = form.querySelector(
         'button[type="submit"][data-assistance-action]',
       );
-      if (form.matches(".contact-form")) {
+      if (form.id === "find-client-form") {
+        clearTimeout(searchTimer);
+        await controller.findClient(form.elements.findClient.value);
+      } else if (form.matches(".contact-form")) {
         await submitContact(form, by);
       } else if (form.id === "my-profile-form") {
         await submitMyProfile(form, by);

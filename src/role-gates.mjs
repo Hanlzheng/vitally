@@ -22,6 +22,7 @@ export const DIALOG_CAPABILITY = Object.freeze({
   "request-documents": "admin",
   "log-call": "followup",
   "resolve-help": "assist",
+  "client-documents": "receive_documents",
   "request-corrections": "review",
 });
 
