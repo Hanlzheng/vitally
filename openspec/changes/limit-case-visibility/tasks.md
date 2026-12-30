@@ -29,9 +29,9 @@
 
 ## 5. Follow-ups for Intakers
 
-- [ ] 5.1 List open help requests and clients waiting for documents from their functions
-- [ ] 5.2 Add the documents row: missing documents, masked phone, last contact, Log contact and correcting one's own entry
-- [ ] 5.3 Add Find a client, the client's documents and Record document received
+- [x] 5.1 List open help requests and clients waiting for documents from their functions
+- [x] 5.2 Add the documents row: missing documents, masked phone, last contact, Log contact and correcting one's own entry
+- [x] 5.3 Add Find a client, the client's documents and Record document received
 
 ## 6. Browser story and documentation
 
