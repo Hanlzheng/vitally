@@ -321,7 +321,9 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
       const logged = await ok(log(f.preparer, contact));
       await assign(f, caseId, "preparer", preparer2.personId, f.preparerId);
       const events = await count(f, "case_events", caseId);
-      assert.deepEqual(await ok(apply(f.preparer, claim)), claimed);
+      const { reference, ...claimedWithoutId } = claimed;
+      assert.ok(reference);
+      assert.deepEqual(await ok(apply(f.preparer, claim)), claimedWithoutId, "the Application ID is not given again");
       assert.deepEqual(await ok(log(f.preparer, contact)), logged);
       assert.equal(await count(f, "contact_log", caseId), 1);
       assert.equal(await count(f, "case_events", caseId), events);
@@ -341,6 +343,48 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
       await hidden(log(f.intaker, { ...call, p_action_id: randomUUID() }), "a new call");
       await hidden(correct(f.intaker, { ...change, p_action_id: randomUUID(), p_expected_revision: 2 }), "a new correction");
       await refused(correct(f.intaker, { ...change, p_entry: entry({ note: "Changed." }) }), "VALIDATION", "another correction");
+    });
+
+    await t.test("the Application ID is only in an answer to someone who can open the case", async () => {
+      const recordFor = async (caseId, title) =>
+        applyArgs({
+          caseId, revision: await revisionOf(f, caseId), type: "RECORD_DOCUMENT_RESPONSE",
+          payload: { requestId: await requestId(f, caseId, title) },
+        });
+      const referenceOf = async (caseId) => (await one(f, "select reference from public.cases where id=$1", [caseId])).reference;
+      const answer = (args, extra = {}) => ({
+        actionId: args.p_action_id, caseId: args.p_case_id, revision: args.p_expected_revision + 1, ...extra,
+      });
+      // From the list, and found by name: the case is never the Intaker's to open.
+      const listed = await officeWaiting(f, ["W-2", "Photo ID"]);
+      for (const [caseId, title] of [[listed, "W-2"], [await f.assistedCase(), f.sampleRequest.title]]) {
+        const args = await recordFor(caseId, title);
+        assert.deepEqual(await ok(apply(f.intaker, args)), answer(args), `${title}: the first answer`);
+        assert.deepEqual(await ok(apply(f.intaker, args)), answer(args), `${title}: a repeat`);
+      }
+      // A contact's answer never had it.
+      const call = contactArgs({ caseId: listed, entry: entry() });
+      const logged = await ok(log(f.intaker, call));
+      assert.deepEqual(Object.keys(logged).sort(), ["actionId", "caseId", "contactId", "revision"]);
+      const changed = await ok(correct(f.intaker, editContactArgs({ contactId: logged.contactId, revision: 1, entry: entry() })));
+      assert.deepEqual(Object.keys(changed).sort(), ["actionId", "caseId", "contactId", "revision"]);
+
+      // While they hold its help request the case is theirs to open, and no longer.
+      const itemId = await helpItem(f, listed);
+      await f.actAssistance(f.intaker, itemId, "CLAIM", "");
+      const helping = await recordFor(listed, "Photo ID");
+      const withId = answer(helping, { reference: await referenceOf(listed) });
+      assert.deepEqual(await ok(apply(f.intaker, helping)), withId, "the help request's holder");
+      assert.deepEqual(await ok(apply(f.intaker, helping)), withId, "the holder's repeat");
+      await f.actAssistance(f.intaker, itemId, "RESOLVE", "Done.");
+      assert.deepEqual(await ok(apply(f.intaker, helping)), answer(helping), "a repeat after resolving it");
+
+      // The office's answers are as before.
+      const office = await officeWaiting(f, ["W-2"]);
+      const args = await recordFor(office, "W-2");
+      const full = answer(args, { reference: await referenceOf(office) });
+      assert.deepEqual(await ok(apply(f.siteCoordinator, args)), full, "an admin");
+      assert.deepEqual(await ok(apply(f.siteCoordinator, args)), full, "an admin's repeat");
     });
 
     await t.test("finished cases are read-only for their preparer and reviewer", async () => {

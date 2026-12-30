@@ -815,6 +815,8 @@ test("case visibility: who reads a case's rows, over its whole life", async (t) 
       await check("preparer reassigned", ["preparer2", "reviewer"]);
       await help("assigned", f.preparerId);
       await check("the former preparer holds its help request", ["preparer", "preparer2", "reviewer"], "preparer");
+      await help("resolved", f.preparerId);
+      await check("the former preparer resolved it", ["preparer2", "reviewer"]);
       await help("assigned", f.intakerId);
       await check("help request claimed", ["preparer2", "reviewer", "intaker"], "intaker");
       await help("resolved", f.intakerId);
