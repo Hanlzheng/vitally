@@ -6,7 +6,7 @@
 
 ## 0. Evidence
 
-- **Commits**: 61 on the branch, two of them merges of `main` (`738d774`, `b2c03bb`)
+- **Commits**: 60 on the branch, two of them merges of `main` (`738d774`, `b2c03bb`)
 - **Diff**: 81 files, +10988 / -852 without `openspec/`
 - **Tasks**: 26 of 26
 - **Time**: planned on 2026-12-27; built from 2026-12-28 22:50 to 2026-12-29 23:50, with breaks
