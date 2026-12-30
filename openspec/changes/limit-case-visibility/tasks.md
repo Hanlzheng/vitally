@@ -22,10 +22,10 @@
 
 ## 4. The Work board and the case page
 
-- [ ] 4.1 Draw waiting cases, drop "Everyone / Mine" for volunteers, add the finished-cases line and the Greeter's note
-- [ ] 4.2 Make finished cases read-only for their volunteers; show the help request holder what they can do
-- [ ] 4.3 Say who may have taken a case when a claim is refused
-- [ ] 4.4 Name the board's tabs "Preparation" and "Review" at every width
+- [x] 4.1 Draw waiting cases, drop "Everyone / Mine" for volunteers, add the finished-cases line and the Greeter's note
+- [x] 4.2 Make finished cases read-only for their volunteers; show the help request holder what they can do
+- [x] 4.3 Say who may have taken a case when a claim is refused
+- [x] 4.4 Name the board's tabs "Preparation" and "Review" at every width
 
 ## 5. Follow-ups for Intakers
 
