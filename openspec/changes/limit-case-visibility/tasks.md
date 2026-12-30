@@ -15,10 +15,10 @@
 
 ## 3. The site's reads and live updates
 
-- [ ] 3.1 Narrow the store's list read for volunteers and add the five new reads
-- [ ] 3.2 Subscribe to the signal, and read the lists and the open case again
-- [ ] 3.3 Close a page whose case is gone; keep the confirmation after an action that ended access
-- [ ] 3.4 Write `tests/rollout-case-visibility.mjs` and the CI step that runs it at both migrations
+- [x] 3.1 Narrow the store's list read for volunteers and add the five new reads
+- [x] 3.2 Subscribe to the signal, and read the lists and the open case again
+- [x] 3.3 Close a page whose case is gone; keep the confirmation after an action that ended access
+- [x] 3.4 Write `tests/rollout-case-visibility.mjs` and the CI step that runs it at both migrations
 
 ## 4. The Work board and the case page
 
