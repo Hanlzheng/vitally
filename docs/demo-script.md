@@ -114,20 +114,19 @@ About 12 minutes with all four windows. It follows Lena Okafor's case (client A)
    editable. Fill a household cell, press **Save** ("Saved"; the editor stays open), then
    **Close**. **English** in the **Draft 13614-C** menu now carries that value in the shaded cell. This is the point:
    the volunteer's half of the form is data, filled into the real PDF.
-6. **Preparer: hand off to review.** On **Overview**, answer *Who confirmed the intake information*
-   (Client) and *How* (Phone), tick "I have completed the shaded parts of the 13614-C." and the State
-   Forgiveness line, enter today's date, and press **Record that preparation is complete in
+6. **Preparer: hand off to review.** On **Overview**, answer *Intake confirmed by* (Client) and
+   *Way of interviewing* (Phone), tick "Shaded area of the 13614-C completed" and the State
+   Forgiveness line, keep today's date, and press **Record that preparation is complete in
    TaxSlayer**. The case moves to *Pending review*. Where a review button would be, the page says
    "You prepared this case, so you cannot review it." The database refuses it too, whatever the
    screen shows.
 7. **Reviewer window: claim the review.** On the Work board's **Waiting for review** tab, the case
    has **Claim review**. Press it.
-8. **Reviewer: approve.** In *Before you approve*: today's date, PA forgiveness, *Did you go over
-   the return with the taxpayer/spouse?* **Yes** (then the date and how), and *How will the client
-   sign Form 8879?* **E-sign in the TaxSlayer Customer Portal**. The Exit Form is optional. Press
-   **Approve this review**. The case is *Ready to exit*. (If you answer **No** to going over the
-   return, the office gets a go-over task in Follow-ups first, and **Mark ready to e-file** waits
-   for it.)
+8. **Reviewer: approve.** In *Before you approve*: today's date, PA forgiveness, *Went over the
+   return?* **Yes** (the date is today's already; choose how), and *Way to sign Form 8879*
+   **E-sign**. The Exit Form is optional. Press **Approve this review**. The case is *Ready to
+   exit*. (If you answer **No** to going over the return, the office gets a go-over task in
+   Follow-ups first, and **Mark ready to e-file** waits for it.)
 9. **Client window.** The case now reads **Ready to sign**: "Your return has been checked. Please
    e-sign Form 8879 in the TaxSlayer Customer Portal." Nothing about a refund amount or bank
    details, and nothing from the reviewer's notes.

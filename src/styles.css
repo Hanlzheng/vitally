@@ -5447,7 +5447,7 @@ textarea::placeholder {
   color: var(--vt-primary);
 }
 
-/* ---- Dates: Month / Day / Year (年 / 月 / 日 in Chinese); the year box is the wide one ---- */
+/* ---- Dates: Month / Day / Year (月 / 日 / 年 in Chinese); the year box is the wide one ---- */
 .q-date {
   display: flex;
   flex-wrap: wrap;
@@ -7405,15 +7405,97 @@ body:has(.case-opening), body:has(.case-opening) * { cursor: progress !important
    is hidden, so a stale value is never sent. */
 .q-form .field,
 .q-form .check-group {
-  margin-top: 12px;
+  margin-top: 20px;
+  margin-bottom: 0;
+}
+/* Choices sit side by side under their question, and a box is no wider than
+   what goes in it, so the form reads as a short list of questions. */
+.q-form .check-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 28px;
+}
+.q-form .check-group > legend,
+.q-form .field > span {
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vt-ink);
+}
+.q-form .checkbox-row.small {
+  font-size: 14px;
+}
+.q-form > .checkbox-row.small {
+  margin: 16px 0 0;
+}
+.q-form input[type="date"] {
+  max-width: 200px;
+}
+.q-form input[type="datetime-local"] {
+  max-width: 260px;
+}
+.q-form input[type="text"] {
+  max-width: 420px;
+}
+.q-form input[inputmode="decimal"] {
+  max-width: 160px;
+}
+.q-form textarea {
+  max-width: 720px;
+}
+.q-form > .btn,
+.q-form .next-step-actions {
+  margin-top: 22px;
+}
+.q-form .q-exit-group-body > .btn {
+  margin-top: 16px;
 }
 .q-when-yes,
-.q-when-in-person {
+.q-when-in-person,
+.q-when-other {
   display: none;
 }
 .staff-form:has(input[name="wentOver"][value="yes"]:checked) .q-when-yes,
-.staff-form:has(input[name="signMethod"][value="in_person"]:checked) .q-when-in-person {
+.staff-form:has(input[name="signMethod"][value="in_person"]:checked) .q-when-in-person,
+.staff-form:has(input[name="confirmedBy"][value="other"]:checked) .q-when-other {
   display: block;
+}
+/* The Exit Form is its own area inside the reviewer form: a tinted box with
+   its own title, holding the sections and the Remarks that print on the form.
+   Its sections sit side by side while closed; an opened one takes the full
+   width. */
+.q-exit-form {
+  max-width: 760px;
+  margin-top: 26px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--vt-primary-line);
+  border-radius: var(--vt-radius);
+  background: var(--vt-background);
+}
+.staff-form .q-exit-form > h4 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--vt-ink);
+}
+.q-exit-form > .hint {
+  margin: 4px 0 12px;
+}
+.q-exit-form .q-exit-group {
+  background: var(--vt-surface);
+}
+.q-exit-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.q-exit-groups > .q-exit-group {
+  margin-top: 0;
+}
+.q-exit-groups > .q-exit-group[open] {
+  grid-column: 1 / -1;
 }
 .q-exit-group {
   border: 1px solid var(--vt-line);

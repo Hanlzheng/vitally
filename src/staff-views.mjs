@@ -76,7 +76,9 @@ import {
   signDefault,
   goOverPrefill,
   changedAnswers,
+  debitDateDefault,
 } from "./questionnaires.mjs";
+import { nyToday } from "./volunteer-schedule.mjs";
 import { demoFillButton } from "./demo-fill.mjs";
 import { dialogLocked, rolesChangedLine } from "./role-gates.mjs";
 import {
@@ -1187,6 +1189,11 @@ function answerRows(question, value, options) {
     : { rows: [answerRow(wording(question, options), text)], notSure: 0 };
 }
 
+// A group whose own title repeats its section's shows no sub-heading. Where
+// other groups follow it, it gets a heading of its own here, so every section
+// with sub-headings starts with one.
+const ANSWERS_SUB_TITLE = Object.freeze({ "before.ready": "Form version", "about.you": "Name and contact" });
+
 // One step of the answers: its body is hidden, so nothing in it takes the
 // keyboard, until `answers:<step id>` is in openPanels.
 function answersSection({ id: stepId, title, notSure, body, open }) {
@@ -1231,7 +1238,7 @@ export function answersPanelV2(record, { showContact = false, openPanels = [] } 
               return read.rows;
             });
           if (!rows.length) return "";
-          const title = substepTitleOf(substep, { answers });
+          const title = ANSWERS_SUB_TITLE[substep.id] ?? substepTitleOf(substep, { answers });
           return `<div class="answers-sub">${when(title !== stepTitle, `<h4>${esc(title)}</h4>`)}${rows.join("")}</div>`;
         })
         .join("");
@@ -1742,7 +1749,12 @@ export function nextStep(record, rights, ui = {}) {
         "preparationVersion",
       );
       body = rights.reviewDecision.allowed
-        ? `${when(version > 1, submissionComparison(previous, current, version))}<form class="staff-form q-form">${demoFillButton(ui.demoTools === true)}${reviewerForm(
+        ? `${when(version > 1, submissionComparison(previous, current, version))}<div class="next-step-actions next-step-corrections">${button(
+            `${icon("back")} Ask the preparer for corrections`,
+            "open-request-corrections",
+            "secondary",
+            busy,
+          )}</div><form class="staff-form q-form">${demoFillButton(ui.demoTools === true)}${reviewerForm(
             record,
             ui,
           )}<div class="next-step-actions">${caseSubmit(
@@ -1750,11 +1762,6 @@ export function nextStep(record, rights, ui = {}) {
             "APPROVE_REVIEW",
             "primary",
             `data-service="${esc(record.answers?.service ?? "")}" ${busy}`,
-          )}${button(
-            `${icon("back")} Ask the preparer for corrections`,
-            "open-request-corrections",
-            "secondary",
-            busy,
           )}</div></form><p class="field-note">Approving records the result of the external review; it is not signing or filing, and it is not an acceptance by any tax authority.</p>`
         : explain(rights.reviewDecision);
       break;
@@ -1842,27 +1849,27 @@ const radios = (legend, scope, name, options, chosen) =>
 function preparerForm(record, previous, ui = {}) {
   const scope = "prep";
   const was = previous ?? {};
-  return `${radios("Who confirmed the intake information with the preparer?", scope, "confirmedBy", CONFIRMED_BY, was.confirmedBy)}${input(
-    "Name, if someone else confirmed it",
+  return `${radios("Intake confirmed by", scope, "confirmedBy", CONFIRMED_BY, was.confirmedBy)}<div class="q-when-other">${input(
+    "Name",
     "confirmedByName",
     was.confirmedBy === "other" ? (was.confirmedByName ?? "") : "",
     "text",
     'maxlength="120"',
     scope,
-  )}${radios("How did they confirm it?", scope, "confirmedMethod", CONFIRMED_METHODS, was.confirmedMethod)}${tickBox({
+  )}</div>${radios("Way of interviewing", scope, "confirmedMethod", CONFIRMED_METHODS, was.confirmedMethod)}${tickBox({
     id: fieldId("shadedPartsCompleted", scope),
     name: "shadedPartsCompleted",
     value: "yes",
-    label: "I have completed the shaded parts of the 13614-C.",
+    label: "Shaded area of the 13614-C completed",
     checked: was.shadedPartsCompleted === true,
   })}${tickBox({
     id: fieldId("stateForgivenessSet", scope),
     name: "stateForgivenessSet",
     value: "yes",
-    label: "Filing – PA State return: State Forgiveness set to Y.",
+    label: "PA State return: State Forgiveness set to Y",
     checked: was.stateForgivenessSet === true,
   })}${input(
-    "Date the return was marked ready to review in TaxSlayer (TSO)",
+    "Date ready for review in TaxSlayer",
     "readyForReviewOn",
     todayIso(ui.now ?? Date.now()),
     "date",
@@ -1880,7 +1887,7 @@ function preparerForm(record, previous, ui = {}) {
 // the Result does not use.
 // With fixedMethod (a return already settled at Return to signing) the method
 // is text plus a hidden field instead of radios.
-export function exitGroup(title, prefix, { scope = "rev", fixedMethod = null } = {}) {
+export function exitGroup(title, prefix, { scope = "rev", fixedMethod = null, debitOn = "" } = {}) {
   const method = fixedMethod
     ? `<p class="hint">How it was filed: ${esc(optionLabel(FILING_METHODS, fixedMethod))}</p><input type="hidden" name="${esc(prefix)}.fixedMethod" value="${esc(fixedMethod)}">`
     : radios("How it was filed", scope, `${prefix}.method`, FILING_METHODS, "");
@@ -1906,7 +1913,7 @@ export function exitGroup(title, prefix, { scope = "rev", fixedMethod = null } =
   )}</div><div class="q-exit-when-debit">${input(
     "Debit date",
     `${prefix}.debitOn`,
-    "",
+    debitOn,
     "date",
     "",
     scope,
@@ -1922,12 +1929,15 @@ export const remarksPreview = () =>
 /**
  * The reviewer questionnaire's fields, ending where the Approve button goes.
  * Going over the return starts from the contact log (D9) and the signing
- * choice from the client's service (D6).
+ * choice from the client's service (D6). The go-over date otherwise starts at
+ * today, and each debit date a week later.
  */
 function reviewerForm(record, ui = {}) {
   const scope = "rev";
   const service = record.answers?.service;
   const prefill = goOverPrefill(record.contacts) ?? {};
+  const now = ui.now ?? Date.now();
+  const debit = { debitOn: debitDateDefault(now) };
   const appointment =
     service === "same_day"
       ? ""
@@ -1940,14 +1950,14 @@ function reviewerForm(record, ui = {}) {
           scope,
         )}</div>`;
   return `<h3>Before you approve</h3>${input(
-    "Date the return was marked completed in TaxSlayer (TSO)",
+    "Date completed in TaxSlayer",
     "completedOn",
-    todayIso(ui.now ?? Date.now()),
+    todayIso(now),
     "date",
     "",
     scope,
   )}${radios("PA forgiveness (Schedule SP)", scope, "paForgiveness", PA_FORGIVENESS, "")}${radios(
-    "Did you go over the return with the taxpayer/spouse?",
+    "Went over the return?",
     scope,
     "wentOver",
     [
@@ -1956,21 +1966,21 @@ function reviewerForm(record, ui = {}) {
     ],
     prefill.wentOver ?? "",
   )}<div class="q-when-yes">${input(
-    "Date you went over it",
+    "Date",
     "wentOverOn",
-    prefill.wentOverOn ?? "",
+    prefill.wentOverOn ?? nyToday(now),
     "date",
     "",
     scope,
   )}${radios("How", scope, "wentOverHow", WENT_OVER_HOW, prefill.wentOverHow ?? "")}</div>${radios(
-    "How will the client sign Form 8879?",
+    "Way to sign Form 8879",
     scope,
     "signMethod",
     SIGN_METHODS,
     signDefault(service),
-  )}${appointment}<h4>Exit Form (optional)</h4>${exitGroup("Federal", "federal")}${exitGroup("State", "state")}${LOCAL_TYPES.map(
-    ([type, label]) => exitGroup(`Local: ${label}`, `local.${type}`),
-  ).join("")}${textarea("Remarks (optional)", "remarks", "", 'maxlength="2000" rows="3"', scope)}${remarksPreview()}`;
+  )}${appointment}<section class="q-exit-form" aria-labelledby="q-exit-form-title"><h4 id="q-exit-form-title">Exit Form</h4><p class="hint">Open and fill in only the parts that apply to this return.</p><div class="q-exit-groups">${exitGroup("Federal", "federal", debit)}${exitGroup("State", "state", debit)}${LOCAL_TYPES.map(
+    ([type, label]) => exitGroup(`Local: ${label}`, `local.${type}`, debit),
+  ).join("")}</div>${textarea("Remarks (optional)", "remarks", "", 'maxlength="2000" rows="3"', scope)}${remarksPreview()}</section>`;
 }
 
 const yesNo = (value) => (value ? "Yes" : "No");
@@ -1981,13 +1991,13 @@ function preparerRows(q) {
   return [
     [
       ["confirmedBy", "confirmedByName"],
-      "Confirmed the intake",
+      "Intake confirmed by",
       q.confirmedBy === "other" && q.confirmedByName ? `${who}: ${q.confirmedByName}` : who,
     ],
-    [["confirmedMethod"], "How it was confirmed", optionLabel(CONFIRMED_METHODS, q.confirmedMethod)],
-    [["shadedPartsCompleted"], "Shaded parts of the 13614-C completed", yesNo(q.shadedPartsCompleted)],
-    [["stateForgivenessSet"], "State Forgiveness set to Y", yesNo(q.stateForgivenessSet)],
-    [["readyForReviewOn"], "Ready for review in TaxSlayer on", staffDate(q.readyForReviewOn)],
+    [["confirmedMethod"], "Way of interviewing", optionLabel(CONFIRMED_METHODS, q.confirmedMethod)],
+    [["shadedPartsCompleted"], "Shaded area of the 13614-C completed", yesNo(q.shadedPartsCompleted)],
+    [["stateForgivenessSet"], "PA State return: State Forgiveness set to Y", yesNo(q.stateForgivenessSet)],
+    [["readyForReviewOn"], "Date ready for review in TaxSlayer", staffDate(q.readyForReviewOn)],
   ];
 }
 
@@ -2020,16 +2030,16 @@ function reviewerAnswers(q) {
     ["State", exitLine(exit.state)],
     ...(exit.local ?? []).map((entry) => [`Local: ${entry.type}`, exitLine(entry)]),
   ].filter(([, line]) => line);
-  return `${detailRow("Completed in TaxSlayer on", staffDate(q.completedOn))}${detailRow(
+  return `${detailRow("Date completed in TaxSlayer", staffDate(q.completedOn))}${detailRow(
     "PA forgiveness",
     optionLabel(PA_FORGIVENESS, q.paForgiveness),
   )}${detailRow(
-    "Went over the return with the client",
+    "Went over the return",
     q.wentOver
       ? `Yes, on ${staffDate(q.wentOverOn)}${q.wentOverHow ? ` (${optionLabel(WENT_OVER_HOW, q.wentOverHow).toLowerCase()})` : ""}`
       : "No",
   )}${detailRow(
-    "Form 8879 signing",
+    "Way to sign Form 8879",
     `${optionLabel(SIGN_METHODS, q.signMethod)}${q.signAppointmentAt ? `, appointment ${staffDate(String(q.signAppointmentAt).slice(0, 10))} ${String(q.signAppointmentAt).slice(11, 16)}` : ""}`,
   )}${
     entries.length

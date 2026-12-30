@@ -103,6 +103,7 @@ import { cardsFor } from "../src/document-cards.mjs";
 import { CONTACT_NOT_SHOWN } from "../src/staff-views.mjs";
 import { todayIso } from "../src/questionnaires.mjs";
 import { nowInput } from "../src/contact-log.mjs";
+import { addDays } from "../src/volunteer-schedule.mjs";
 import { SENT_DAY } from "../src/ui.mjs";
 import { findSubstep } from "../src/intake-catalogue.mjs";
 import { t as say, sentence } from "../src/client-text.mjs";
@@ -3220,6 +3221,22 @@ async function runPermutation(t, roles) {
         };
       });
       assert.deepEqual(placement, { sameForm: true, above: true, modals: 0 }, "the reviewer form is not inline above Approve");
+      // The go-over date starts at today and each debit date a week later, both
+      // in New York. They open no group, and Clear puts a changed one back.
+      const nyDay = nowInput().slice(0, 10);
+      const debitDay = addDays(nyDay, 7);
+      assert.equal(await staff.locator(fieldIdOf("rev", "wentOverOn")).inputValue(), nyDay);
+      assert.deepEqual(
+        await staff.locator('[id^="field-rev-"][id$=".debitOn"]').evaluateAll((boxes) => boxes.map((box) => box.value)),
+        Array(7).fill(debitDay),
+      );
+      assert.equal(await staff.locator("details.q-exit-group[open]").count(), 0, "a starting date opened an Exit Form group");
+      await fillReviewer(staff, {
+        exit: { "local.EET": { result: "owe", oweBy: "direct_debit", debitOn: addDays(nyDay, 30) } },
+      });
+      await staff.locator('[data-action="clear-exit-group"][data-group="local.EET"]').click({ timeout: CLICK_MS });
+      assert.equal(await staff.locator(fieldIdOf("rev", "local.EET.debitOn")).inputValue(), debitDay);
+      assert.equal(await staff.locator(radioId("rev", "local.EET.result", "owe")).isChecked(), false);
       const noticesBefore = ((await readAlerts(staff)) ?? []).length;
       await fillReviewer(staff, {
         paForgiveness: "eligible",
@@ -3315,6 +3332,7 @@ async function runPermutation(t, roles) {
       assert.equal(answered.exit_form.federal.amount, "120.00");
       assert.equal(answered.exit_form.local.find((entry) => entry.type === "SIT")?.result, "owe");
       assert.equal(answered.exit_form.state, null);
+      assert.deepEqual(answered.exit_form.local.map((entry) => entry.type), ["SIT"], "a cleared or untouched group was stored");
       const goOver = await one(
         fixture,
         "select status, reason, assignee_person_id, request_id from public.admin_followups where case_id=$1 and purpose='go_over_return'",
@@ -7646,7 +7664,7 @@ async function runPermutation(t, roles) {
 
         await railJump(page, "about.you");
         assert.equal(await textOf(".form-workspace .page-intro h1"), findSubstep("about.you").title.general.zh);
-        // 年 / 月 / 日, in that order in the page; the ids are unchanged.
+        // 月 / 日 / 年, in that order in the page; the ids are unchanged.
         assert.deepEqual(
           await page.evaluate(() =>
             [...document.querySelectorAll('input[id^="field-client-tp_dob-"]')].map((input) => [
@@ -7655,9 +7673,9 @@ async function runPermutation(t, roles) {
             ]),
           ),
           [
-            ["field-client-tp_dob-year", "年"],
             ["field-client-tp_dob-month", "月"],
             ["field-client-tp_dob-day", "日"],
+            ["field-client-tp_dob-year", "年"],
           ],
         );
         await waitForQuiet(page);

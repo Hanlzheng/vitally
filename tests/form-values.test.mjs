@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkDrafts, clearableFields, forgetDrafts, forgetReviewDrafts, formValuesWithLists, groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
+import { checkDrafts, clearableFields, clearField, forgetDrafts, forgetReviewDrafts, formValuesWithLists, groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
 
 // A form is only read through `new FormData(form)` and `querySelectorAll`, so
 // a tiny stand-in with a real FormData is enough (node has no DOM).
@@ -278,4 +278,25 @@ test("typing back to the saved value is not unsaved input", () => {
 
 test("a blank box typed into and emptied again is not unsaved input", () => {
   assert.equal(holdsUnsavedInput(draftsAfter({ defaultValue: "", value: "" })), false);
+});
+
+test("Clear this section unticks a choice and puts a box back to what it was drawn with", () => {
+  const choice = { type: "radio", checked: true, value: "owe" };
+  const amount = { type: "text", value: "45.00", defaultValue: "" };
+  const debit = { type: "date", value: "2026-11-30", defaultValue: "2026-10-26" };
+  for (const field of [choice, amount, debit]) clearField(field);
+  assert.equal(choice.checked, false);
+  assert.equal(choice.value, "owe");
+  assert.equal(amount.value, "");
+  assert.equal(debit.value, "2026-10-26");
+  assert.equal(textDraft(debit), null, "a cleared date is no draft");
+});
+
+test("a debit date the reviewer changed comes back after a redraw", () => {
+  const typed = { type: "date", value: "2026-11-30", defaultValue: "2026-10-26" };
+  const draft = textDraft(typed);
+  assert.deepEqual(draft, { value: "2026-11-30" });
+  const redrawn = { type: "date", value: "2026-10-26", defaultValue: "2026-10-26" };
+  restoreDraft(redrawn, draft);
+  assert.equal(redrawn.value, "2026-11-30");
 });

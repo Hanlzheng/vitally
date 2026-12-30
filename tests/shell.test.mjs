@@ -2729,7 +2729,8 @@ test("the Remarks preview is painted while typing and after anything else that c
   const restore = between("function restoreFormDrafts() {", "function findField(");
   assert.ok(restore.indexOf("syncRemarksPreview(") > restore.indexOf("restoreDraft("), "after the drafts are back");
   const clear = between('case "clear-exit-group": {', 'case "set-workspace-side":');
-  assert.ok(clear.indexOf("syncRemarksPreview(") > clear.indexOf('field.value = ""'), "after the fields are emptied");
+  assert.ok(clear.indexOf("clearField(") > 0, "the fields are cleared");
+  assert.ok(clear.indexOf("syncRemarksPreview(") > clear.indexOf("clearField("), "after the fields are cleared");
 });
 
 // Loading ahead (openspec change self-host-form-fonts, design D10): what

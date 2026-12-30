@@ -41,6 +41,8 @@ import {
   outcomeGroup,
   shadedPanel,
 } from "../src/staff-views.mjs";
+import { groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
+import { exitFormFrom } from "../src/questionnaires.mjs";
 import { renderAdminCase } from "../src/admin-views.mjs";
 import { contactSummary, contactEntryFromForm, nowInput } from "../src/contact-log.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
@@ -2125,10 +2127,14 @@ test("folding the answers keeps every question, answer and wording, in the same 
   assert.ok(before.flatMap((step) => step.parts.flatMap((part) => part.rows)).length > 60);
   assert.deepEqual(
     now.map(({ title, parts }) => ({ step: title, parts })),
-    // Only a sub-heading that repeats its section's title is gone.
+    // Only a sub-heading that repeats its section's title is gone. Where other
+    // groups follow such a group, it has a heading of its own.
     before.map(({ step, parts }) => ({
       step,
-      parts: parts.map((part) => ({ title: part.title === step ? null : part.title, rows: part.rows })),
+      parts: parts.map((part) => ({
+        title: part.title !== step ? part.title : ({ "Before you start": "Form version", "About you": "Name and contact" })[step] ?? null,
+        rows: part.rows,
+      })),
     })),
   );
 }));
@@ -3230,13 +3236,16 @@ test("resubmit with no earlier questionnaire", () => {
   assert.match(html, /name="readyForReviewOn" type="date" value="2026-10-19"/);
 });
 
-test("the reviewer form sits above Approve", () => {
+// Asking for corrections needs none of the form's answers, so its button comes
+// before the form; Approve, which sends the form, comes after it.
+test("the reviewer form sits above Approve, and below Ask the preparer for corrections", () => {
   const html = stepFor({ ...REVIEWING, answers: { service: "online" } }, MORGAN);
   const at = (needle) => html.indexOf(needle);
   assert.ok(at('name="completedOn"') > 0);
   assert.ok(at('name="completedOn"') < at('name="remarks"'));
   assert.ok(at('name="remarks"') < at('data-case-action="APPROVE_REVIEW"'));
-  assert.ok(at('data-case-action="APPROVE_REVIEW"') < at('data-action="open-request-corrections"'));
+  assert.ok(at('data-action="open-request-corrections"') < at('name="completedOn"'));
+  assert.ok(at('data-action="open-request-corrections"') < at('<form class="staff-form q-form">'));
   assert.match(html, /data-case-action="APPROVE_REVIEW"[^>]*data-service="online"/);
   assert.match(html, /Approve this review/);
   assert.match(html, /Ask the preparer for corrections/);
@@ -3255,9 +3264,77 @@ test("reviewer form prefills going over from the contact log", () => {
   assert.deepEqual(checkedOf(html, "wentOver"), ["yes"]);
   assert.deepEqual(checkedOf(html, "wentOverHow"), ["phone"]);
   assert.match(html, /name="wentOverOn" type="date" value="2026-10-17"/);
-  const none = stepFor(REVIEWING, MORGAN);
+  const none = stepFor(REVIEWING, MORGAN, { now: Date.parse("2026-10-20T02:30:00Z") });
   assert.deepEqual(checkedOf(none, "wentOver"), []);
-  assert.match(none, /name="wentOverOn" type="date" value=""/);
+  assert.match(none, /name="wentOverOn" type="date" value="2026-10-19"/);
+});
+
+const LATE = Date.parse("2026-10-20T02:30:00Z"); // 10:30 PM on 10/19 in New York
+const attr = (tag, name) => (tag.split(' ' + name + '="')[1] ?? "").split('"')[0];
+const boxesOf = (html) =>
+  [...html.matchAll(/<input\b[^>]*>/g)]
+    .map(([tag]) => ({ id: attr(tag, "id"), name: attr(tag, "name"), type: attr(tag, "type"), value: attr(tag, "value"), defaultValue: attr(tag, "value") }))
+    .filter((box) => !["radio", "checkbox"].includes(box.type));
+
+test("with no go-over contact the date starts at New York's today, and nothing is answered", () => {
+  const contacts = [contactEntry({ purpose: "request_documents" }), contactEntry({ outcome: "no_answer" })];
+  for (const over of [{}, { contacts }]) {
+    const html = stepFor({ ...REVIEWING, ...over }, MORGAN, { now: LATE });
+    assert.deepEqual(checkedOf(html, "wentOver"), []);
+    assert.deepEqual(checkedOf(html, "wentOverHow"), []);
+    assert.match(html, /name="wentOverOn" type="date" value="2026-10-19"/);
+  }
+});
+
+test("every debit date on the reviewer form starts a week from New York's today", () => {
+  const html = stepFor(REVIEWING, MORGAN, { now: LATE });
+  const dates = boxesOf(html).filter((box) => box.name.endsWith(".debitOn"));
+  assert.deepEqual(dates.map((box) => box.value), Array(7).fill("2026-10-26"));
+});
+
+test("the starting dates are no unsaved input, open no group and send no group", () => {
+  const html = stepFor(REVIEWING, MORGAN, { now: LATE });
+  const boxes = boxesOf(html);
+  const drafts = new Map(boxes.map((box) => [box.id, textDraft(box)]).filter(([, draft]) => draft !== null));
+  assert.equal(holdsUnsavedInput(drafts), false);
+  const groups = [...html.matchAll(/<details class="q-exit-group"[^]*?<\/details>/g)].map(([group]) => boxesOf(group).map((box) => box.id));
+  assert.equal(groups.length, 7);
+  assert.deepEqual(groupsToOpen(groups, drafts), []);
+  const values = Object.fromEntries(boxes.map((box) => [box.name, box.value]));
+  assert.equal(values["federal.debitOn"], "2026-10-26");
+  assert.deepEqual(exitFormFrom(values), { federal: null, state: null, local: [] });
+});
+
+// Logging a contact redraws the form (design D9). An untouched date holds no
+// draft, so the redraw's date shows; a changed one is put back over it.
+test("a go-over contact logged while the form is open replaces only an untouched date", () => {
+  const goOver = (html) => boxesOf(html).find((box) => box.name === "wentOverOn");
+  const open = goOver(stepFor(REVIEWING, MORGAN, { now: LATE }));
+  assert.equal(open.value, "2026-10-19");
+  assert.equal(textDraft(open), null);
+  const logged = stepFor({ ...REVIEWING, contacts: [contactEntry()] }, MORGAN, { now: LATE });
+  assert.equal(goOver(logged).value, "2026-10-17");
+  assert.deepEqual(checkedOf(logged, "wentOver"), ["yes"]);
+  assert.deepEqual(checkedOf(logged, "wentOverHow"), ["phone"]);
+  const changed = goOver(logged);
+  restoreDraft(changed, textDraft({ ...open, value: "2026-10-18" }));
+  assert.equal(changed.value, "2026-10-18");
+});
+
+test("both hand-off forms ask in short labels", () => {
+  const prep = stepFor({ stage: "preparing" }, ALEX);
+  for (const legend of ["Intake confirmed by", "Way of interviewing"]) assert.ok(prep.includes("<legend>" + legend + "</legend>"), legend);
+  assert.match(prep, /<span>Shaded area of the 13614-C completed<\/span>/);
+  assert.match(prep, /<span>PA State return: State Forgiveness set to Y<\/span>/);
+  assert.ok(prep.includes("Date ready for review in TaxSlayer"));
+  assert.doesNotMatch(prep, /\(TSO\)|if someone else confirmed it/);
+  const rev = stepFor({ ...REVIEWING, answers: { service: "online" } }, MORGAN);
+  for (const legend of ["Went over the return?", "How", "Way to sign Form 8879", "PA forgiveness (Schedule SP)"])
+    assert.ok(rev.includes("<legend>" + legend + "</legend>"), legend);
+  assert.match(rev, /name="signMethod" value="portal" checked><span>E-sign<\/span>/);
+  assert.match(rev, /<label class="field" for="field-rev-wentOverOn"><span>Date<\/span><input id="field-rev-wentOverOn" name="wentOverOn"/);
+  assert.ok(rev.includes("Date completed in TaxSlayer"));
+  assert.doesNotMatch(rev, /\(TSO\)|Date you went over it|Customer Portal/);
 });
 
 test("same-day reviewer form has no appointment block", () => {
@@ -3331,7 +3408,7 @@ test("the ready-for-review date is marked Changed only when it differs", () => {
       },
       MORGAN,
     );
-  const dateRow = /<th scope="row">Ready for review in TaxSlayer on<\/th>[^]*?<\/tr>/;
+  const dateRow = /<th scope="row">Date ready for review in TaxSlayer<\/th>[^]*?<\/tr>/;
   assert.doesNotMatch(compare("2026-10-10").match(dateRow)[0], /Changed/);
   assert.match(compare("2026-10-17").match(dateRow)[0], /<td>10\/17\/2026 <mark class="q-changed">Changed<\/mark>/);
 });
@@ -3347,7 +3424,7 @@ test("Review in progress shows previous and current with changes marked", () => 
     MORGAN,
   );
   assert.equal((html.match(/Changed<\/mark>/g) ?? []).length, 1);
-  assert.match(html, /<th scope="row">How it was confirmed<\/th><td>In person<\/td><td>Phone <mark class="q-changed">Changed<\/mark>/);
+  assert.match(html, /<th scope="row">Way of interviewing<\/th><td>In person<\/td><td>Phone <mark class="q-changed">Changed<\/mark>/);
   assert.ok(html.indexOf("q-compare") < html.indexOf('name="completedOn"'));
   // The first version has nothing to compare.
   assert.doesNotMatch(stepFor({ ...REVIEWING, preparerQuestionnaires: [prepQ()] }, MORGAN), /q-compare/);
@@ -3373,10 +3450,10 @@ test("questionnaire dates on staff screens read MM/DD/YYYY", () => {
     ],
   });
   const html = renderStaffCase(record, MORGAN);
-  assert.match(html, /<span>Ready for review in TaxSlayer on<\/span><strong>10\/10\/2026<\/strong>/);
-  assert.match(html, /<span>Completed in TaxSlayer on<\/span><strong>10\/17\/2026<\/strong>/);
+  assert.match(html, /<span>Date ready for review in TaxSlayer<\/span><strong>10\/10\/2026<\/strong>/);
+  assert.match(html, /<span>Date completed in TaxSlayer<\/span><strong>10\/17\/2026<\/strong>/);
   assert.match(html, /<span>Exit Form, State<\/span><strong>E-file, owes 45\.50 by direct debit on 04\/15\/2027<\/strong>/);
-  assert.match(html, /<span>Form 8879 signing<\/span><strong>In person, appointment 11\/02\/2026 14:30<\/strong>/);
+  assert.match(html, /<span>Way to sign Form 8879<\/span><strong>In person, appointment 11\/02\/2026 14:30<\/strong>/);
   assert.doesNotMatch(html, /20\d\d-\d\d-\d\d<\/strong>/);
 });
 
@@ -3393,13 +3470,17 @@ test("review panel shows answers per version", () => {
   });
   const html = renderStaffCase(record, MORGAN);
   assert.equal((html.match(/<h5>Preparer's answers<\/h5>/g) ?? []).length, 2);
-  assert.match(html, /<span>How it was confirmed<\/span><strong>In person<\/strong>/);
-  assert.match(html, /<span>How it was confirmed<\/span><strong>Phone<\/strong>/);
+  assert.match(html, /<span>Way of interviewing<\/span><strong>In person<\/strong>/);
+  assert.match(html, /<span>Way of interviewing<\/span><strong>Phone<\/strong>/);
+  assert.match(html, /<span>Intake confirmed by<\/span><strong>Client<\/strong>/);
+  assert.match(html, /<span>Shaded area of the 13614-C completed<\/span><strong>Yes<\/strong>/);
+  assert.match(html, /<span>PA State return: State Forgiveness set to Y<\/span><strong>Yes<\/strong>/);
   assert.match(html, /<span>Exit Form, Federal<\/span><strong>E-file, refund 120\.00 by direct deposit<\/strong>/);
   assert.match(html, /<span>Exit Form, Local: NPT<\/span><strong>Paper, no refund or amount owed<\/strong>/);
   assert.match(html, /<span>Remarks<\/span><strong>Looks right\.<\/strong>/);
   assert.match(html, /<span>Client conversation<\/span><strong>The reviewer went over the return with the client on 10\/16\/2026\.<\/strong>/);
-  assert.match(html, /<span>Went over the return with the client<\/span><strong>Yes, on 10\/16\/2026/);
+  assert.match(html, /<span>Went over the return<\/span><strong>Yes, on 10\/16\/2026/);
+  assert.match(html, /<span>Way to sign Form 8879<\/span><strong>E-sign<\/strong>/);
   // Only the approval with a questionnaire offers the Exit Form.
   assert.equal((html.match(/data-action="view-exit-form"/g) ?? []).length, 1);
   assert.match(html, /data-action="view-exit-form" data-review="review-1">Download Exit Form</);
