@@ -6,7 +6,15 @@ import { contactFormKey } from "../src/contact-log.mjs";
 const NEW = "field-chase-case-1-contact-new-";
 const EDIT_7 = "field-chase-case-1-contact-edit-contact-7-";
 const EDIT_8 = "field-chase-case-1-contact-edit-contact-8-";
-const idsOf = (scope) => ["method", "withWhom", "contactedAt", "otherName", "note", "submit"].map((name) => scope + name);
+// What a form held when it was sent, field by field.
+const SENT = { method: "phone", withWhom: "client", contactedAt: "2026-12-29T10:00", otherName: "", note: "Asked for the W-2" };
+const fieldsOf = (scope, values = SENT) => Object.entries(values).map(([name, value]) => ({ id: scope + name, value }));
+// A sent form: `drafts` as app.mjs holds them, and `type` for an input event.
+function sentForm(drafts, key = newForm, scope = NEW) {
+  const contacts = createSentContacts(drafts);
+  contacts.sent(key, fieldsOf(scope));
+  return { contacts, type: (name, value, draft = value) => { if (draft === null) drafts.delete(scope + name); else drafts.set(scope + name, draft); contacts.typed(scope + name, value); } };
+}
 const newForm = contactFormKey({ caseId: "case-1" });
 const edit7 = contactFormKey({ contactId: "contact-7" });
 
@@ -19,59 +27,77 @@ test("each contact form has its own key", () => {
   assert.equal(contactFormKey({ caseId: "case-1", contactId: "contact-7" }), edit7);
 });
 
-test("a contact sent again by Try again empties its form when nothing in it changed", () => {
+test("a contact that landed empties its form when nothing in it changed, once", () => {
   const drafts = new Map([[NEW + "withWhom", "client"], [NEW + "note", "Asked for the W-2"], ["field-other", "kept"]]);
-  const sent = createSentContacts(drafts);
-  sent.sent(newForm, idsOf(NEW));
-  assert.equal(sent.landed(newForm), true);
+  const { contacts } = sentForm(drafts);
+  assert.equal(contacts.landed(newForm), true);
   assert.deepEqual([...drafts], [["field-other", "kept"]]);
-  // Once: what is typed next is a new contact.
+  // What is typed next is a new contact.
   drafts.set(NEW + "note", "Asked for the W-2");
-  assert.equal(sent.landed(newForm), false);
+  assert.equal(contacts.landed(newForm), false);
   assert.equal(drafts.size, 2);
 });
 
-test("the choices a closed drawer drops are no change of the person's", () => {
+test("the choices a closed drawer drops are no change, nor is making them again", () => {
+  for (const again of [[], [["withWhom", "client"]], [["withWhom", "client"], ["method", "phone", null]]]) {
+    const drafts = new Map([[NEW + "withWhom", "client"], [NEW + "note", "Asked for the W-2"]]);
+    const { contacts, type } = sentForm(drafts);
+    drafts.delete(NEW + "withWhom");
+    contacts.dropped(NEW + "withWhom");
+    for (const choice of again) type(...choice);
+    assert.equal(contacts.landed(newForm), true, JSON.stringify(again));
+    assert.equal(drafts.size, 0);
+  }
+});
+
+test("a value put back to what was sent is no change", () => {
   const drafts = new Map([[NEW + "withWhom", "client"], [NEW + "note", "Asked for the W-2"]]);
-  const sent = createSentContacts(drafts);
-  sent.sent(newForm, idsOf(NEW));
-  drafts.delete(NEW + "withWhom");
-  sent.dropped(NEW + "withWhom");
-  assert.equal(sent.landed(newForm), true);
+  const { contacts, type } = sentForm(drafts);
+  type("note", "Asked for the 1099");
+  type("note", "Asked for the W-2");
+  type("contactedAt", "2026-12-29T09:00", { value: "2026-12-29T09:00" });
+  type("contactedAt", "2026-12-29T10:00", null);
+  assert.equal(contacts.landed(newForm), true);
   assert.equal(drafts.size, 0);
 });
 
 test("a form changed since it was sent stays as it is, whole", () => {
-  for (const [name, change] of [
-    ["the note", (drafts) => drafts.set(NEW + "note", "Asked for the 1099 too")],
-    ["the note emptied", (drafts) => drafts.set(NEW + "note", "")],
-    ["the time", (drafts) => drafts.set(NEW + "contactedAt", { value: "2026-12-29T09:00" })],
-    ["a choice", (drafts) => drafts.set(NEW + "withWhom", "spouse")],
-    ["a choice put back", (drafts) => drafts.delete(NEW + "method")],
+  for (const change of [
+    ["note", "Asked for the 1099 too"],
+    ["note", ""],
+    ["contactedAt", "2026-12-29T09:00", { value: "2026-12-29T09:00" }],
+    ["withWhom", "spouse"],
+    ["method", "text", { value: "text" }],
   ]) {
-    const drafts = new Map([[NEW + "method", { value: "text" }], [NEW + "withWhom", "client"], [NEW + "note", "Asked for the W-2"]]);
-    const sent = createSentContacts(drafts);
-    sent.sent(newForm, idsOf(NEW));
-    change(drafts);
+    const drafts = new Map([[NEW + "withWhom", "client"], [NEW + "note", "Asked for the W-2"]]);
+    const { contacts, type } = sentForm(drafts);
+    type(...change);
     const before = [...drafts];
-    assert.equal(sent.landed(newForm), false, name);
-    assert.deepEqual([...drafts], before, name);
+    assert.equal(contacts.landed(newForm), false, change[0]);
+    assert.deepEqual([...drafts], before, change[0]);
   }
+  // A sent choice put back to the one the form starts with has no draft left.
+  const drafts = new Map([[NEW + "method", { value: "text" }], [NEW + "note", "Asked for the W-2"]]);
+  const contacts = createSentContacts(drafts);
+  contacts.sent(newForm, fieldsOf(NEW, { ...SENT, method: "text" }));
+  drafts.delete(NEW + "method");
+  contacts.typed(NEW + "method", "phone");
+  assert.equal(contacts.landed(newForm), false);
+  assert.equal(drafts.size, 1);
 });
 
 test("a retried edit leaves another contact's open edit form alone", () => {
-  const drafts = new Map([[EDIT_7 + "note", { value: "Left a voicemail" }], [EDIT_8 + "note", { value: "Not sent yet" }], [NEW + "note", "Nor this"]]);
-  const sent = createSentContacts(drafts);
-  sent.sent(edit7, idsOf(EDIT_7));
-  assert.equal(sent.landed(edit7), true);
+  const drafts = new Map([[EDIT_7 + "note", { value: "Asked for the W-2" }], [EDIT_8 + "note", { value: "Not sent yet" }], [NEW + "note", "Nor this"]]);
+  const { contacts } = sentForm(drafts, edit7, EDIT_7);
+  contacts.typed(EDIT_8 + "note", "Not sent yet");
+  assert.equal(contacts.landed(edit7), true);
   assert.deepEqual([...drafts.keys()], [EDIT_8 + "note", NEW + "note"]);
 });
 
 test("another person's sign-in forgets what was sent", () => {
-  const drafts = new Map([[NEW + "note", "Asked"]]);
-  const sent = createSentContacts(drafts);
-  sent.sent(newForm, idsOf(NEW));
-  sent.clear();
-  assert.equal(sent.landed(newForm), false);
+  const drafts = new Map([[NEW + "note", "Asked for the W-2"]]);
+  const { contacts } = sentForm(drafts);
+  contacts.clear();
+  assert.equal(contacts.landed(newForm), false);
   assert.equal(drafts.size, 1);
 });

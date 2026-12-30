@@ -137,6 +137,10 @@ test("app.mjs clears a contact's form after Try again only through what was sent
   assert.match(app, /if \(kind === "contact" && sentContacts\.landed\(errorContactForm\)\) render\(\);/);
   const ticks = app.slice(app.indexOf("function clearFormTicks("), app.indexOf("function forgetVolunteerDrafts("));
   assert.match(ticks, /sentContacts\.dropped\(field\.id\)/);
+  assert.match(app, /sentContacts\.typed\(field\.id, field\.value\);\s+if \(!isCheckable\(field\)\) keepDraft/);
+  // One seen to have landed empties its form too, before the drafts are put back.
+  const restore = app.slice(app.indexOf("function restoreFormDrafts() {"), app.indexOf("restoreDraft(root.querySelector"));
+  assert.match(restore, /for \(const form of controller\.takeSeenContacts\(\)\) sentContacts\.landed\(form\);/);
   assert.match(app, /if \(signedInUserId\(\) !== draftsOwner\) sentContacts\.clear\(\);/);
 });
 

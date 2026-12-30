@@ -822,6 +822,8 @@ if (!config?.configured) {
     forgetLostDrafts();
     forgetChaseDrafts();
     if (signedInUserId() !== draftsOwner) sentContacts.clear();
+    // The list shows a contact whose reply was lost: its form is done with.
+    for (const form of controller.takeSeenContacts()) sentContacts.landed(form);
     const userId = signedInUserId();
     if (userId !== draftsOwner) formDrafts.clear();
     draftsOwner = userId;
@@ -1971,7 +1973,7 @@ if (!config?.configured) {
     // Null: the person signed out while it was out. `about` names a client
     // whose drawer is no longer the open one.
     let sent;
-    sentContacts.sent(contactFormKey(form.dataset), [...form.querySelectorAll("[id]")].map((field) => field.id));
+    sentContacts.sent(contactFormKey(form.dataset), [...form.querySelectorAll("[id][name]")].map(({ id, value }) => ({ id, value })));
     if (!contactId) {
       sent = await controller.logContact(caseId, entry, followupId || null);
       if (!sent) return;
@@ -3799,6 +3801,7 @@ if (!config?.configured) {
     } else if (field.closest(".staff-form") && field.id) {
       // Held in the wiring layer, not in the controller: this text is not part
       // of any record until the action that carries it is sent.
+      sentContacts.typed(field.id, field.value);
       if (!isCheckable(field)) keepDraft(field.id, textDraft(field));
       // A tick likewise — except a box drawn from state (a toggle with its own
       // action, the "I have checked" box), which a redraw already draws as it

@@ -459,10 +459,6 @@ export function createController({
     // The clients who still owe documents, for someone who chases them and
     // doesn't see every case (`documentsRecord`). Never among `cases`.
     documentsWaiting: [],
-    // A Log contact form's key (`contactFormKey`) -> the Contact time it was
-    // sent with, while the answer is unknown: pressed again untouched, it must
-    // be the very same request.
-    sentContactTimes: {},
     findClient: freshSearch(),
     // The documents the open drawer (CHASE_DIALOG) shows: `{caseId, status,
     // documents}`. `getState` gives them for the drawer's own client only.
@@ -1012,18 +1008,12 @@ export function createController({
     for (const [key, kept] of [...unansweredWrites]) if (kept.thing === write.thing) unansweredWrites.delete(key);
     if (lastUnanswered?.thing === write.thing) lastUnanswered = null;
     setAside = setAside.filter((entry) => entry.lost?.thing !== write.thing);
-    if (write.form) {
-      const { [write.form]: _, ...times } = state.sentContactTimes;
-      state.sentContactTimes = times;
-    }
   }
   const saysUnanswered = () => state.error !== null && state.error === lastUnanswered?.failure;
   function noteUnanswered(write) {
     unansweredWrites.set(write.key, write);
     lastUnanswered = write;
     write.failure = state.error;
-    if (write.form && write.request.entry && !write.request.contactId)
-      state.sentContactTimes = { ...state.sentContactTimes, [write.form]: write.request.entry.contactedAt };
     // Whoever the staff window is for: nothing else says it may not have landed.
     if (staffWindow()) keepFailure(write.caseId);
   }
@@ -1053,6 +1043,58 @@ export function createController({
       }
     };
     state.retryable = true;
+  }
+
+  // A new contact whose reply was lost.
+  const newContact = (write) => write?.form && !write.request.contactId;
+  // A Log contact form's key (`contactFormKey`) -> the Contact time it was sent
+  // with, only while its lost reply is said, or waits to be: pressed again
+  // untouched, it is then the very same request. Without that error in view, a
+  // form that stood still would send a later call as the earlier one.
+  const sentContactTimes = () =>
+    Object.fromEntries(
+      [saysUnanswered() ? lastUnanswered : null, ...setAside.map((entry) => entry.lost)]
+        .filter(newContact)
+        .map((write) => [write.form, write.request.entry.contactedAt]),
+    );
+  // A case's contacts by this person, as this window last read them. A client
+  // who owes documents comes with the person's own only, which name no task.
+  const ownContacts = (caseId) => [
+    ...(state.savedCase?.id === caseId ? (state.savedCase.contacts ?? []) : []).filter(
+      (contact) => contact.loggedByPersonId === state.principal?.personId,
+    ),
+    ...(state.documentsWaiting.find((record) => record.id === caseId)?.contacts ?? []),
+  ];
+  // Form key -> the last contact sent from it, and the forms whose lost contact
+  // was seen since the page last asked.
+  const latestFrom = new Map();
+  let seenForms = [];
+  function takeSeenContacts() {
+    const forms = seenForms;
+    seenForms = [];
+    return forms;
+  }
+  // A lost contact that a read now shows has landed: it is answered, there is
+  // nothing to send again, and the same words are a new contact.
+  function endSeenContacts() {
+    // That page's Try again opens its case (`openRetry`).
+    if (state.openingCase?.status === "failed") return;
+    for (const write of [...unansweredWrites.values()].filter(newContact)) {
+      const { entry, followupId } = write.request;
+      const seen = ownContacts(write.caseId).some(
+        (contact) =>
+          !write.known.has(contact.id) &&
+          sameContact(contact, entry) &&
+          (contact.followupId === undefined || (contact.followupId ?? null) === (followupId ?? null)),
+      );
+      if (!seen) continue;
+      if (saysUnanswered() && lastUnanswered === write) {
+        dropLocalRetry();
+        state.error = null;
+      }
+      answered(write);
+      if (latestFrom.get(write.form) === write) seenForms.push(write.form);
+    }
   }
 
   // ---- whose failure a drawer shows ---------------------------------------
@@ -1142,6 +1184,7 @@ export function createController({
 
   // Before every drawing: each failure in its place.
   function settleFailures() {
+    endSeenContacts();
     const here = state.dialog === CHASE_DIALOG ? (state.dialogContext?.caseId ?? null) : null;
     if (documentsFailure && documentsFailure.caseId !== here) dropDocumentsFailure();
     const owner = ownerOf(state.error);
@@ -4551,7 +4594,8 @@ export function createController({
     landedOn = null;
     unansweredWrites.clear();
     lastUnanswered = null;
-    state.sentContactTimes = {};
+    latestFrom.clear();
+    seenForms = [];
     setAside = [];
   }
 
@@ -6859,6 +6903,7 @@ export function createController({
       rereadList,
       chase: volunteerWindow() && chasing(caseId) && state.selectedCaseId !== caseId,
       ...fromDrawer(caseId),
+      known: new Set(ownContacts(caseId).map((contact) => contact.id)),
       losses: state.accessLosses,
       send: sendContact,
     });
@@ -6866,6 +6911,7 @@ export function createController({
 
   async function sendContact(write) {
     const { request, caseId, chase, rereadList } = write;
+    latestFrom.set(write.form, write);
     const generation = signOuts;
     const release = holdWrite(caseId);
     state.busy = true;
@@ -7977,6 +8023,7 @@ export function createController({
       errorCase: ownerOf(state.error),
       // The form of the contact whose lost reply is on screen.
       errorContactForm: (saysUnanswered() && lastUnanswered.form) || null,
+      sentContactTimes: sentContactTimes(),
       savedCase: helping(state.savedCase),
       cases: state.cases.map(helping),
       labels: state.labels.map((label) => ({ ...label })),
@@ -8143,6 +8190,7 @@ export function createController({
     setLanguage,
     adoptLanguage,
     setCaseTab,
+    takeSeenContacts,
     editAnswers,
     revealInvalid,
     guardSubmit,

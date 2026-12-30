@@ -20493,3 +20493,147 @@ test("a failed background read doesn't hold back a failure that waits", async ()
   assert.deepEqual(saying(controller), [MINA + "This case changed. Check the list and try again.", "case-owes", false]);
   controller.stop();
 });
+
+// The database keeps a contact once per action id, and loses the first reply.
+// `seen`: how the form's own list then holds it.
+function landingStore(store, form) {
+  const landed = new Map();
+  let lose = true;
+  store.logContact = async (request) => {
+    if (!landed.has(request.actionId)) {
+      landed.set(request.actionId, request.entry);
+      const row = { id: `landed-${landed.size}`, revision: 1, editedAt: null, ...request.entry, contactedAt: request.entry.contactedAt.replace(".000Z", "+00:00") };
+      // `myContacts` are the person's own and name no task or logger.
+      if (form.caseId === "case-owes")
+        store.owing = store.owing.map((entry) => (entry.caseId === form.caseId ? { ...entry, myContacts: [...entry.myContacts, row] } : entry));
+      else {
+        const record = store.records.get(form.caseId);
+        store.records.set(form.caseId, {
+          ...record,
+          revision: record.revision + 1,
+          contacts: [...(record.contacts ?? []), { ...row, followupId: request.followupId, loggedByPersonId: "person-sam", loggedAt: new Date().toISOString(), versions: [] }],
+        });
+      }
+    }
+    if (lose) {
+      lose = false;
+      throw refusedAs("OFFLINE");
+    }
+  };
+  return landed;
+}
+const logUntouched = (controller, html, form, change = {}) =>
+  controller.logContact(form.caseId, { ...untouchedEntry(html(), form.scope), ...change }, form.followupId);
+
+test("a second call hours after a lost reply is its own contact, whether the first was seen to land or not", async (t) => {
+  for (const form of CONTACT_FORMS)
+    for (const seen of [true, false])
+      for (const change of [{}, { note: "Reached her this time." }]) {
+        const label = [form.name, seen ? "seen" : "not seen", change.note ?? "same words"].join(", ");
+        t.mock.timers.reset();
+        t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+        const { store, controller, html } = await form.start();
+        const landed = landingStore(store, form);
+        await assert.rejects(logUntouched(controller, html, form), { code: "OFFLINE" });
+        const { dialog: open, dialogContext } = controller.getState();
+        if (seen) {
+          await controller.refresh();
+          assert.equal(controller.getState().error, null, label);
+        }
+        controller.dismissError();
+        if (open) controller.closeDialog();
+        t.mock.timers.setTime(Date.parse("2026-12-29T18:00:00Z"));
+        if (open) await controller.openDialog(open, dialogContext);
+        assert.ok(await logUntouched(controller, html, form, change), label);
+        assert.deepEqual([...landed.values()].map((entry) => entry.contactedAt), ["2026-12-29T15:00:00.000Z", "2026-12-29T18:00:00.000Z"], label);
+        controller.stop();
+      }
+});
+
+test("a contact seen to have landed ends its error, its Try again and its kept request", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  for (const form of CONTACT_FORMS) {
+    const { store, controller, html } = await form.start();
+    const landed = landingStore(store, form);
+    const entry = untouchedEntry(html(), form.scope);
+    await assert.rejects(controller.logContact(form.caseId, entry, form.followupId), { code: "OFFLINE" });
+    assert.deepEqual(controller.takeSeenContacts(), [], form.name);
+    await controller.refresh();
+    const state = controller.getState();
+    assert.deepEqual([state.error, state.retryable, state.sentContactTimes], [null, false, {}], form.name);
+    // Its form is emptied by the page, told once.
+    assert.deepEqual(controller.takeSeenContacts(), [contactFormKey(form)], form.name);
+    assert.deepEqual(controller.takeSeenContacts(), [], form.name);
+    // The very same words again are a second contact.
+    assert.ok(await controller.logContact(form.caseId, entry, form.followupId));
+    assert.equal(landed.size, 2, form.name);
+    controller.stop();
+  }
+});
+
+test("only the person's own new entry shows that a contact landed", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  const form = CONTACT_FORMS[1];
+  for (const [name, listed] of [
+    ["a colleague's", { loggedByPersonId: "person-jo" }],
+    ["one of a task", { followupId: "task-1" }],
+    ["other words", { note: "Somebody else's words." }],
+    ["one that was there before", { before: true }],
+  ]) {
+    const { store, controller, html } = await form.start();
+    const { before = false, ...change } = listed;
+    const entry = untouchedEntry(html(), form.scope);
+    const add = async () => {
+      const record = store.records.get(form.caseId);
+      store.records.set(form.caseId, {
+        ...record, revision: record.revision + 1,
+        contacts: [{ id: "contact-x", revision: 1, editedAt: null, versions: [], loggedAt: entry.contactedAt, followupId: null, loggedByPersonId: "person-sam", ...entry, ...change }],
+      });
+      await controller.refresh();
+    };
+    if (before) await add();
+    store.logContact = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    await assert.rejects(controller.logContact(form.caseId, entry));
+    if (before) await controller.refresh();
+    else await add();
+    assert.equal(controller.getState().error?.code, "OFFLINE", name);
+    assert.deepEqual(controller.takeSeenContacts(), [], name);
+    controller.stop();
+  }
+});
+
+test("a contact that waits to be said, once seen to have landed, is not said", async () => {
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[1], "case-other");
+  end(refusedAs("OFFLINE"));
+  await assert.rejects(sending, { code: "OFFLINE" });
+  const [, other] = store.owing;
+  store.owing = [{ ...OWING_ENTRY, myContacts: [...OWING_ENTRY.myContacts, { id: "contact-8", revision: 1, editedAt: null, ...CONTACT_ENTRY }] }, other];
+  await controller.refresh();
+  controller.closeDialog();
+  assert.equal(saying(controller), null);
+  controller.stop();
+});
+
+test("the kept Contact time ends with its own error, and with no other contact's refusal", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[1], "case-other");
+  end(refusedAs("OFFLINE"));
+  await assert.rejects(sending, { code: "OFFLINE" });
+  const kept = { [contactFormKey({ caseId: "case-owes" })]: CONTACT_ENTRY.contactedAt };
+  // Waiting to be said, while another client's contact is refused.
+  assert.deepEqual(controller.getState().sentContactTimes, kept);
+  store.logContact = async () => {
+    throw refusedAs("VALIDATION");
+  };
+  await assert.rejects(controller.logContact("case-other", CONTACT_ENTRY), { code: "VALIDATION" });
+  assert.deepEqual(controller.getState().sentContactTimes, kept);
+  controller.dismissError();
+  controller.closeDialog();
+  assert.equal(saying(controller)[1], "case-owes");
+  assert.deepEqual(controller.getState().sentContactTimes, kept);
+  controller.dismissError();
+  assert.deepEqual(controller.getState().sentContactTimes, {});
+  controller.stop();
+});
