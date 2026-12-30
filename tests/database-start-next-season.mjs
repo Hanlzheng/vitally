@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { helpItem as sharedHelpItem } from "./support/case-visibility.mjs";
 import { createDatabaseFixture } from "./support/database-fixture.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
 
@@ -557,6 +558,58 @@ test("a start waits on a staff write's membership before locking the case tables
     assert.equal((await accountOf(f, admin.userId)).status, "deactivated");
   } finally {
     if (open) await holder.query("rollback");
+    await holder.end();
+    await f.close();
+  }
+});
+
+// The test files run in parallel, and each start above locks cases, then
+// admin_followups, then assistance_items. The tests' own insert of a help
+// request has to wait for the case before it takes assistance_items, as the
+// app's actions do, or the two deadlock (40P01). Every other file waits while
+// this holds cases, so it holds it only as long as the three steps take.
+test("the tests' help request waits for the case while holding no lock on help requests", async () => {
+  const f = await createDatabaseFixture();
+  const holder = await openDatabase({ kind: "test" });
+  let pending = null;
+  try {
+    const caseId = await f.readyCase();
+    const { pid: holderPid } = (await holder.query("select pg_backend_pid() as pid")).rows[0];
+    const { pid } = await one(f, "select pg_backend_pid() as pid");
+    let waited = false;
+    let refused = null;
+    try {
+      await holder.query("begin");
+      await holder.query("lock table public.cases in exclusive mode");
+      pending = sharedHelpItem(f, caseId).then(
+        (id) => ({ id }),
+        (error) => ({ error }),
+      );
+      for (let i = 0; i < 200 && !waited; i += 1) {
+        waited = (await holder.query("select $1::int=any(pg_blocking_pids($2::int)) as w", [holderPid, pid])).rows[0].w;
+        if (!waited) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      // Another file may be writing a help request at this moment, which ends by
+      // itself; the insert's own lock stays for as long as cases is held.
+      for (let i = 0; i < 20 && waited && (i === 0 || refused?.code === "55P03"); i += 1) {
+        if (i) await new Promise((resolve) => setTimeout(resolve, 25));
+        await holder.query("savepoint before_help");
+        refused = await holder.query("lock table public.assistance_items in exclusive mode nowait").then(
+          () => null,
+          (error) => error,
+        );
+        if (refused) await holder.query("rollback to savepoint before_help");
+      }
+    } finally {
+      await holder.query("rollback");
+    }
+    const { id, error } = await pending;
+    assert.equal(waited, true, "the insert waits for the holder of cases");
+    assert.equal(refused, null, `help requests can still be locked: ${refused?.code} ${refused?.message}`);
+    assert.equal(error, undefined, error?.message);
+    assert.equal((await one(f, "select case_id from public.assistance_items where id=$1", [id])).case_id, caseId);
+  } finally {
+    await pending;
     await holder.end();
     await f.close();
   }
