@@ -971,10 +971,10 @@ privileged test cleanup against the classroom project.**
 
    `VITALLY_ADMIN_DATABASE_URL` is that same Session pooler URL with its password and
    `?sslmode=verify-full`; the transaction pooler (port 6543) is refused.
-2. **Apply the migrations.** Before you run this on a site that is already live, check whether 077 or
-   078 is still to be applied (the query below shows which are). If so, do not run this command yet:
-   it applies both at once, and the old site can't work with 078. Follow "Migrations 077 and 078"
-   below instead.
+2. **Apply the migrations.** Before you run this on a site that is already live, run the
+   query below. It lists the migrations already applied. If 077 or 078 is not in the list, do not run
+   this command yet: it applies every migration not yet applied, 078 included, and the old site can't
+   work with 078. Follow "Migrations 077 and 078" below instead.
 
    ```sh
    NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \

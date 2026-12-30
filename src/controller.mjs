@@ -875,6 +875,48 @@ export function createController({
     if (staffWindow()) void loadList().then(() => show(), () => {});
   }
 
+  // ---- errors, Try again and lost replies ----------------------------------
+  //
+  // A lost reply: the write's answer never came, so it may have landed. A
+  // "write" is a contact's, a help request's or a recorded document's. Every
+  // other case action goes through `dispatch`, and labels keep their own
+  // (`pendingLabelWrites`). Signing out or losing clearance clears the Maps,
+  // `lastUnanswered`, `landedOn`, `setAside` and `seenForms`.
+  //
+  // What            | Holds                             | Set by                      | Cleared by
+  // state.error     | the failure on screen             | noteFailure, putBack,       | the next press, dismissError,
+  //                 |                                   | offerAgain                  | a read that succeeds
+  // state.retryable | whether Try again shows           | with either retry below     | with it
+  // localRetry      | what Try again runs, first choice | setLocalRetry, offerAgain   | dropLocalRetry, retryLast
+  // pendingAction   | dispatch's lost request, the very | dispatch, putBack           | its answer, clearSelection,
+  //                 | object; Try again's second choice |                             | dropRowRetry, forgetPendingSave
+  // rowFailure      | the error only the person's next  | keepFailure                 | the next one (compared with
+  //                 | step replaces                     |                             | state.error), sayLost
+  // failureCase     | error -> the case it is about     | keepFailure, drawer notes   | with the error (WeakMap)
+  // unansweredWrites| key -> a write with a lost reply  | noteUnanswered              | answered (same `thing`), editContact
+  // lastUnanswered  | the one said last; its `failure`  | noteUnanswered, putBack     | answered
+  //                 | is the error that says so         |                             |
+  // waitingOffer    | a write to offer again once the   | offerAgain, setLocalRetry   | offerWaiting, dismissError,
+  //                 | case that couldn't open is here   |                             | opening another case
+  // setAside        | failures waiting for their place, | putAside                    | putBack, answered, startWrite,
+  //                 | each with its own Try again       |                             | dropDocumentsFailure
+  // drawerFailures  | error -> the drawer's write and   | noteDrawerFailure           | with the error (WeakMap)
+  //                 | its words                         |                             |
+  // documentsFailure| the open drawer's failed read     | readClientDocuments         | dropDocumentsFailure
+  // readFailures    | errors of a read, not a press     | noteReadFailure             | with the error (WeakSet)
+  // ownWrites       | case -> writes out for it         | holdWrite                   | its release
+  // landedOn        | the case whose write landed last  | noteLanded                  | a later read that has the case,
+  //                 |                                   |                             | clearSelection
+  // latestFrom      | form -> the last contact sent     | sendContact                 | the form's next one
+  // seenForms       | forms whose lost contact was seen | endSeenContacts             | takeSeenContacts
+  //
+  // The rules they serve:
+  // 1. The same action id goes only with the very same request; anything
+  //    changed is a new action with a new id.
+  // 2. A failed background read never replaces a lost reply (`byItself`).
+  // 3. A newer refusal of what the person pressed does.
+  // 4. Try again does what the message on screen says.
+
   // ---- a volunteer loses a case (change limit-case-visibility, design D6) --
   //
   // Someone who doesn't see every case can lose one while its page is open: it
