@@ -83,7 +83,7 @@ import {
 } from "./questionnaires.mjs";
 import { nyToday } from "./volunteer-schedule.mjs";
 import { demoFillButton } from "./demo-fill.mjs";
-import { dialogLocked, rolesChangedLine } from "./role-gates.mjs";
+import { dialogLocked, noSubmitLine, rolesChangedLine } from "./role-gates.mjs";
 import {
   CONTACT_DIRECTIONS,
   CONTACT_WITH,
@@ -621,6 +621,12 @@ const EMPTY_TAB = Object.freeze({
   preparation: "Nothing is waiting for preparation.",
   review: "Nothing is waiting for review.",
 });
+// On a volunteer's own board, others' cases may well be waiting there.
+const EMPTY_OWN_TAB = Object.freeze({
+  ...EMPTY_TAB,
+  preparation: "None of your cases are in preparation.",
+  review: "None of your cases are in review.",
+});
 
 // A tab is a filter button: the same hook as every other board choice, with
 // its count inside so a screen reader hears both.
@@ -666,9 +672,9 @@ export const rowLabels = (record) =>
 const isUnclaimed = (record) => phaseTab(record) === "available";
 
 // The Updated cell: the day under its column, "Updated today" in a compact row.
-// A case that only waits for this person has its wait there, and no other date.
+// A case that waits for this volunteer says how long it has waited instead.
 export function updatedCell(record, now) {
-  if (record.waitingOnly) return esc(waitingSaid(waitingDays(record.waitingSince, now)));
+  if (record.waitingOnly || record.waitsForMe) return esc(waitingSaid(waitingDays(record.waitingSince, now)));
   if (!record.updatedAt) return "No updates yet";
   const day = relativeDay(record.updatedAt, now);
   const said = /^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day;
@@ -714,8 +720,8 @@ export const renderNoBoard = () =>
  *
  * `ownOnly` is for a person who doesn't see every case (limit-case-visibility):
  * their tabs hold the cases they prepare or review and the ones waiting for
- * them, so Whose cases has nothing to choose. The search also finds a case they
- * help with.
+ * them, so Whose cases has nothing to choose. A case they only help with is
+ * there while it waits for them too (`waitsForMe`); the search always finds it.
  *
  * @param {object[]} cases  decorated Cases (see `decorateStaffCase`)
  * @param {object[]} people `listPeople()`, used to resolve `ui.personId`
@@ -732,7 +738,7 @@ export function renderStaffBoard(records = [], people = [], ui = {}) {
   // A Mine kept from the whole board would hide what waits for a reviewer.
   const chosen = boardFilters(ownOnly ? { ...ui.filters, assignment: "anyone" } : ui.filters);
   const listed = ownOnly
-    ? records.filter((record) => record.waitingOnly || mine(record, person?.id ?? ui.personId))
+    ? records.filter((record) => record.waitingOnly || record.waitsForMe || mine(record, person?.id ?? ui.personId))
     : records;
   const cases = chosen.search ? records : listed;
   const shown = yoursFirst(filterCases(cases, chosen, person, ui.currentSeason ?? null), person?.id ?? null);
@@ -772,7 +778,7 @@ export function renderStaffBoard(records = [], people = [], ui = {}) {
       ? "Nothing on this tab matches these filters."
       : scoped && chosen.assignment === "mine"
         ? `Nothing of yours is ${chosen.status === "preparation" ? "waiting for preparation" : "waiting for review"}.`
-        : EMPTY_TAB[chosen.status];
+        : (ownOnly ? EMPTY_OWN_TAB : EMPTY_TAB)[chosen.status];
   // The Unclaimed tab has no Phone column; search results do, for the claimed ones.
   const phones = Boolean(chosen.search) || chosen.status !== "available";
   const body = shown.length
@@ -2229,6 +2235,9 @@ function reviewPart(record) {
  * role="alert" and is tied to the textarea with aria-describedby. With the
  * dialog open it is the only copy, so it carries the banner's controls: Try
  * again (when the press can be re-sent) and Dismiss.
+ *
+ * The office can close the case while this is open: the text stays, and the
+ * reason stands in the button's place.
  */
 export function correctionsDialogBody(state = {}) {
   const refused = state.error
@@ -2239,6 +2248,7 @@ export function correctionsDialogBody(state = {}) {
         button("Try again", "retry-action", "secondary"),
       )}${button("Dismiss", "dismiss-error", "text")}</div></div></div>`
     : "";
+  const finished = ["accepted", "closed"].includes(state.savedCase?.stage);
   return confirmBody({
     before: refused,
     lead: "Tell the preparer what to correct in TaxSlayer. The client never sees these words.",
@@ -2251,7 +2261,7 @@ export function correctionsDialogBody(state = {}) {
         "corrections",
       ),
     },
-    confirm: dialogLocked(state) ? rolesChangedLine() : caseSubmit(
+    confirm: dialogLocked(state) ? rolesChangedLine() : finished ? noSubmitLine(FINISHED_READ_ONLY) : caseSubmit(
       `${icon("back")} Send back for corrections`,
       "REQUEST_CORRECTIONS",
       "primary full",
@@ -2414,8 +2424,9 @@ export function logContactForm(
 // One entry in the Contacts tab: its line, Copy, Edit for the logger or an
 // admin, "edited", its task, and its earlier versions, read-only. The case's
 // reviewer has no Edit during corrections (076), nor has anyone who only reads a
-// finished case (078). The edit form is drawn only for a persona who may edit, so a persona chosen while somebody else's form
-// was open never sees it (Review Focus 3).
+// finished case (078). The edit form is drawn only for a persona who may edit, so
+// a persona chosen while somebody else's form was open never sees it (Review
+// Focus 3).
 function contactItem(record, contact, person, view) {
   const id = esc(contact?.id ?? "");
   const editable = mayEditContact(contact, person) && !readsOnly(record, person);

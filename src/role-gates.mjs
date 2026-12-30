@@ -4,8 +4,9 @@ import { esc } from "./ui.mjs";
 
 export const ROLES_CHANGED_TEXT = "Your roles changed, so you can't send this any more.";
 
-export const rolesChangedLine = () =>
-  `<p class="field-note roles-changed" role="note">${esc(ROLES_CHANGED_TEXT)}</p>`;
+// What stands in a form's submit button's place, saying why it is gone.
+export const noSubmitLine = (text) => `<p class="field-note roles-changed" role="note">${esc(text)}</p>`;
+export const rolesChangedLine = () => noSubmitLine(ROLES_CHANGED_TEXT);
 
 // The dialogs whose RPC checks an effective capability.
 export const DIALOG_CAPABILITY = Object.freeze({

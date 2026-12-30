@@ -4460,3 +4460,53 @@ test("whoever helps with a claimed request reads the case, logs, and edits their
   const without = renderStaffCase({ ...record, helpingPersonId: undefined }, helper, view);
   assert.match(without, /phone-mask is-locked/);
 });
+
+test("a waiting case the volunteer also helps with is on its tab, counted, with its link and Claim", () => {
+  const helper = { ...KIM, capabilities: ["assist", "prepare", "review"] };
+  const since = new Date(2026, 11, 20, 9, 0).toISOString();
+  const helped = { ...HELPED, preparerId: null, waitsForMe: true, waitingSince: since, revision: 9 };
+  const cases = [
+    decorateStaffCase({ ...helped, stage: "preparation_ready" }, PEOPLE),
+    decorateStaffCase({ ...helped, id: "help-2", clientNumber: 1052, stage: "review_ready", preparerId: "alex" }, PEOPLE),
+    // Another volunteer prepares it; and one Kim once prepared, which the server doesn't offer.
+    decorateStaffCase({ ...HELPED, id: "help-3", clientNumber: 1053 }, PEOPLE),
+    decorateStaffCase({ ...HELPED, id: "help-4", clientNumber: 1054, stage: "review_ready", participants: ["alex", "kim"] }, PEOPLE),
+  ];
+  for (const [status, id, action, number] of [
+    ["available", "help-1", "CLAIM_PREPARATION", 1051],
+    ["review", "help-2", "CLAIM_REVIEW", 1052],
+  ]) {
+    const html = ownBoard(cases, { person: helper, filters: { status } });
+    assert.deepEqual([...html.matchAll(/class="tab-count">(\d+)</g)].map((m) => m[1]), ["1", "0", "1"], status);
+    assert.match(html, /Showing 1 of 2 cases/);
+    const rows = rowsOf(html);
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].includes(`#${number}<`));
+    assert.match(rows[0], new RegExp(`data-action="open-case"[^>]*data-case-id="${id}"`));
+    assert.match(rows[0], new RegExp(`data-case-action="${action}" data-case-id="${id}" >`));
+    assert.match(rows[0], /data-label="Updated">Waiting 4 days<\/td>/);
+    assert.doesNotMatch(rows[0], /data-revision/);
+  }
+});
+
+test("a volunteer's empty tabs speak of their own cases; everyone else's text is as before", () => {
+  const text = (status, ui) => ownBoard([], { filters: { status }, ...ui });
+  assert.match(text("preparation"), /None of your cases are in preparation\./);
+  assert.match(text("review"), /None of your cases are in review\./);
+  assert.match(text("preparation", { ownOnly: false }), /Nothing is waiting for preparation\./);
+  assert.match(text("review", { ownOnly: false }), /Nothing is waiting for review\./);
+  const empty = (html) => /<p>(Nothing[^<]*)</.exec(html)?.[1];
+  assert.ok(empty(text("available")));
+  assert.equal(empty(text("available")), empty(text("available", { ownOnly: false })));
+});
+
+test("the corrections dialog of a case that was finished meanwhile keeps the text and says why it can't be sent", () => {
+  for (const stage of ["accepted", "closed"]) {
+    const html = correctionsDialogBody({ savedCase: { id: "case-1", stage } });
+    assert.ok(html.includes(FINISHED_READ_ONLY), stage);
+    assert.match(html, /<textarea id="field-corrections-findings" name="findings"/);
+    assert.doesNotMatch(html, /REQUEST_CORRECTIONS|type="submit"/);
+    assert.match(html, /data-action="close-dialog"/);
+  }
+  assert.match(correctionsDialogBody({ savedCase: { id: "case-1", stage: "reviewing" } }), /data-case-action="REQUEST_CORRECTIONS"/);
+});

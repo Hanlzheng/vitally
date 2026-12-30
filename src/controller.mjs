@@ -60,6 +60,7 @@ import {
   openHelpRecord,
   seesAllCases,
   waitingRecord,
+  withWait,
 } from "./case-visibility.mjs";
 
 // The one place browser state lives. It owns what is loaded, what is being
@@ -1513,9 +1514,15 @@ export function createController({
     ]);
     if (workSpan !== span || read.overtaken()) return;
     read.applied();
+    // A waiting case they can read already (they help with it) keeps its own
+    // record, which then says that it waits for them.
     const own = new Set(cases.map((record) => record.id));
+    const waits = new Map(waiting.map((entry) => [entry.caseId, entry]));
     state.cases = waiting.length
-      ? [...cases, ...waiting.filter((entry) => !own.has(entry.caseId)).map(waitingRecord)]
+      ? [
+          ...cases.map((record) => withWait(record, waits.get(record.id))),
+          ...waiting.filter((entry) => !own.has(entry.caseId)).map(waitingRecord),
+        ]
       : cases;
     if (landed && landedOn === landed && ownRecord(landed.caseId)) landedOn = null;
     const chased = state.documentsWaiting;

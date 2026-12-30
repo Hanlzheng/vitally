@@ -18325,6 +18325,47 @@ test("a person's cases come first, then the waiting ones, and a waiting one neve
   controller.stop();
 });
 
+test("a case the person helps with and can also claim says that it waits for them", async () => {
+  const HELPED = { ...OWN_CASE, preparerId: null, stage: "preparation_ready", revision: 9, updatedAt: "2026-12-28T15:00:00Z" };
+  const review = { ...HELPED, id: "case-review", stage: "review_ready", preparerId: "person-other" };
+  const past = { ...review, id: "case-past" };
+  const taken = { ...HELPED, id: "case-taken", stage: "preparing", preparerId: "person-other" };
+  const store = volunteerStore({
+    capabilities: ["assist", "prepare", "review"],
+    cases: [HELPED, review, past, taken],
+    assistance: ["case-own", "case-review", "case-past", "case-taken"].map((caseId, index) => ({ ...HELD_HELP, id: `help-${index + 2}`, caseId })),
+    // The server leaves out the review of a case they once prepared. The last
+    // entry was read a moment before somebody else claimed that case.
+    waiting: [
+      { ...WAITING_ENTRY, caseId: "case-own" },
+      { ...WAITING_ENTRY, caseId: "case-review", queue: "review", preparerName: "Jordan Park" },
+      { ...WAITING_ENTRY, caseId: "case-taken" },
+    ],
+  });
+  const { controller } = build({ store });
+  await controller.start();
+  const seen = () =>
+    controller.getState().cases.map((record) => [record.id, record.waitsForMe === true, record.waitingOnly === true, record.revision]);
+  assert.deepEqual(seen(), [
+    ["case-own", true, false, 9],
+    ["case-review", true, false, 9],
+    ["case-past", false, false, 9],
+    ["case-taken", false, false, 9],
+  ]);
+  assert.equal(controller.getState().cases[0].waitingSince, WAITING_ENTRY.waitingSince);
+  assert.equal(controller.getState().cases[0].helpingPersonId, "person-alex");
+  // Claim sends the revision the case has now, whatever the row was drawn with.
+  store.records.get("case-own").revision = 10;
+  await controller.runRowAction("case-own", "CLAIM_PREPARATION", {}, { revision: null });
+  assert.deepEqual([store.writes.at(-1).caseId, store.writes.at(-1).expectedRevision], ["case-own", 10]);
+  // The request resolved while the case still waits: a plain waiting row.
+  store.items.clear();
+  store.records.delete("case-review");
+  await controller.refresh();
+  assert.deepEqual(seen().find(([id]) => id === "case-review"), ["case-review", false, true, 7]);
+  controller.stop();
+});
+
 test("a case says who is helping with it only while the person holds its claimed request", async () => {
   const store = volunteerStore({
     capabilities: ["assist"],

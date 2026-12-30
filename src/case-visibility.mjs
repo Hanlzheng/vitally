@@ -42,6 +42,16 @@ export const waitingRecord = (entry) => ({
 });
 
 /**
+ * A case this person can read (they hold its help request) that also waits for
+ * them to claim, with its waiting entry: the server's word that it does, and
+ * since when. An entry read before the case moved on says nothing about it.
+ */
+export const withWait = (record, entry) =>
+  entry && waitingRecord(entry).stage === record.stage
+    ? { ...record, waitsForMe: true, waitingSince: entry.waitingSince }
+    : record;
+
+/**
  * A client who still owes documents, from `store.listDocumentsWaiting()`.
  * `contacts` are the signed-in person's own entries.
  */
