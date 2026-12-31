@@ -180,7 +180,7 @@ so each tool must prove it is pointed at the intended target before doing anythi
 | `test-target.mjs` | Approves the local test stack: loopback only, exact container names, labels and ports from the manifest |
 | `classroom-target.mjs` | Approves the classroom project: HTTPS, the session pooler (or a verified direct connection) with `sslmode=verify-full`, a project ref the operator typed in by hand, and nothing that matches the test target |
 | `database.mjs` | `openDatabase(target)`: guard first, then connect; maps database errors |
-| `migrate.mjs` | Applies pending migrations with a SHA-256 ledger. `--target test` (default) or `--target classroom`. `--through <file>` stops after that migration: it applies the pending files up to and including the one named, and refuses (applying nothing) a name that doesn't exist or comes before one already applied. CI uses it to test the site at 077 and at 078; a hosted rollout uses it to deploy the site between two migrations ([setup](../setup.md#6-classroom-and-hosted-setup)) |
+| `migrate.mjs` | Applies pending migrations with a SHA-256 ledger. `--target test` (default) or `--target classroom`. `--through <file>` stops after that migration: it applies the pending files up to and including the one named, and refuses (applying nothing) a name that doesn't exist or comes before one already applied. It is for a hosted rollout that deploys the site between two migrations ([setup](../setup.md#6-classroom-and-hosted-setup)) |
 | `workspace-setup.mjs` | `initializeWorkspace`: creates a workspace, its three demo people, memberships, and staff members (038) |
 | `roster.mjs` | Reads a roster file, creates confirmed password-free accounts, and calls `initializeWorkspace`. Never prints an address ([roster format](#the-roster)) |
 | `relabel-season.mjs` | Renames the current season, keeping what is in it (roster entries, certificates, cases, the client-number counter). Not Start next season. Dry run unless `--apply`; refuses if anyone's capabilities or clearance would change, or the new season already has rows. Prints counts only |
@@ -297,7 +297,7 @@ Some production features cannot run in the browser or in SQL alone: sending stat
 storing and scanning uploaded documents, generating IRS forms (13614-C, 14446) as PDFs, reports,
 and any integration. When you need one:
 
-- **Keep the database contract.** Let workflow changes keep going through the fifty-five RPC functions
+- **Keep the database contract.** Let workflow changes keep going through the fifty-eight RPC functions
   (or new ones added the same way), so every rule stays enforced in one place, for every caller.
 - **Run it server-side with the secret key**, as a Supabase Edge Function or a small separate
   service. Never ship the secret key to a browser.

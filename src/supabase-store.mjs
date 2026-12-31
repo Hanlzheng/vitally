@@ -834,7 +834,7 @@ export function createStore(client) {
           ),
       };
       if (!staff) return mapClientCase({ row, ...(await together(shared)) });
-      const { labelRows, labelLinks, ...sections } = await together({
+      const { labelRows, labelLinks, clientFolder, ...sections } = await together({
         ...shared,
         ...labelReads([id]),
         participants: () =>
@@ -910,9 +910,13 @@ export function createStore(client) {
               .order("recorded_at")
               .order("id"),
           ),
+        // Staff only (migration 079). The database decides who gets the
+        // address: `{access, url, revision, shownWhenFinished}`.
+        clientFolder: () => call("vitally_client_folder", { p_case_id: id }),
       });
       return {
         ...mapStaffCase({ row, ...sections }),
+        clientFolder,
         labels: labelsFrom(labelRows, labelLinks)(id),
       };
     },
@@ -1321,6 +1325,26 @@ export function createStore(client) {
         p_case_id: request.caseId,
         p_label_id: request.labelId,
         p_on: request.on === true,
+      });
+    },
+
+    // The client folder link of a case (migration 079). A blank address clears it.
+    async setClientFolder(request) {
+      return await call("vitally_set_client_folder", {
+        p_action_id: actionId(request),
+        p_case_id: request.caseId,
+        p_expected_revision: request.expectedRevision,
+        p_url: request.url,
+      });
+    },
+
+    // Whether a finished case's preparer and reviewer get the link again.
+    async showClientFolder(request) {
+      return await call("vitally_show_client_folder", {
+        p_action_id: actionId(request),
+        p_case_id: request.caseId,
+        p_expected_revision: request.expectedRevision,
+        p_shown: request.shown,
       });
     },
 

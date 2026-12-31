@@ -75,6 +75,7 @@ const STATE_TABLES = Object.freeze([
   "case_contacts",
   "case_document_cards",
   "case_materials",
+  "case_client_folders",
 ]);
 // The four staff accounts every fixture workspace gets (see the end of
 // createDatabaseFixture): [fixture field, person key, fictional name,
@@ -392,6 +393,27 @@ export async function createDatabaseFixture({ afterInitialize } = {}) {
       p_case_id: caseId,
       p_label_id: labelId,
       p_on: on,
+    });
+  // The client folder link (OpenSpec change add-client-folder-link): its read
+  // and its two writes; each returns the raw {data, error}. Without
+  // `expectedRevision` a write sends the link's current one (0 with no row),
+  // read with the privileged connection.
+  const folderRevision = async (caseId) =>
+    (await f.sql("select revision::int from public.case_client_folders where case_id=$1", [caseId])).rows[0]?.revision ?? 0;
+  f.clientFolder = (client, caseId) => client.rpc("vitally_client_folder", { p_case_id: caseId });
+  f.setClientFolder = async (client, caseId, url, { expectedRevision, actionId = randomUUID() } = {}) =>
+    client.rpc("vitally_set_client_folder", {
+      p_action_id: actionId,
+      p_case_id: caseId,
+      p_expected_revision: expectedRevision === undefined ? await folderRevision(caseId) : expectedRevision,
+      p_url: url,
+    });
+  f.showClientFolder = async (client, caseId, shown, { expectedRevision, actionId = randomUUID() } = {}) =>
+    client.rpc("vitally_show_client_folder", {
+      p_action_id: actionId,
+      p_case_id: caseId,
+      p_expected_revision: expectedRevision === undefined ? await folderRevision(caseId) : expectedRevision,
+      p_shown: shown,
     });
   // A contact log entry, linked to a follow-up task when `followupId` is given.
   f.logContact = async (client, caseId, entry, followupId = null) => {

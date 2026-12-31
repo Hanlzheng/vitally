@@ -59,6 +59,14 @@ test("past-season cases are read-only", async (t) => {
         f.workspaceId,
       ])
     ).rows[0].id;
+    // A client folder link its preparer may see on the finished case.
+    const folderUrl = "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12";
+    for (const call of [
+      () => f.setClientFolder(f.siteCoordinator, accepted, folderUrl),
+      () => f.showClientFolder(f.siteCoordinator, accepted, true),
+    ])
+      assert.equal((await call()).error, null, "the client folder link");
+    assert.equal((await f.clientFolder(f.preparer, accepted)).data.url, folderUrl);
     const helpItem = (caseId) => insertHelp(f, { ...f.sampleAssistance, caseId });
     const pastItem = await helpItem(accepted);
     const looseItem = await helpItem(null);
@@ -103,6 +111,9 @@ test("past-season cases are read-only", async (t) => {
             }),
           )],
         ["vitally_set_case_label", accepted, async () => f.setCaseLabel(f.siteCoordinator, accepted, labelId, true)],
+        ["vitally_set_client_folder", accepted, async () =>
+          f.setClientFolder(f.siteCoordinator, accepted, "https://pcdc-example.sharepoint.com/:f:/s/clients/Cd34")],
+        ["vitally_show_client_folder", accepted, async () => f.showClientFolder(f.siteCoordinator, accepted, false)],
         ["vitally_close_unsigned", approved, async () =>
           f.siteCoordinator.rpc("vitally_close_unsigned", {
             p_action_id: randomUUID(),
@@ -137,6 +148,14 @@ test("past-season cases are read-only", async (t) => {
         await count("select count(*) from public.case_label_links where case_id=$1 and workspace_id=$2", accepted),
         0,
       );
+    });
+
+    await t.test("the client folder link of a past-season case: an admin's only", async () => {
+      const { data, error } = await f.clientFolder(f.siteCoordinator, accepted);
+      assert.equal(error, null);
+      assert.deepEqual(data, { access: "manage", url: folderUrl, revision: 2, shownWhenFinished: true });
+      for (const client of [f.preparer, f.reviewer])
+        assert.deepEqual(refusal((await f.clientFolder(client, accepted)).error), { code: "VT002", message: "NOT_FOUND", details: null });
     });
 
     await t.test("a help request on a past-season case is refused", async () => {

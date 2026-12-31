@@ -48,6 +48,7 @@ import {
 } from "./staff-views.mjs";
 import { LOCAL_TYPES } from "./questionnaires.mjs";
 import { plannedMethod } from "./exit-form-source.mjs";
+import { clientFolderPanel } from "./client-folder.mjs";
 import { dialogLocked, rolesChangedLine } from "./role-gates.mjs";
 import {
   waitingReturns,
@@ -1229,7 +1230,7 @@ export function renderAdminCase(caseRecord, ui = {}) {
     [
       "documents",
       "Documents",
-      `${documentChecklist(record, staffRights, view)}${documentsPanel(record, staffRights, view)}`,
+      `${clientFolderPanel(record, { office: true, busy: view.busy, error: view.clientFolderError })}${documentChecklist(record, staffRights, view)}${documentsPanel(record, staffRights, view)}`,
     ],
     ["followup", "Follow-up", adminFollowupPanel(record, person, view)],
     ["contacts", "Contacts", contactsPanel(record, person, view)],

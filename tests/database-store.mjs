@@ -12,6 +12,7 @@ const STAFF_SECTIONS = [
   "internalHistory",
   "preparerQuestionnaires",
   "reviewerQuestionnaires",
+  "clientFolder",
 ];
 // How long Realtime gets to connect and to deliver one change. A timeout is a
 // failure: silence must never read as success.
@@ -231,6 +232,7 @@ test("the browser adapter reads, acts and subscribes against real Supabase", asy
       assert.deepEqual(staff.participants, [f.preparerId]);
       assert.deepEqual(staff.reviews, []);
       assert.deepEqual(staff.followups, []);
+      assert.deepEqual(staff.clientFolder, { access: "manage", url: null, revision: 0, shownWhenFinished: false });
       assert.ok(staff.internalHistory.length >= 4, "internal history is there");
       assert.equal(staff.preparerId, f.preparerId);
       // The one mapping: the fixture helper is this same read.

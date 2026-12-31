@@ -193,6 +193,9 @@ const STAFF_LAST_SITE_COORDINATOR_MESSAGE =
 const STAFF_SETTINGS_SAVED = "Season settings saved";
 const STAFF_SETTINGS_LINK_MESSAGE = "Enter a link that starts with https://.";
 const STAFF_SETTINGS_CONFLICT_MESSAGE = "Someone else changed these settings. Check them and save again.";
+// The client folder link (change add-client-folder-link): what its form says.
+const STAFF_CLIENT_FOLDER_LINK_MESSAGE = "Paste a OneDrive or SharePoint folder link that starts with https://.";
+const STAFF_CLIENT_FOLDER_CONFLICT_MESSAGE = "Someone else changed this link. The newest one is shown now.";
 const STAFF_SIDN_FORMAT_MESSAGE = "Enter the site's SIDN: S followed by eight digits.";
 const STAFF_SIDN_UPDATED = "SIDN updated";
 const SETTINGS_LINK_FIELDS = Object.freeze(["certificateUploadUrl", "clientDocumentsUrl"]);
@@ -472,6 +475,9 @@ export function createController({
     //   editing: null | {labelId, revision, name, color, error}}.
     labels: [],
     labelMenu: null,
+    // What the open case's client folder form says about the last press, or
+    // null (change add-client-folder-link). Window-local, never persisted.
+    clientFolderError: null,
     // Whether the case page's All steps list is open. Kept from case to case.
     lifecycleOpen: false,
     // The one open menu (menu.mjs), by id, or null. Never saved with the
@@ -690,6 +696,13 @@ export function createController({
   // so a focus or live re-read between the first change and Save cannot move
   // what Save sends and let a stale save overwrite.
   let linksBaseRevision = null;
+  // Which visit to a case page the link's form is on: another one starts each
+  // time the page is left or opened, also for the case already held, which
+  // `opening` doesn't tell apart.
+  let folderVisit = 0;
+  // The open case's client folder writes whose answer never came: key (which
+  // holds the address) -> the request. Window memory only.
+  const pendingFolderWrites = new Map();
   // A My profile save whose answer never came: `{ key, request }`, the key
   // being the values as typed.
   let pendingProfileSave = null;
@@ -2259,6 +2272,8 @@ export function createController({
     openRun = null;
     state.openingCase = null;
     state.labelMenu = null;
+    forgetFolderEdit();
+    pendingFolderWrites.clear();
     state.selectedCaseId = null;
     state.savedCase = null;
     syncTaxYear();
@@ -5164,6 +5179,7 @@ export function createController({
     // Leaving or opening a page ends its draft, and the revision it began at.
     siteHoursBaseRevision = null;
     linksBaseRevision = null;
+    forgetFolderEdit();
     // A new office draft belongs to the Add a case page: leaving drops it.
     if (screen !== "office-add-case") {
       state.officeDraft = false;
@@ -5425,6 +5441,8 @@ export function createController({
       state.error = null;
       dropLocalRetry();
       dropRowRetry();
+      // The page starts afresh: what was typed on it is gone.
+      forgetFolderEdit();
       if (!held) state.openingCase = { id, status: "loading" };
     }
     persistSession();
@@ -7166,6 +7184,103 @@ export function createController({
     return request;
   }
 
+  // The open case's client folder link (change add-client-folder-link, design
+  // D3 and D7). The link has a revision of its own.
+  // What is typed, and the revision it began at, are the form's
+  // (client-folder.mjs).
+  function forgetFolderEdit() {
+    folderVisit += 1;
+    state.clientFolderError = null;
+  }
+
+  // Sets or changes the link; a blank address clears it. `revision` is the one
+  // the person saw, or the one on record without it. A blank one with no link to
+  // clear is refused here, as the database refuses a wrong address: nothing is sent.
+  const saveClientFolder = (url, revision) =>
+    writeClientFolder("set", { url: String(url ?? "") }, revision, (request) => {
+      if (!request.url.trim() && !state.savedCase.clientFolder.url)
+        throw controllerError("VALIDATION", STAFF_CLIENT_FOLDER_LINK_MESSAGE, { details: "CLIENT_FOLDER_LINK" });
+      return store.setClientFolder(request);
+    });
+  // Shows a finished case's link to its preparer and reviewer again, or stops.
+  const showClientFolder = (shown, revision) =>
+    writeClientFolder("show", { shown: shown === true }, revision, (request) => store.showClientFolder(request));
+
+  // One write, shaped like `runLabelWrite`: the receipt once it landed, and a refusal
+  // is shown and thrown. A refused address and a CONFLICT are said in the form
+  // (`clientFolderError`), anything else as the page's error. A write whose
+  // answer never came is sent again unchanged by the same press. Null when
+  // nothing was sent, or the person signed out meanwhile.
+  async function writeClientFolder(action, value, revision, write) {
+    const record = state.savedCase;
+    if (state.busy || !record?.clientFolder) return null;
+    const caseId = record.id;
+    const generation = signOuts;
+    const visit = folderVisit;
+    // The form that sent it may be gone: another case, another page, or a later
+    // visit to this case, whose own edit this answer is not about.
+    const onForm = () => folderVisit === visit && state.screen === "staff-case";
+    const expectedRevision = Number(revision ?? record.clientFolder.revision ?? 0);
+    const key = JSON.stringify([caseId, action, expectedRevision, value]);
+    const request = pendingFolderWrites.get(key) ?? { actionId: newActionId(), caseId, expectedRevision, ...value };
+    state.busy = true;
+    state.error = null;
+    state.clientFolderError = null;
+    dropLocalRetry();
+    dropRowRetry();
+    show();
+    let receipt;
+    try {
+      receipt = await write(request);
+    } catch (error) {
+      if (signOuts !== generation) return null;
+      if (folderVisit === visit) {
+        if (UNKNOWN_OUTCOME.includes(error?.code)) pendingFolderWrites.set(key, request);
+        else pendingFolderWrites.clear();
+      }
+      let said = null;
+      if (error?.code === "VALIDATION" && error.cause?.details === "CLIENT_FOLDER_LINK") said = STAFF_CLIENT_FOLDER_LINK_MESSAGE;
+      if (error?.code === "CONFLICT" && folderVisit === visit) {
+        // Said once the newest link is on screen, and only if it is.
+        if (await loadSelected().catch(() => false)) said = STAFF_CLIENT_FOLDER_CONFLICT_MESSAGE;
+        if (signOuts !== generation) return null;
+      }
+      state.busy = false;
+      if (said && onForm()) {
+        state.clientFolderError = said;
+        // Said, so the page's safety net adds nothing to it.
+        state.errorCount += 1;
+      } else {
+        // Away from the form, it says whose link it was.
+        const name = `${clientNumberLabel(record)} ${caseName(record)}`;
+        noteFailure(error, onForm() ? undefined : { message: `${name}: ${error?.message ?? "Something went wrong."}` });
+        // The page of a case that couldn't open keeps its Try again.
+        keepOpenRetry();
+      }
+      if (error?.code === "NOT_FOUND" && volunteerWindow()) await afterCaseRefusal(caseId);
+      show();
+      // A start skipped while this was out (busy) is sent now.
+      void startScreeningIfDue();
+      throw error;
+    }
+    if (signOuts !== generation) return null;
+    if (folderVisit === visit) pendingFolderWrites.clear();
+    noteConnected();
+    try {
+      // Another case's error stays: this write says nothing about it.
+      if (caseId === state.selectedCaseId && (await loadSelected())) clearReadError();
+    } catch (error) {
+      noteRereadFailure(error);
+    }
+    if (signOuts !== generation) return null;
+    // Only now: a press before the new revision is here would be refused as
+    // somebody else's change.
+    state.busy = false;
+    show();
+    void startScreeningIfDue();
+    return receipt;
+  }
+
   function setLabelFormError(message) {
     state.labelMenu = {
       ...state.labelMenu,
@@ -8156,6 +8271,9 @@ export function createController({
     setOpenMenu,
     setLabelSearch,
     toggleCaseLabel,
+    clientFolderVisit: () => folderVisit,
+    saveClientFolder,
+    showClientFolder,
     startLabelEdit,
     setLabelDraft,
     cancelLabelEdit,

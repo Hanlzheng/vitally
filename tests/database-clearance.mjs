@@ -681,6 +681,27 @@ test("the read gate against real Supabase", async (t) => {
       assert.equal(deletions.rows[0].qual.includes("cleared_workspace_id"), false, "update_deletions");
     });
 
+    // 079 (add-client-folder-link): case data with no policy and no grant.
+    await t.test("nobody reads case_client_folders directly", async () => {
+      const { error: setError } = await f.setClientFolder(
+        f.siteCoordinator, assisted, "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12",
+      );
+      assert.equal(setError, null, "the setup sets a link");
+      const uncleared = await f.staff({
+        key: "ivo_uncleared", name: "Ivo Tamm", capabilities: ["prepare"], cleared: false,
+      });
+      for (const [who, client] of [
+        ["an uncleared volunteer", uncleared.client],
+        ["a cleared admin", f.siteCoordinator],
+        ["a client", f.applicantA],
+        ["an anonymous caller", f.anonymous],
+      ]) {
+        const { data, error } = await client.from("case_client_folders").select("*");
+        assert.equal(data, null, who);
+        assert.equal(error?.code, "42501", who);
+      }
+    });
+
     await t.test("the helper runs once per statement", async () => {
       const plan = await inTransaction(f, async () => {
         await f.sql("select set_config('request.jwt.claims',$1,true)", [
@@ -719,7 +740,7 @@ test("the read gate against real Supabase", async (t) => {
 });
 
 // ---------------------------------------------------------------------------
-// The action gate (design D4): the eight case RPCs refuse an uncleared staff
+// The action gate (design D4): the eleven case RPCs refuse an uncleared staff
 // member with NOT_CLEARED (VT009) before any lookup or receipt, and a staff
 // caller acts with their effective capabilities. VT009 is not mapped yet
 // (src/contracts.mjs), so the raw SQLSTATE and message are checked.
@@ -741,7 +762,8 @@ test("the action gate against real Supabase", async (t) => {
     const refusedNotCleared = async (client, fn, args) => {
       const { error } = await client.rpc(fn, args);
       assert.ok(notCleared(error), `${fn}: ${error?.code} ${error?.message}`);
-      assert.equal(await f.receiptsFor(args.p_action_id), 0, `${fn} stored a receipt`);
+      // vitally_client_folder only reads, so it has no action id.
+      if (args.p_action_id) assert.equal(await f.receiptsFor(args.p_action_id), 0, `${fn} stored a receipt`);
     };
 
     await t.test("each case RPC refuses an uncleared staff member", async () => {
@@ -795,6 +817,20 @@ test("the action gate against real Supabase", async (t) => {
             p_expected_revision: null,
             p_label: { name: "Amended", color: "sky" },
           },
+        ],
+        ["vitally_client_folder", { p_case_id: prepared }],
+        [
+          "vitally_set_client_folder",
+          {
+            p_action_id: randomUUID(),
+            p_case_id: prepared,
+            p_expected_revision: 0,
+            p_url: "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12",
+          },
+        ],
+        [
+          "vitally_show_client_folder",
+          { p_action_id: randomUUID(), p_case_id: prepared, p_expected_revision: 0, p_shown: true },
         ],
       ];
       const before = await f.stateSnapshot();

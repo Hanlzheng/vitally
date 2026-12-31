@@ -4510,3 +4510,32 @@ test("the corrections dialog of a case that was finished meanwhile keeps the tex
   }
   assert.match(correctionsDialogBody({ savedCase: { id: "case-1", stage: "reviewing" } }), /data-case-action="REQUEST_CORRECTIONS"/);
 });
+
+// ---------------------------------------------------------------------------
+// The client folder (change add-client-folder-link, #343).
+// ---------------------------------------------------------------------------
+const FOLDER_LINK = "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12";
+const folderCase = (access, url = FOLDER_LINK) =>
+  staffCase({ clientFolder: { access, url, revision: 3, shownWhenFinished: false } });
+
+test("the client folder comes first in the Cases side's Documents tab, with no form", () => {
+  const html = renderStaffCase(folderCase("manage"), ALEX);
+  const tab = tabOf(html, "documents");
+  assert.ok(tab.indexOf('id="client-folder-title"') > 0);
+  assert.ok(tab.indexOf('id="client-folder-title"') < tab.indexOf('id="doc-checklist-title"'));
+  assert.equal(html.split(FOLDER_LINK).length, 2, "the address is on the page once");
+  assert.doesNotMatch(html, /client-folder-form/);
+  assert.doesNotMatch(renderStaffCase(folderCase("none", null), ALEX), /client-folder/);
+  assert.doesNotMatch(renderStaffCase(staffCase(), ALEX), /client-folder/);
+});
+
+test("the history says who changed the client folder link", () => {
+  for (const [action, words] of [
+    ["SET_CLIENT_FOLDER", "added the client folder link"],
+    ["CHANGE_CLIENT_FOLDER", "changed the client folder link"],
+    ["CLEAR_CLIENT_FOLDER", "cleared the client folder link"],
+    ["SHOW_CLIENT_FOLDER", "showed the client folder link to the preparer and reviewer again"],
+    ["HIDE_CLIENT_FOLDER", "stopped showing the client folder link to the preparer and reviewer"],
+  ])
+    assert.equal(historySentence({ action, actorName: "Sam Rivera", detail: {} }), `Sam Rivera ${words}.`);
+});

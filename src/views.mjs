@@ -562,6 +562,8 @@ export function staffScreen(state) {
         // A dialog opened from the case page holds the only copy of the error.
         error: state.dialog ? null : state.error,
         retryable: state.retryable,
+        // What the client folder form says beside its field.
+        clientFolderError: state.clientFolderError ?? null,
         // The shaded section's "Saved", beside its upload control.
         shadedStatus: state.shadedStatus,
         // What was read from an uploaded copy, held until Save these values.
