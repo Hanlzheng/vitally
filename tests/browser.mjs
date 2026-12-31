@@ -13557,6 +13557,28 @@ test(
       await assertNotReloaded(taylor, "Taylor's");
       step("6 opened");
 
+      // 6b. The admin clears the link: it leaves the preparer's open page, and
+      //     the form is empty. Drew sets it again.
+      await clickAction(admin, "clear-client-folder");
+      await toastSeen(admin, "The client folder link is cleared.");
+      await waitFor(
+        admin,
+        "the empty form, with no link and no Clear link",
+        ([panel, link, field]) =>
+          document.querySelector(field)?.value === "" &&
+          !document.querySelector(link) &&
+          !document.querySelector(`${panel} [data-action="clear-client-folder"]`),
+        [PANEL, LINK, FIELD],
+        ARRIVAL_MS,
+      );
+      assert.deepEqual(await stored(first), { url: null, shown: false, revision: 3 });
+      await panelSays(taylor, "No client folder link yet. Ask the office.");
+      assert.deepEqual(await holdsAddress(taylor), { page: false, kept: false }, "the cleared link left the address in Taylor's window");
+      await assertNotReloaded(taylor, "Taylor's");
+      assert.equal((await db.setClientFolder(drew.client, first, SECOND)).error, null);
+      for (const page of [taylor, admin]) await linkIs(page, SECOND);
+      step("6b cleared");
+
       // 7. The case is Accepted: the link leaves the preparer's open page. The
       //    admin shows it to them again, and stops.
       assert.deepEqual(await holdsAddress(taylor), { page: true, kept: false });
@@ -13604,6 +13626,8 @@ test(
           lines: [
             "Avery Lin stopped showing the client folder link to the preparer and reviewer.",
             "Avery Lin showed the client folder link to the preparer and reviewer again.",
+            "Drew Ellison added the client folder link.",
+            "Avery Lin cleared the client folder link.",
             "Drew Ellison changed the client folder link.",
             "Avery Lin added the client folder link.",
           ],
