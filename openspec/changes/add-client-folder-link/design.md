@@ -88,7 +88,7 @@ The office's page, for `manage`:
 Client folder
 [ Open client folder ]
 OneDrive folder link  [ https://…                         ]
-The case's preparer and reviewer can open this link.
+The case's preparer and reviewer can open this link.      (not on a finished case)
 [ Save link ]  [ Clear link ]
 --- only when the case is finished and has a link ---
 The preparer and reviewer can't see this link any more.   [ Show it to them again ]
@@ -96,7 +96,8 @@ The preparer and reviewer can see this link again.        [ Stop showing it ]
 ```
 
 - The form is only on the office page (`staff-case-work`: a page shows its own side's actions). An Admin on the Cases side gets the link alone.
-- The first keystroke pins the revision, as Season settings does. If someone else changed the link meanwhile, Save is refused, the newest link is shown, and the typed text goes.
+- On a finished case the first line is left out: the line below says who can see the link.
+- The first keystroke pins the revision, as Season settings does, and the pin lasts as long as the typed text. Without typed text, a button sends the revision it was drawn with. Showing or hiding the link keeps an unsent one. If someone else changed the link meanwhile, Save is refused, the newest link is shown, and the typed text goes.
 - Typed text counts as unsaved input, so leaving the page asks first, with no new code.
 - A save whose answer never came is sent again unchanged when the button is pressed again.
 
