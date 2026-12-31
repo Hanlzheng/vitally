@@ -19,8 +19,8 @@
 
 ## 4. Browser test and documentation
 
-- [ ] 4.1 Browser test: set while the preparer types, open in a new tab, Accepted, shown again, reassigned, cleared
-- [ ] 4.2 Update the developer guide and the roadmap
+- [x] 4.1 Browser test: set while the preparer types, open in a new tab, Accepted, shown again, reassigned, cleared
+- [x] 4.2 Update the developer guide and the roadmap
 
 ## 5. Checks
 
