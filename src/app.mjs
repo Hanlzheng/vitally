@@ -81,6 +81,7 @@ import { createGesture, dragIgnores, dragLeavesHours, dragResult, gestureLive } 
 import { SHIFT_REFUSALS } from "./volunteer-schedule.mjs";
 import { lostChaseDraft } from "./find-client-views.mjs";
 import { createSentContacts } from "./sent-contacts.mjs";
+import { CLIENT_FOLDER_FIELD, createClientFolderForm } from "./client-folder.mjs";
 import { STORAGE_KEY, createLanguageRequests, isLang, loadHantWithin, viewLang } from "./language.mjs";
 import { createHantLoader, hantReady } from "./hant.mjs";
 import { t, SENTENCES } from "./client-text.mjs";
@@ -237,6 +238,19 @@ if (!config?.configured) {
   // reappear where it does not belong.
   const formDrafts = new Map();
   const sentContacts = createSentContacts(formDrafts);
+  // The case page's client folder form (change add-client-folder-link).
+  const folderForm = createClientFolderForm({
+    formDrafts,
+    controller,
+    render,
+    notify,
+    focusField: () => root.querySelector(`#${CLIENT_FOLDER_FIELD}`)?.focus(),
+    // The buttons are off while a press is out, and Clear link goes with the
+    // link: the panel's heading takes a keyboard that lost its place.
+    keepKeyboard: () => {
+      if (document.activeElement === document.body) root.querySelector("#client-folder-title")?.focus({ preventScroll: true });
+    },
+  });
   // The season-end dialog's list as last drawn (closeUnsignedListKey), or null.
   let unsignedListShown = null;
   // Whose unsent entries formDrafts holds, and the case they were typed on
@@ -821,6 +835,7 @@ if (!config?.configured) {
     dropStaleCloseConfirmation();
     forgetLostDrafts();
     forgetChaseDrafts();
+    folderForm.sync();
     if (signedInUserId() !== draftsOwner) sentContacts.clear();
     // The list shows a contact whose reply was lost: its form is done with.
     for (const form of controller.takeSeenContacts()) sentContacts.landed(form);
@@ -3039,6 +3054,12 @@ if (!config?.configured) {
         syncRemarksPreview(group.closest("form"));
         break;
       }
+      case "clear-client-folder":
+        await folderForm.clear(by);
+        break;
+      case "show-client-folder":
+        await folderForm.show(target.dataset.shown === "true", by);
+        break;
       case "set-workspace-side":
         // The pressed side is already where the person is: nothing happens.
         if (target.getAttribute("aria-pressed") === "true") break;
@@ -3818,6 +3839,8 @@ if (!config?.configured) {
       if (field.closest("#site-hours-form")) controller.beginSiteHoursEdit(Number(field.form.dataset.revision));
       // So does the links card's (#263).
       if (field.closest("#season-settings-form")) controller.beginSettingsLinksEdit();
+      // The client folder form keeps its own draft and revision.
+      if (field.id === CLIENT_FOLDER_FIELD) folderForm.typed(field);
     } else if (field.name === "volunteerSearch") {
       // The Roster filters as it is typed; the redraw replaces the box, so
       // the keyboard and the caret go back into it. Mid-composition the
@@ -3979,6 +4002,8 @@ if (!config?.configured) {
         await submitVolunteer(form, by);
       } else if (form.id === "update-form") {
         await submitUpdate(form, event.submitter, by);
+      } else if (form.id === "client-folder-form") {
+        await folderForm.save(String(values.get("client-folder-url") ?? ""), by);
       } else if (form.id === "season-settings-form") {
         await submitSeasonSettings(form, by);
       } else if (form.id === "site-hours-form") {

@@ -9588,3 +9588,48 @@ fieldset.profile-row {
     align-items: center;
   }
 }
+
+/* ---- The client folder on the case pages (change add-client-folder-link) ----
+   On a phone the buttons stack, each the panel's width; `.btn` and the field
+   are already full tap targets. */
+.client-folder-open {
+  margin: 0;
+}
+.client-folder .muted {
+  margin: 0;
+}
+.client-folder .field {
+  margin-bottom: 9px;
+}
+.client-folder .field-note {
+  margin: 0 0 14px;
+}
+.client-folder .field-error {
+  margin: 0 0 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vt-error);
+}
+.client-folder-actions,
+.client-folder-shown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.client-folder-actions .btn.secondary {
+  margin-bottom: 0;
+}
+.client-folder-shown {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid var(--vt-line);
+}
+.client-folder-shown p {
+  margin: 0;
+}
+@media (max-width: 480px) {
+  .client-folder .btn {
+    width: 100%;
+  }
+}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkDrafts, clearableFields, clearField, forgetDrafts, forgetReviewDrafts, formValuesWithLists, groupsToOpen, holdsUnsavedInput, restoreDraft, textDraft } from "../src/form-values.mjs";
+import { checkDrafts, clearableFields, clearField, forgetDrafts, forgetReviewDrafts, formValuesWithLists, groupsToOpen, holdsUnsavedInput, restoreDraft, savedValueDraft, textDraft } from "../src/form-values.mjs";
 
 // A form is only read through `new FormData(form)` and `querySelectorAll`, so
 // a tiny stand-in with a real FormData is enough (node has no DOM).
@@ -299,4 +299,17 @@ test("a debit date the reviewer changed comes back after a redraw", () => {
   const redrawn = { type: "date", value: "2026-10-26", defaultValue: "2026-10-26" };
   restoreDraft(redrawn, draft);
   assert.equal(redrawn.value, "2026-11-30");
+});
+
+test("an edit to a value that may arrive meanwhile is kept whatever the box was drawn with", () => {
+  const draft = savedValueDraft({ defaultValue: "", value: "https://1drv.ms/f/x" });
+  assert.deepEqual(draft, { value: "https://1drv.ms/f/x" });
+  // The box was blank; a saved value came with the redraw.
+  const redrawn = { type: "text", value: "https://1drv.ms/f/new" };
+  restoreDraft(redrawn, draft);
+  assert.equal(redrawn.value, "https://1drv.ms/f/x");
+  assert.deepEqual(savedValueDraft({ defaultValue: "a", value: "" }), { value: "" });
+  // Back to what it was drawn with: none, so a later value shows.
+  assert.equal(savedValueDraft({ defaultValue: "", value: "" }), null);
+  assert.equal(savedValueDraft({ defaultValue: "a", value: "a" }), null);
 });

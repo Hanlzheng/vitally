@@ -1923,3 +1923,29 @@ test("the office Overview keeps every office panel", () => {
   assert.match(html, /<h2 id="receipt-title">Documents the office took in<\/h2>/);
   assert.match(html, /<h2 id="office-actions-title">Office decisions<\/h2>/);
 });
+
+// The client folder (change add-client-folder-link, #343).
+test("the client folder comes first in the office's Documents tab, and its access decides the form", () => {
+  const link = "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12";
+  const page = (access, ui = {}) =>
+    renderAdminCase(officeCase({ clientFolder: { access, url: link, revision: 3, shownWhenFinished: false } }), { person: SAM, ...ui });
+  const html = page("manage", { clientFolderError: "Someone else changed this link. The newest one is shown now." });
+  const at = html.indexOf('id="client-folder-title"');
+  assert.ok(at > html.indexOf('id="case-panel-documents"'));
+  assert.ok(at < html.indexOf('id="doc-checklist-title"'));
+  assert.match(html, /id="client-folder-form"/);
+  assert.match(html, /id="client-folder-error"[^>]*>Someone else changed this link\. The newest one is shown now\.</);
+  assert.match(page("manage", { busy: true }), /id="client-folder-save"[^>]* disabled/);
+  assert.doesNotMatch(page("view"), /client-folder-form/);
+  assert.match(page("view"), /Open client folder/);
+});
+
+test("the case page hands the client folder's error to its form", () => {
+  const record = officeCase({ clientFolder: { access: "manage", url: null, revision: 0, shownWhenFinished: false } });
+  const html = staffScreen({
+    principal: { userId: "p1", workspaceId: "w1", access: "staff", personId: "sam", clearance: cleared({ isAdmin: true }) },
+    people: PEOPLE, cases: [], screen: "staff-case", workspaceSide: "office", savedCase: record, selectedCaseId: record.id,
+    openPanels: [], caseTab: "documents", clientFolderError: "Not that one.",
+  });
+  assert.match(html, /id="client-folder-error"[^>]*>Not that one\.</);
+});
