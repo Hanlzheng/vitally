@@ -13483,6 +13483,7 @@ test(
       await typeLink(admin, HALF);
       const halfLink = await typing(admin);
       assert.equal(halfLink.value, HALF);
+      assert.equal((await holdsAddress(admin)).kept, false, "the browser kept a half-typed link");
       await taylor.keyboard.press("End");
       await taylor.keyboard.type(" fictional letter.");
       await taylor.locator("#field-request-title").fill(LETTER, { timeout: CLICK_MS });
@@ -13524,6 +13525,7 @@ test(
       await admin.locator('.modal [data-action="close-dialog"]').filter({ hasText: "Keep editing" }).first().click({ timeout: CLICK_MS });
       await admin.locator(".modal").waitFor({ state: "detached", timeout: RENDER_MS });
       assert.equal(await admin.locator(FIELD).inputValue(), HALF, "the typed link after Keep editing");
+      assert.equal((await holdsAddress(admin)).kept, false, "the browser kept the link after Keep editing");
       // The saved link again: nothing is unsaved.
       await typeLink(admin, SECOND);
       step("5 kept editing");
@@ -13606,6 +13608,17 @@ test(
       await linkIs(taylor, SECOND);
       await shownLine("The preparer and reviewer can see this link again.");
       await shoot(admin, "office-finished-shown");
+      // Cleared, the page still says that the two are shown a link, and can
+      // stop it. Drew's next one reaches the preparer at once.
+      await clickAction(admin, "clear-client-folder");
+      await shownLine("The preparer and reviewer will see a link you save here.");
+      assert.equal(await admin.locator('[data-action="show-client-folder"][data-shown="false"]').count(), 1, "Stop showing it, with no link");
+      await fits(admin, "a finished case shown again with no link");
+      await shoot(admin, "office-finished-shown-cleared");
+      await panelSays(taylor, "No client folder link yet. Ask the office.");
+      assert.equal((await db.setClientFolder(drew.client, first, SECOND)).error, null);
+      await linkIs(taylor, SECOND);
+      await shownLine("The preparer and reviewer can see this link again.");
       await clickAction(admin, "show-client-folder", { attributes: '[data-shown="false"]' });
       await toastSeen(admin, "The preparer and reviewer can't see the link any more.");
       await panelSays(taylor, FINISHED);
@@ -13625,6 +13638,8 @@ test(
         assert.deepEqual(history, {
           lines: [
             "Avery Lin stopped showing the client folder link to the preparer and reviewer.",
+            "Drew Ellison added the client folder link.",
+            "Avery Lin cleared the client folder link.",
             "Avery Lin showed the client folder link to the preparer and reviewer again.",
             "Drew Ellison added the client folder link.",
             "Avery Lin cleared the client folder link.",
