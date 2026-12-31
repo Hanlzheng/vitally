@@ -5,11 +5,9 @@ import { createStore } from "../src/supabase-store.mjs";
 import { createDatabaseFixture, PREPARER, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
 import { assign, helpItem, holdHelp, officeCase, officeWaiting, requestId } from "./support/case-visibility.mjs";
 
-// OpenSpec change limit-case-visibility (#162), design D5 and D9: the new site
-// is deployed between two migrations, so it must show each person the same at
-// 077 (the read functions) as at 078 (the narrower access). CI's database job
-// runs this file at both. It is not one of the database suite's files
-// (tests/database*.mjs), and it asserts only on its own workspace.
+// What the site's own reads give each role at the latest migration: the case
+// list, the help requests and the lists of what waits for them (OpenSpec change
+// limit-case-visibility, #162). It asserts only on its own workspace.
 
 // The six cases, by the client numbers a new workspace gives them.
 const CLIENTS = Object.freeze({
@@ -72,7 +70,7 @@ async function screensOf(store, caseIds) {
   };
 }
 
-test("the site shows each person the same before and after access narrows", async (t) => {
+test("the site shows each role its own screens", async (t) => {
   const f = await createDatabaseFixture();
   try {
     const second = await f.staff({ key: "rollout_preparer", name: "Jordan Park", capabilities: ["prepare"] });

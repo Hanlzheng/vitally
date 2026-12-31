@@ -27,6 +27,7 @@ import { clearFilters, filterMenu, menu } from "./menu.mjs";
 import { caseLink, caseText, nameMatches } from "./case-names.mjs";
 import { FINISHED_READ_ONLY } from "./case-visibility.mjs";
 import { exitFormSource, exitFormNote } from "./exit-form-source.mjs";
+import { clientFolderPanel } from "./client-folder.mjs";
 import { cardsFor, CARD_SUBSTEPS } from "./document-cards.mjs";
 import { serverAnswersV2, variantOf } from "./intake-views.mjs";
 import {
@@ -2553,6 +2554,11 @@ export const EVENT_SENTENCES = Object.freeze({
   ASSIGN_CASE: "assigned a volunteer to the case",
   ADD_CASE_LABEL: "added a label",
   REMOVE_CASE_LABEL: "removed a label",
+  SET_CLIENT_FOLDER: "added the client folder link",
+  CHANGE_CLIENT_FOLDER: "changed the client folder link",
+  CLEAR_CLIENT_FOLDER: "cleared the client folder link",
+  SHOW_CLIENT_FOLDER: "showed the client folder link to the preparer and reviewer again",
+  HIDE_CLIENT_FOLDER: "stopped showing the client folder link to the preparer and reviewer",
 });
 
 const ASSIGN_SLOTS = Object.freeze(["preparer", "reviewer"]);
@@ -2673,7 +2679,7 @@ export function renderStaffCase(caseRecord, person, ui = {}) {
     [
       "documents",
       "Documents",
-      staffShaped ? `${documentChecklist(record, rights, view)}${documentsPanel(record, rights, view)}` : elsewhere,
+      staffShaped ? `${clientFolderPanel(record)}${documentChecklist(record, rights, view)}${documentsPanel(record, rights, view)}` : elsewhere,
     ],
     ["followup", "Follow-up", staffShaped ? followupPanel(record) : elsewhere],
     ["contacts", "Contacts", staffShaped ? contactsPanel(record, person, view) : elsewhere],

@@ -1,5 +1,6 @@
 // Shared by the case visibility tests (OpenSpec change limit-case-visibility):
 // building cases that wait, and counting what one signed-in account reads.
+import { openDatabase } from "../../tools/admin/database.mjs";
 
 // Every table that holds a case's rows: the clearance spec's 24 without
 // case_labels, which are the workspace's label names. assistance_items is
@@ -28,6 +29,10 @@ export const CASE_TABLES = Object.freeze([
   "reviewer_questionnaires",
   "reviews",
 ]);
+
+// Case data that nobody reads directly: no policy, no grant, no broadcast. One
+// function answers from each (OpenSpec change add-client-folder-link, design D1).
+export const NO_DIRECT_READ_CASE_TABLES = Object.freeze(["case_client_folders"]);
 
 // One statement as a signed-in account (or as the privileged connection when
 // userId is null), in a transaction that is rolled back. `setup`, one
@@ -112,3 +117,35 @@ export const holdHelp = async (f, caseId, personId) => {
 };
 export const assign = (f, caseId, slot, personId, expectedHolderId) =>
   f.act(f.siteCoordinator, caseId, "ASSIGN_CASE", { slot, personId, expectedHolderId });
+
+// Two connections: `first` runs as `userId` in a transaction that stays open
+// until `second` is seen waiting behind that same connection (another test
+// file's waiter is never taken for ours). Returns what `second` got.
+export async function behind(f, userId, first, second) {
+  const db = await openDatabase({ kind: "test" });
+  let pending;
+  try {
+    const { pid } = (await db.query("select pg_backend_pid() as pid")).rows[0];
+    await db.query("begin");
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: userId, role: "authenticated" }),
+    ]);
+    await db.query("set local role authenticated");
+    await db.query(first.text, first.values);
+    pending = (async () => await second())();
+    let waited = false;
+    for (let i = 0; i < 100 && !waited; i += 1) {
+      waited = (
+        await f.sql("select exists(select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))) as w", [pid])
+      ).rows[0].w;
+      if (!waited) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (!waited) throw new Error("The second never waited for the first.");
+    await db.query("commit");
+    return await pending;
+  } finally {
+    await db.query("rollback").catch(() => {});
+    await db.end();
+    await pending?.catch(() => {});
+  }
+}

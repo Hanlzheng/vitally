@@ -15,7 +15,7 @@ import {
   siteFailures,
   submitVerificationCode,
 } from "./support/browser-fixture.mjs";
-import { applyArgs } from "./support/database-fixture.mjs";
+import { applyArgs, PREPARER, REVIEWER } from "./support/database-fixture.mjs";
 import { askFor, helpItem } from "./support/case-visibility.mjs";
 import { consent14446, draftBytes, sign14446, startApplication } from "./browser-helpers.mjs";
 import { exitFormPicture, exitFormText, pdfFromTab } from "./support/exit-form-pdf.mjs";
@@ -12732,6 +12732,90 @@ test(
   },
 );
 
+// What the case visibility and client folder tests both use.
+
+// The page at the two evidence widths, and at the width people work at.
+const shootAt = async (page, name) => {
+  await waitForQuiet(page);
+  const shot = await capture(page, SHOTS, name);
+  assert.equal(shot.overflow.scrollWidth, shot.overflow.clientWidth, `${name}: the page scrolls sideways at ${MOBILE_WIDTH}px`);
+  await waitForQuiet(page);
+  await page.screenshot({ path: path.join(SHOTS, `${name}-${DESKTOP.width}.png`), fullPage: true });
+};
+// One part of the page at some widths: it ends inside the window, nothing
+// in it is cut off, the page doesn't scroll sideways, and every button is
+// a 44 px target. `targets` names what else must be one; `scrolls`, what may
+// hold more than it shows (a text box and a long address).
+const partFits = async (page, selector, widths, what, { targets = "button", scrolls = null } = {}) => {
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await waitForQuiet(page);
+    const seen = await page.evaluate(({ wanted, targets, scrolls }) => {
+      const part = document.querySelector(wanted);
+      if (!part) return null;
+      const name = (node) => `${node.tagName.toLowerCase()}.${node.className} ${JSON.stringify(node.textContent.trim().slice(0, 40))}`;
+      const shown = [part, ...part.querySelectorAll("*")].filter((node) => {
+        // Words for a screen reader, a masked number and drawings are not text on screen.
+        if (node.closest(".sr-only, .phone-full, svg")) return false;
+        const box = node.getBoundingClientRect();
+        return box.width > 1 && box.height > 1;
+      });
+      return {
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        outside: shown.filter((node) => {
+          const box = node.getBoundingClientRect();
+          return box.left < -0.5 || box.right > document.documentElement.clientWidth + 0.5;
+        }).map(name),
+        cut: shown.filter((node) => !(scrolls && node.matches(scrolls)) && getComputedStyle(node).overflowX !== "visible" && node.scrollWidth > node.clientWidth + 1).map(name),
+        low: shown.filter((node) => node.matches(targets) && Math.round(node.getBoundingClientRect().height) < 44).map(name),
+      };
+    }, { wanted: selector, targets, scrolls });
+    assert.deepEqual(seen, { page: 0, outside: [], cut: [], low: [] }, `${what} at ${width}px`);
+  }
+  await page.setViewportSize(DESKTOP);
+  await waitForQuiet(page);
+};
+const toastSeen = (page, text, from = 0) =>
+  waitFor(
+    page,
+    `the toast ${JSON.stringify(text)}`,
+    ([wanted, since]) =>
+      (window.__vitallyAlerts ?? []).slice(since).some((line) => line.startsWith("toast: ") && line.includes(wanted)),
+    [text, from],
+    ARRIVAL_MS,
+  );
+const alertShown = (page, text) =>
+  waitFor(
+    page,
+    `the notice ${JSON.stringify(text)}`,
+    (wanted) => [...document.querySelectorAll('[role="alert"]')].some((node) => node.innerText.includes(wanted)),
+    text,
+    ARRIVAL_MS,
+  );
+const typing = (page) =>
+  page.evaluate(() => {
+    const box = document.activeElement;
+    return { id: box?.id ?? null, value: box?.value ?? null, caret: box?.selectionStart ?? null };
+  });
+const signInTo = async (fixture, page, key, account, heading) => {
+  await guardToast(page);
+  await loginTestUser({ page, actor: account ? { key, email: account.email, userId: account.userId } : fixture.actor(key), fixture, heading });
+  await watchAlerts(page);
+};
+// The admin reassigns a case's preparer from the Workload.
+const reassign = async (fixture, admin, caseId, fromPersonId, toPersonId) => {
+  const row = `[data-action="toggle-workload-row"][data-row-id="${fromPersonId}"]`;
+  await admin.locator(row).waitFor({ timeout: ARRIVAL_MS });
+  if ((await admin.locator(row).getAttribute("aria-expanded")) !== "true")
+    await clickAction(admin, "toggle-workload-row", { attributes: `[data-row-id="${fromPersonId}"]` });
+  const open = `[data-case-id="${caseId}"][data-slot="preparer"]`;
+  await admin.locator(`[data-action="open-assign"]${open}`).waitFor({ timeout: ARRIVAL_MS });
+  await clickAction(admin, "open-assign", { attributes: open });
+  await clickAction(admin, "assign-case", { attributes: `[data-person-id="${toPersonId}"]` });
+  await waitFor(admin, "the Reassign drawer to close", () => !document.querySelector(".modal"), undefined, ARRIVAL_MS);
+  assert.equal((await caseById(fixture, caseId)).preparer_id, toPersonId, "the case was not reassigned");
+};
+
 // Who sees which case (OpenSpec change limit-case-visibility) has its own
 // test, outside the story and its time limit: it adds no phase to either
 // order. Chrome only, on a fixture of its own. Taylor and Blake both prepare;
@@ -12773,46 +12857,6 @@ test(
       await db.act(db.siteCoordinator, caseId, "VERIFY_INTAKE", { checks: await db.checksFor(caseId) });
       return caseId;
     };
-    // The page at the two evidence widths, and at the width people work at.
-    const shoot = async (page, name) => {
-      await waitForQuiet(page);
-      const shot = await capture(page, SHOTS, `case-visibility-${name}`);
-      assert.equal(shot.overflow.scrollWidth, shot.overflow.clientWidth, `${name}: the page scrolls sideways at ${MOBILE_WIDTH}px`);
-      await waitForQuiet(page);
-      await page.screenshot({ path: path.join(SHOTS, `case-visibility-${name}-${DESKTOP.width}.png`), fullPage: true });
-    };
-    // One part of the page at some widths: it ends inside the window, nothing
-    // in it is cut off, the page doesn't scroll sideways, and every button is
-    // a 44 px target.
-    const partFits = async (page, selector, widths, what) => {
-      for (const width of widths) {
-        await page.setViewportSize({ width, height: 900 });
-        await waitForQuiet(page);
-        const seen = await page.evaluate((wanted) => {
-          const part = document.querySelector(wanted);
-          if (!part) return null;
-          const name = (node) => `${node.tagName.toLowerCase()}.${node.className} ${JSON.stringify(node.textContent.trim().slice(0, 40))}`;
-          const shown = [part, ...part.querySelectorAll("*")].filter((node) => {
-            // Words for a screen reader, a masked number and drawings are not text on screen.
-            if (node.closest(".sr-only, .phone-full, svg")) return false;
-            const box = node.getBoundingClientRect();
-            return box.width > 1 && box.height > 1;
-          });
-          return {
-            page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-            outside: shown.filter((node) => {
-              const box = node.getBoundingClientRect();
-              return box.left < -0.5 || box.right > document.documentElement.clientWidth + 0.5;
-            }).map(name),
-            cut: shown.filter((node) => getComputedStyle(node).overflowX !== "visible" && node.scrollWidth > node.clientWidth + 1).map(name),
-            low: shown.filter((node) => node.matches("button") && Math.round(node.getBoundingClientRect().height) < 44).map(name),
-          };
-        }, selector);
-        assert.deepEqual(seen, { page: 0, outside: [], cut: [], low: [] }, `${what} at ${width}px`);
-      }
-      await page.setViewportSize(DESKTOP);
-      await waitForQuiet(page);
-    };
     // The board's three tabs in a box of some width, with counts of so many
     // digits: how many lines they take, and how far they run over.
     const tabsIn = (page, { box = null, digits = 0 }) =>
@@ -12842,24 +12886,8 @@ test(
         },
         { box, digits },
       );
-    const toastSeen = (page, text, from = 0) =>
-      waitFor(
-        page,
-        `the toast ${JSON.stringify(text)}`,
-        ([wanted, since]) =>
-          (window.__vitallyAlerts ?? []).slice(since).some((line) => line.startsWith("toast: ") && line.includes(wanted)),
-        [text, from],
-        ARRIVAL_MS,
-      );
     const said = async (page) => ((await readAlerts(page)) ?? []).length;
-    const alertShown = (page, text) =>
-      waitFor(
-        page,
-        `the notice ${JSON.stringify(text)}`,
-        (wanted) => [...document.querySelectorAll('[role="alert"]')].some((node) => node.innerText.includes(wanted)),
-        text,
-        ARRIVAL_MS,
-      );
+    const shoot = (page, name) => shootAt(page, `case-visibility-${name}`);
     const markDocument = (page) =>
       page.evaluate(() => {
         window.__caseVisibilityNoReload = true;
@@ -12875,32 +12903,9 @@ test(
         return (full?.getBoundingClientRect().width ?? 0) > 4 ? full.textContent.trim() : null;
       }, id);
     };
-    const typing = (page) =>
-      page.evaluate(() => {
-        const box = document.activeElement;
-        return { id: box?.id ?? null, value: box?.value ?? null, caret: box?.selectionStart ?? null };
-      });
     const contactIdOf = async (caseId) =>
       (await one(fixture, "select id from public.contact_log where case_id=$1 order by logged_at desc limit 1", [caseId]))?.id ?? null;
     const outcomeOf = async (id) => (await one(fixture, "select outcome from public.contact_log where id=$1", [id])).outcome;
-    const signIn = async (page, key, account, heading) => {
-      await guardToast(page);
-      await loginTestUser({ page, actor: account ? { key, email: account.email, userId: account.userId } : fixture.actor(key), fixture, heading });
-      await watchAlerts(page);
-    };
-    // The admin reassigns a case's preparer from the Workload.
-    const reassign = async (admin, caseId, fromPersonId, toPersonId) => {
-      const row = `[data-action="toggle-workload-row"][data-row-id="${fromPersonId}"]`;
-      await admin.locator(row).waitFor({ timeout: ARRIVAL_MS });
-      if ((await admin.locator(row).getAttribute("aria-expanded")) !== "true")
-        await clickAction(admin, "toggle-workload-row", { attributes: `[data-row-id="${fromPersonId}"]` });
-      const open = `[data-case-id="${caseId}"][data-slot="preparer"]`;
-      await admin.locator(`[data-action="open-assign"]${open}`).waitFor({ timeout: ARRIVAL_MS });
-      await clickAction(admin, "open-assign", { attributes: open });
-      await clickAction(admin, "assign-case", { attributes: `[data-person-id="${toPersonId}"]` });
-      await waitFor(admin, "the Reassign drawer to close", () => !document.querySelector(".modal"), undefined, ARRIVAL_MS);
-      assert.equal((await caseById(fixture, caseId)).preparer_id, toPersonId, "the case was not reassigned");
-    };
 
     try {
       const blake = await db.staff({ key: "cv_preparer", name: "Blake Ortega", capabilities: ["prepare"] });
@@ -12939,11 +12944,11 @@ test(
       const rowanWin = await engine.newPage({ viewport: DESKTOP });
       const sunnyWin = await engine.newPage({ viewport: DESKTOP });
       const [taylor, blakePage, admin, rowan, sunnyPage] = [taylorWin, blakeWin, adminWin, rowanWin, sunnyWin].map((win) => win.page);
-      await signIn(taylor, "preparer", null, WORK_BOARD_HEADING);
-      await signIn(blakePage, "cv_preparer", blake, WORK_BOARD_HEADING);
-      await signIn(admin, "siteCoordinator", null, OFFICE_BOARD_HEADING);
-      await signIn(rowan, "intaker", null, OFFICE_BOARD_HEADING);
-      await signIn(sunnyPage, "cv_greeter", sunny, WORK_BOARD_HEADING);
+      await signInTo(fixture, taylor, "preparer", null, WORK_BOARD_HEADING);
+      await signInTo(fixture, blakePage, "cv_preparer", blake, WORK_BOARD_HEADING);
+      await signInTo(fixture, admin, "siteCoordinator", null, OFFICE_BOARD_HEADING);
+      await signInTo(fixture, rowan, "intaker", null, OFFICE_BOARD_HEADING);
+      await signInTo(fixture, sunnyPage, "cv_greeter", sunny, WORK_BOARD_HEADING);
       step("0 signed in");
 
       // 1. Two Preparers look at Unclaimed, and one claims: the row leaves the
@@ -13027,7 +13032,7 @@ test(
       await clickAction(admin, "volunteer-tab", { attributes: '[data-tab="workload"]' });
       await showBoardTab(blakePage, "preparation");
       assert.equal(await rowFor(blakePage, heldCase.reference).count(), 0, "Blake is shown a case before it is his");
-      await reassign(admin, held, db.preparerId, blake.personId);
+      await reassign(fixture, admin, held, db.preparerId, blake.personId);
       await rowFor(blakePage, heldCase.reference).waitFor({ timeout: ARRIVAL_MS });
       await assertNotReloaded(blakePage, "Blake's");
       await alertShown(taylor, CASE_LOST);
@@ -13058,7 +13063,7 @@ test(
       await blakePage.keyboard.press("ArrowLeft");
       const half = await typing(blakePage);
       assert.deepEqual(half, { id: "field-board-search", value: "Fros", caret: 3 });
-      await reassign(admin, held, blake.personId, db.preparerId);
+      await reassign(fixture, admin, held, blake.personId, db.preparerId);
       await rowFor(blakePage, heldCase.reference).waitFor({ state: "detached", timeout: ARRIVAL_MS });
       await waitForQuiet(blakePage);
       assert.deepEqual(await typing(blakePage), half, "losing a case took the text typed on the board, or the caret in it");
@@ -13322,6 +13327,353 @@ test(
     } finally {
       t.diagnostic(`case-visibility steps ${JSON.stringify(marks)}`);
       t.diagnostic(`case-visibility tabs ${JSON.stringify(measured)}`);
+      await fixture.close();
+    }
+  },
+);
+
+// The client folder link (OpenSpec change add-client-folder-link, #343) has its
+// own test, outside the story and its time limit, on a fixture of its own.
+// Taylor, the preparer, works in Chrome and Avery, the admin, in Firefox, so
+// the panel is seen in both engines. Drew, another admin, has no window. The
+// folder's site is answered by the test: nothing leaves the machine. Fictional
+// people and addresses only.
+test(
+  "client folder link: the office sets it, the preparer opens it, and it goes when the case is finished",
+  { timeout: 300_000 },
+  async (t) => {
+    const fixture = await createBrowserFixture();
+    const db = fixture.database;
+    const FIRST = "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12?e=x1";
+    const SECOND = "https://pcdc-example-my.sharepoint.com/personal/office/Cd34";
+    const HALF = "https://pcdc-example.sharepoint.com/:f:/s/cli";
+    const PANEL = "#case-panel-documents .client-folder";
+    const LINK = `${PANEL} .client-folder-open a`;
+    const FIELD = "#field-client-folder-url";
+    const SAVE = "#client-folder-save";
+    const ERROR = "#client-folder-error";
+    const FINISHED = "This case is finished, so the client folder link isn't shown any more. Ask the office if you need it.";
+    const LETTER = "Fictional bakery letter";
+    const marks = [];
+    const started = Date.now();
+    const step = (name) => marks.push(`${name} ${Date.now() - started}ms`);
+    // From the top, with no toast over the panel.
+    const shoot = async (page, name) => {
+      await clearToast(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await shootAt(page, `client-folder-${name}`);
+    };
+    const fits = (page, what) =>
+      partFits(page, PANEL, [360], what, { targets: "button, a.btn, input", scrolls: "input" });
+    const linkIs = (page, url) =>
+      waitFor(page, "the client folder link", ([link, wanted]) => document.querySelector(link)?.getAttribute("href") === wanted, [LINK, url], ARRIVAL_MS);
+    const panelSays = (page, text) =>
+      waitFor(
+        page,
+        `the client folder panel to read ${JSON.stringify(text)}, with no link`,
+        ([panel, wanted]) => {
+          const node = document.querySelector(panel);
+          return Boolean(node) && !node.querySelector("a") && node.innerText.includes(wanted);
+        },
+        [PANEL, text],
+        ARRIVAL_MS,
+      );
+    const errorIs = (page, text) =>
+      waitFor(page, `the form to say ${JSON.stringify(text)}`, ([error, wanted]) => document.querySelector(error)?.textContent.trim() === wanted, [ERROR, text], ARRIVAL_MS);
+    const press = (page, selector, what) => pressControl(page, page.locator(selector), { selector, what });
+    // Replaces what the folder field holds, key by key.
+    const typeLink = async (page, text) => {
+      await waitForQuiet(page);
+      await page.locator(FIELD).focus();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.type(text);
+    };
+    // Whether the page, its address or the browser's storage holds a folder address.
+    const holdsAddress = (page) =>
+      page.evaluate(() => ({
+        page: document.documentElement.outerHTML.includes("pcdc-example"),
+        kept: [location.href, JSON.stringify([{ ...sessionStorage }, { ...localStorage }])].some((text) => text.includes("pcdc-example")),
+      }));
+    const markDocument = (page) => page.evaluate(() => (window.__clientFolderNoReload = true));
+    const assertNotReloaded = async (page, whose) =>
+      assert.equal(await page.evaluate(() => window.__clientFolderNoReload === true), true, `${whose} window reloaded`);
+    const stored = (caseId) =>
+      one(fixture, "select url,shown_when_finished as shown,revision::int from public.case_client_folders where case_id=$1", [caseId]);
+
+    try {
+      const drew = await db.staff({ key: "cf_admin", name: "Drew Ellison", capabilities: ["admin"] });
+      const jordan = await db.staff({ key: "cf_preparer", name: "Jordan Park", capabilities: ["prepare"] });
+      const first = await db.readyCase();
+      const second = await db.readyCase();
+      for (const id of [first, second]) await db.act(db.preparer, id, "CLAIM_PREPARATION", {});
+      const { reference: firstRef } = await caseById(fixture, first);
+      const { reference: secondRef } = await caseById(fixture, second);
+      step("0 built");
+
+      const [chrome, firefox] = await Promise.all([fixture.launch("chrome"), fixture.launch("firefox")]);
+      const taylorWin = await chrome.newPage({ viewport: DESKTOP });
+      const adminWin = await firefox.newPage({ viewport: DESKTOP });
+      const [taylor, admin] = [taylorWin.page, adminWin.page];
+      await Promise.all([
+        signInTo(fixture, taylor, "preparer", null, WORK_BOARD_HEADING),
+        signInTo(fixture, admin, "siteCoordinator", null, OFFICE_BOARD_HEADING),
+      ]);
+      await Promise.all([
+        openCaseByReference(taylor, firstRef).then(() => openCaseTab(taylor, "documents")),
+        openAllCases(admin)
+          .then(() => openCaseByReference(admin, firstRef))
+          .then(() => openCaseTab(admin, "documents")),
+      ]);
+      // Both windows' live channels are joined before anything is expected of them.
+      await Promise.all([
+        warmUpLiveRedraw(t, taylor, fixture, "client-folder preparer"),
+        warmUpLiveRedraw(t, admin, fixture, "client-folder admin"),
+      ]);
+      for (const page of [taylor, admin]) await markDocument(page);
+      step("0 case open twice");
+
+      // 1. No link yet: the preparer is told whom to ask, first in Documents,
+      //    and has half a request typed. The admin has the empty form.
+      await panelSays(taylor, "No client folder link yet. Ask the office.");
+      assert.equal(
+        await taylor.evaluate(() => document.querySelector("#case-panel-documents section")?.matches(".client-folder")),
+        true,
+        "Client folder is not first in Documents",
+      );
+      assert.equal(await taylor.locator(`${PANEL} form`).count(), 0, "the preparer has a form for the link");
+      await waitForQuiet(taylor);
+      await taylor.locator("#field-request-message").click({ timeout: CLICK_MS });
+      await taylor.keyboard.type("Please bring the");
+      await taylor.keyboard.press("ArrowLeft");
+      const halfRequest = await typing(taylor);
+      assert.deepEqual(halfRequest, { id: "field-request-message", value: "Please bring the", caret: 15 });
+      assert.equal(await admin.locator(LINK).count(), 0, "a link before one was saved");
+      assert.match(await admin.locator(PANEL).innerText(), /The case's preparer and reviewer can open this link\./);
+      assert.equal(await admin.locator('[data-action="clear-client-folder"]').count(), 0, "Clear link with no link");
+      await fits(admin, "the empty form");
+      await shoot(admin, "office-empty");
+      step("1 no link");
+
+      // 2. An address that isn't OneDrive's is refused beside the field; then
+      //    a SharePoint link is saved.
+      await typeLink(admin, "http://example.com/x");
+      await press(admin, SAVE, "Save link");
+      await errorIs(admin, "Paste a OneDrive or SharePoint folder link that starts with https://.");
+      const refused = await typing(admin);
+      assert.deepEqual([refused.id, refused.value], [FIELD.slice(1), "http://example.com/x"], "the refused address, or the keyboard");
+      assert.equal(await stored(first), null, "a refused address was stored");
+      await fits(admin, "the refusal");
+      await shoot(admin, "office-refused");
+      await typeLink(admin, FIRST);
+      await press(admin, SAVE, "Save link");
+      await toastSeen(admin, "The client folder link is saved.");
+      await linkIs(admin, FIRST);
+      assert.deepEqual(await stored(first), { url: FIRST, shown: false, revision: 1 });
+      assert.equal(await admin.locator(ERROR).count(), 0, "the refusal stayed after a save");
+      await fits(admin, "the form with a link");
+      await shoot(admin, "office-link");
+      step("2 saved");
+
+      // 3. The link is on the preparer's page without a reload, and the half
+      //    request and the caret are where they were. The admin has half a
+      //    link typed when the preparer finishes the request and sends it.
+      await linkIs(taylor, FIRST);
+      await waitForQuiet(taylor);
+      assert.deepEqual(await typing(taylor), halfRequest, "the link's arrival took the typed request, or the caret in it");
+      await typeLink(admin, HALF);
+      const halfLink = await typing(admin);
+      assert.equal(halfLink.value, HALF);
+      assert.equal((await holdsAddress(admin)).kept, false, "the browser kept a half-typed link");
+      await taylor.keyboard.press("End");
+      await taylor.keyboard.type(" fictional letter.");
+      await taylor.locator("#field-request-title").fill(LETTER, { timeout: CLICK_MS });
+      await clickCaseAction(taylor, "REQUEST_DOCUMENT");
+      await waitForBadge(taylor, "Waiting for the client");
+      assert.deepEqual(await one(fixture, "select title,message from public.document_requests where case_id=$1", [first]), {
+        title: LETTER,
+        message: "Please bring the fictional letter.",
+      });
+      await waitForText(admin, LETTER);
+      await waitForQuiet(admin);
+      assert.deepEqual(await typing(admin), halfLink, "a change to the case took the half-typed link, or the caret in it");
+      await assertNotReloaded(taylor, "Taylor's");
+      step("3 arrived live");
+
+      // 4. Drew saves another link meanwhile. The admin's text stays, and
+      //    saving it is refused: the newest link is shown.
+      const { error } = await db.setClientFolder(drew.client, first, SECOND);
+      assert.equal(error, null);
+      await linkIs(admin, SECOND);
+      await waitForQuiet(admin);
+      assert.deepEqual(await typing(admin), halfLink, "another admin's link took the half-typed one");
+      await press(admin, SAVE, "Save link");
+      await errorIs(admin, "Someone else changed this link. The newest one is shown now.");
+      assert.equal(await admin.locator(FIELD).inputValue(), SECOND, "the field after the conflict");
+      assert.deepEqual(await stored(first), { url: SECOND, shown: false, revision: 2 });
+      step("4 conflict");
+
+      // 5. A typed link is unsaved input: the way back asks first.
+      await typeLink(admin, HALF);
+      await press(admin, "#case-back", "the way back");
+      await waitFor(
+        admin,
+        "the Leave without saving dialog",
+        () => document.querySelector(".modal #modal-title")?.textContent.trim() === "Leave without saving?",
+        undefined,
+        RENDER_MS,
+      );
+      await admin.locator('.modal [data-action="close-dialog"]').filter({ hasText: "Keep editing" }).first().click({ timeout: CLICK_MS });
+      await admin.locator(".modal").waitFor({ state: "detached", timeout: RENDER_MS });
+      assert.equal(await admin.locator(FIELD).inputValue(), HALF, "the typed link after Keep editing");
+      assert.equal((await holdsAddress(admin)).kept, false, "the browser kept the link after Keep editing");
+      // The saved link again: nothing is unsaved.
+      await typeLink(admin, SECOND);
+      step("5 kept editing");
+
+      // 6. The preparer opens the folder: a new tab at that address, which is
+      //    told neither the page it came from nor its window.
+      await linkIs(taylor, SECOND);
+      await fits(taylor, "the preparer's panel");
+      await shoot(taylor, "preparer-link");
+      const site = /^https:\/\/pcdc-example[^/]*\.sharepoint\.com\//;
+      const asked = [];
+      // Only while the tab opens: a route on a context also answers the
+      // database's CORS preflights. A page's own route misses a new tab.
+      await taylorWin.context.route(site, (route) => {
+        asked.push([route.request().url(), route.request().headers().referer ?? null]);
+        return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Fictional folder</title><p>A fictional folder.</p>" });
+      });
+      const [tab] = await Promise.all([
+        taylorWin.context.waitForEvent("page", { timeout: RENDER_MS }),
+        press(taylor, LINK, "Open client folder"),
+      ]);
+      await tab.waitForURL(SECOND, { timeout: RENDER_MS });
+      assert.deepEqual(
+        await tab.evaluate(() => ({ title: document.title, from: document.referrer, opener: window.opener })),
+        { title: "Fictional folder", from: "", opener: null },
+      );
+      assert.deepEqual(asked.filter(([url]) => url === SECOND), [[SECOND, null]], "the folder's request");
+      await tab.close();
+      await taylorWin.context.unroute(site);
+      assert.equal(await taylor.locator("#case-reference").textContent(), firstRef, "the case page left its case");
+      await assertNotReloaded(taylor, "Taylor's");
+      step("6 opened");
+
+      // 6b. The admin clears the link: it leaves the preparer's open page, and
+      //     the form is empty. Drew sets it again.
+      await clickAction(admin, "clear-client-folder");
+      await toastSeen(admin, "The client folder link is cleared.");
+      await waitFor(
+        admin,
+        "the empty form, with no link and no Clear link",
+        ([panel, link, field]) =>
+          document.querySelector(field)?.value === "" &&
+          !document.querySelector(link) &&
+          !document.querySelector(`${panel} [data-action="clear-client-folder"]`),
+        [PANEL, LINK, FIELD],
+        ARRIVAL_MS,
+      );
+      assert.deepEqual(await stored(first), { url: null, shown: false, revision: 3 });
+      await panelSays(taylor, "No client folder link yet. Ask the office.");
+      assert.deepEqual(await holdsAddress(taylor), { page: false, kept: false }, "the cleared link left the address in Taylor's window");
+      await assertNotReloaded(taylor, "Taylor's");
+      assert.equal((await db.setClientFolder(drew.client, first, SECOND)).error, null);
+      for (const page of [taylor, admin]) await linkIs(page, SECOND);
+      step("6b cleared");
+
+      // 7. The case is Accepted: the link leaves the preparer's open page. The
+      //    admin shows it to them again, and stops.
+      assert.deepEqual(await holdsAddress(taylor), { page: true, kept: false });
+      await db.setClientDocumentsLink();
+      await db.act(db.applicantA, first, "RESPOND_DOCUMENT", {});
+      await db.act(db.preparer, first, "VERIFY_DOCUMENT", {});
+      await db.act(db.preparer, first, "SUBMIT_REVIEW", { questionnaire: PREPARER });
+      await db.act(db.reviewer, first, "CLAIM_REVIEW", {});
+      await db.act(db.reviewer, first, "APPROVE_REVIEW", { questionnaire: REVIEWER });
+      await db.act(db.siteCoordinator, first, "MARK_READY_TO_EFILE", { confirmed: true });
+      await db.act(db.siteCoordinator, first, "MARK_EFILED", { confirmed: true, methods: { federal: "paper", state: "paper" } });
+      assert.equal((await caseById(fixture, first)).stage, "accepted");
+      await panelSays(taylor, FINISHED);
+      assert.deepEqual(await holdsAddress(taylor), { page: false, kept: false }, "the finished case left the address in Taylor's window");
+      await fits(taylor, "the preparer's panel on a finished case");
+      await shoot(taylor, "preparer-finished");
+      const shownLine = (text) =>
+        waitFor(admin, `the line ${JSON.stringify(text)}`, (wanted) => document.querySelector(".client-folder-shown p")?.textContent.trim() === wanted, text, ARRIVAL_MS);
+      await shownLine("The preparer and reviewer can't see this link any more.");
+      assert.equal(await admin.locator("#client-folder-note").count(), 0, "a finished case says the two can open the link");
+      await fits(admin, "the form on a finished case");
+      await shoot(admin, "office-finished-hidden");
+      await clickAction(admin, "show-client-folder", { attributes: '[data-shown="true"]' });
+      await toastSeen(admin, "The preparer and reviewer can see the link again.");
+      await linkIs(taylor, SECOND);
+      await shownLine("The preparer and reviewer can see this link again.");
+      await shoot(admin, "office-finished-shown");
+      // Cleared, the page still says that the two are shown a link, and can
+      // stop it. Drew's next one reaches the preparer at once.
+      await clickAction(admin, "clear-client-folder");
+      await shownLine("The preparer and reviewer will see a link you save here.");
+      assert.equal(await admin.locator('[data-action="show-client-folder"][data-shown="false"]').count(), 1, "Stop showing it, with no link");
+      await fits(admin, "a finished case shown again with no link");
+      await shoot(admin, "office-finished-shown-cleared");
+      await panelSays(taylor, "No client folder link yet. Ask the office.");
+      assert.equal((await db.setClientFolder(drew.client, first, SECOND)).error, null);
+      await linkIs(taylor, SECOND);
+      await shownLine("The preparer and reviewer can see this link again.");
+      await clickAction(admin, "show-client-folder", { attributes: '[data-shown="false"]' });
+      await toastSeen(admin, "The preparer and reviewer can't see the link any more.");
+      await panelSays(taylor, FINISHED);
+      await assertNotReloaded(taylor, "Taylor's");
+      step("7 finished");
+
+      // 8. The history names who did what, and holds no address.
+      for (const page of [taylor, admin]) {
+        await openCaseTab(page, "history");
+        const history = await page.evaluate(() => ({
+          lines: [...document.querySelectorAll('[data-role="internal-history"] p')]
+            .map((node) => node.textContent.trim())
+            .filter((line) => line.includes("client folder")),
+          client: document.querySelector('[data-role="client-history"]').textContent.includes("folder"),
+          address: document.querySelector("#case-panel-history").textContent.includes("pcdc-example"),
+        }));
+        assert.deepEqual(history, {
+          lines: [
+            "Avery Lin stopped showing the client folder link to the preparer and reviewer.",
+            "Drew Ellison added the client folder link.",
+            "Avery Lin cleared the client folder link.",
+            "Avery Lin showed the client folder link to the preparer and reviewer again.",
+            "Drew Ellison added the client folder link.",
+            "Avery Lin cleared the client folder link.",
+            "Drew Ellison changed the client folder link.",
+            "Avery Lin added the client folder link.",
+          ],
+          client: false,
+          address: false,
+        });
+        assert.equal((await holdsAddress(page)).kept, false, "the browser kept the address");
+        assert.equal(((await readAlerts(page)) ?? []).some((line) => line.includes("pcdc-example")), false, "a notice held the address");
+      }
+      step("8 history");
+
+      // 9. Another case, with its link on screen, is given to Jordan: Taylor's
+      //    page of it closes, and the address goes with it.
+      assert.equal((await db.setClientFolder(drew.client, second, FIRST)).error, null);
+      await openBoard(taylor, WORK_BOARD_HEADING);
+      await openCaseByReference(taylor, secondRef);
+      await openCaseTab(taylor, "documents");
+      await linkIs(taylor, FIRST);
+      await clickAction(admin, "open-volunteers");
+      await clickAction(admin, "volunteer-tab", { attributes: '[data-tab="workload"]' });
+      await reassign(fixture, admin, second, db.preparerId, jordan.personId);
+      await alertShown(taylor, CASE_LOST);
+      await waitForHeading(taylor, WORK_BOARD_HEADING, ARRIVAL_MS);
+      assert.deepEqual(await holdsAddress(taylor), { page: false, kept: false }, "the lost case left the address in Taylor's window");
+      await assertNotReloaded(taylor, "Taylor's");
+      step("9 reassigned");
+
+      assertConsoleQuiet(taylorWin, { name: "Taylor's window", allow: REFUSAL_LINES });
+      assertConsoleQuiet(adminWin, { name: "the admin's window", allow: REFUSAL_LINES });
+    } finally {
+      t.diagnostic(`client-folder steps ${JSON.stringify(marks)}`);
       await fixture.close();
     }
   },

@@ -5,9 +5,8 @@ import {
   applyArgs, assistanceArgs, contactArgs, createDatabaseFixture, editContactArgs, PREPARER, REVIEWER, SAMPLE_CONTACT,
 } from "./support/database-fixture.mjs";
 import {
-  assign, CASE_TABLES, helpItem, officeCase, officeWaiting, requestId, rowsOfCase,
+  assign, behind, CASE_TABLES, helpItem, officeCase, officeWaiting, requestId, rowsOfCase,
 } from "./support/case-visibility.mjs";
-import { openDatabase } from "../tools/admin/database.mjs";
 import { ASSISTANCE_ACTIONS, CASE_ACTIONS } from "../src/contracts.mjs";
 
 // OpenSpec change limit-case-visibility (#162), migration 078: an action on a
@@ -44,6 +43,7 @@ const revisionOf = async (f, caseId) =>
 const send = async (f, client, caseId, type, payload = {}) =>
   apply(client, applyArgs({ caseId, revision: await revisionOf(f, caseId), type, payload }));
 const entry = (changes = {}) => ({ ...SAMPLE_CONTACT(), ...changes });
+const FOLDER_URL = "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12";
 const starterLabel = async (f) =>
   (await one(f, "select id from public.case_labels where workspace_id=$1 order by name limit 1", [f.workspaceId])).id;
 // The edits a person on the case may make, besides logging and correcting.
@@ -69,37 +69,6 @@ async function inNextSeason(f, people, body) {
   }
 }
 
-// Two connections: `first` runs as `userId` in a transaction that stays open
-// until `second` is seen waiting behind that same connection (another test
-// file's waiter is never taken for ours). Returns what `second` got.
-async function behind(f, userId, first, second) {
-  const db = await openDatabase({ kind: "test" });
-  let pending;
-  try {
-    const { pid } = (await db.query("select pg_backend_pid() as pid")).rows[0];
-    await db.query("begin");
-    await db.query("select set_config('request.jwt.claims',$1,true)", [
-      JSON.stringify({ sub: userId, role: "authenticated" }),
-    ]);
-    await db.query("set local role authenticated");
-    await db.query(first.text, first.values);
-    pending = (async () => await second())();
-    let waited = false;
-    for (let i = 0; i < 100 && !waited; i += 1) {
-      waited = (
-        await one(f, "select exists(select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))) as w", [pid])
-      ).w;
-      if (!waited) await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    assert.ok(waited, "the second waits for the first");
-    await db.query("commit");
-    return await pending;
-  } finally {
-    await db.query("rollback").catch(() => {});
-    await db.end();
-    await pending?.catch(() => {});
-  }
-}
 const applySql = (args) => ({
   text: "select public.vitally_apply_action($1,$2,$3,$4,$5::jsonb)",
   values: Object.values(args),
@@ -190,6 +159,10 @@ test("case visibility: actions on a case the sender can't read", async (t) => {
           );
           await check(`${sender} labels`, each((caseId) => f.setCaseLabel(client, caseId, labelId, true)), () =>
             f.setCaseLabel(client, randomUUID(), labelId, true));
+          const setFolder = (caseId, expectedRevision) => f.setClientFolder(client, caseId, FOLDER_URL, { expectedRevision });
+          await check(`${sender} sets the client folder`, each((caseId) => setFolder(caseId, 0)), () => setFolder(randomUUID(), 0));
+          const showFolder = (caseId, expectedRevision) => f.showClientFolder(client, caseId, true, { expectedRevision });
+          await check(`${sender} shows the client folder`, each((caseId) => showFolder(caseId, 7)), () => showFolder(randomUUID(), 7));
           for (const type of [...ASSISTANCE_ACTIONS, "NO_SUCH_ACTION"]) {
             const act = (itemId) => helpAction(client, assistanceArgs({ itemId, revision: 1, type, note: "" }));
             await check(

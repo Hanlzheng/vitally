@@ -67,6 +67,15 @@ export function textDraft(field) {
 }
 
 /**
+ * The same for a box whose saved value may arrive or change while somebody
+ * types in it: always `{ value }`, which goes back over whatever the redraw
+ * drew, so the typed text stays.
+ */
+export function savedValueDraft(field) {
+  return field.value === (field.defaultValue ?? "") ? null : { value: field.value };
+}
+
+/**
  * The [id, draft] pairs one input event on a checkbox or radio records, a
  * null draft for a box back to how it was drawn. A radio records its whole
  * group: the one it turned off sent no event.

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { openDatabase } from "../tools/admin/database.mjs";
-import { CASE_TABLES } from "./support/case-visibility.mjs";
+import { CASE_TABLES, NO_DIRECT_READ_CASE_TABLES } from "./support/case-visibility.mjs";
 
 // Migrations 040 and 043 (OpenSpec changes remove-sample-case-tools and
 // remove-presenter-access): the sample-case machinery and presenter access are
@@ -18,6 +18,7 @@ import { CASE_TABLES } from "./support/case-visibility.mjs";
 // before it reads their open work.
 // Migration 078 (limit-case-visibility): every case-data policy uses the shared
 // rule, and every public RPC is classified by what it does with case data.
+// Migration 079 (add-client-folder-link): a table nobody reads directly.
 
 // The row-security policies at 051, by table and name. 043 renames the
 // sixteen staff-only policies and drops or adds none; 044 adds the three
@@ -108,7 +109,7 @@ const POLICIES = Object.freeze([
   ["workspaces", "member_workspace"],
   ...PAUSED_GATE_TABLES.map((table) => [table, "paused_gate"]),
 ]);
-// The fifty-five public RPCs after 077, by name and identity arguments.
+// The fifty-eight public RPCs after 079, by name and identity arguments.
 const RPCS = Object.freeze([
   "vitally_apply_action(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_type text, p_payload jsonb)",
   "vitally_assistance_action(p_action_id uuid, p_item_id uuid, p_expected_revision bigint, p_type text, p_note text)",
@@ -167,6 +168,10 @@ const RPCS = Object.freeze([
   "vitally_client_documents(p_case_id uuid)",
   "vitally_documents_waiting()",
   "vitally_open_help_requests()",
+  // The client folder link (079): the read and an admin's two writes.
+  "vitally_client_folder(p_case_id uuid)",
+  "vitally_set_client_folder(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_url text)",
+  "vitally_show_client_folder(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_shown boolean)",
 ]);
 // The public RPCs that only read: no action id, no digest.
 // The RPCs that take no action id and store no digest: the reads, and (047,
@@ -177,6 +182,7 @@ const READ_ONLY_RPCS = Object.freeze([
   "vitally_activate_client_account",
   "vitally_client_documents",
   "vitally_client_documents_link",
+  "vitally_client_folder",
   "vitally_client_invitations",
   "vitally_complete_site_check",
   "vitally_documents_waiting",
@@ -219,6 +225,7 @@ const OLD_SIGNATURES = Object.freeze([
 // 078 (limit-case-visibility): how each public RPC treats case data.
 //   locks:  acts on a case or a help request, through the lock that decides
 //           whether the caller may see it;
+//   sees:   reads one case for a person who can see it (079);
 //   fields: answers named fields only, for a person who may not open the case;
 //   admin:  an admin's or a site coordinator's (or, for vitally_create_case, a
 //           client's own new application);
@@ -231,7 +238,10 @@ const RPC_CASE_DATA = Object.freeze({
     "vitally_edit_contact",
     "vitally_log_contact",
     "vitally_set_case_label",
+    "vitally_set_client_folder",
+    "vitally_show_client_folder",
   ],
+  sees: ["vitally_client_folder"],
   fields: [
     "vitally_client_documents",
     "vitally_documents_waiting",
@@ -370,7 +380,7 @@ test("the catalog after the sample-case tools and presenter access are removed",
       );
     });
 
-    await t.test("the public API is exactly fifty-five RPCs", async () => {
+    await t.test("the public API is exactly fifty-eight RPCs", async () => {
       const { rows } = await sql(
         `select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as signature
            from pg_proc p where p.pronamespace='public'::regnamespace`,
@@ -497,6 +507,29 @@ test("the catalog after the sample-case tools and presenter access are removed",
       }
     });
 
+    // 079 (add-client-folder-link, design D1): a new table with a case id is in
+    // one of the two lists, and one that nobody reads directly stays so.
+    await t.test("every table with a case id is listed, and nobody reads the listed private ones", async () => {
+      const { rows } = await sql(
+        `select c.relname as name,c.relrowsecurity as rls,
+           (select count(*)::int from pg_policy p where p.polrelid=c.oid) as policies,
+           (select count(*)::int from pg_publication_tables p where p.schemaname='public' and p.tablename=c.relname) as published,
+           (select coalesce(array_agg(r.role order by r.role),'{}') from unnest(array['anon','authenticated','service_role']) r(role)
+             where has_table_privilege(r.role,c.oid,'select,insert,update,delete,truncate,references,trigger')
+              or has_any_column_privilege(r.role,c.oid,'select,insert,update,references')) as granted
+          from pg_class c
+          where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')
+           and exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attname='case_id' and not a.attisdropped)`,
+      );
+      assert.deepEqual(
+        rows.map((row) => row.name).sort(byText),
+        [...CASE_TABLES.filter((name) => name !== "cases"), "assistance_items", ...NO_DIRECT_READ_CASE_TABLES].sort(byText),
+        "a new table with a case id must be listed in tests/support/case-visibility.mjs",
+      );
+      for (const row of rows.filter(({ name }) => NO_DIRECT_READ_CASE_TABLES.includes(name)))
+        assert.deepEqual(row, { name: row.name, rls: true, policies: 0, published: 0, granted: [] });
+    });
+
     await t.test("every public RPC is classified by what it does with case data", async () => {
       const { rows } = await sql(
         `select n.nspname||'.'||p.proname as name,p.proname,n.nspname,p.prosrc from pg_proc p
@@ -510,7 +543,7 @@ test("the catalog after the sample-case tools and presenter access are removed",
       );
       const source = new Map();
       for (const row of rows) source.set(row.name, `${source.get(row.name) ?? ""}\n${row.prosrc}`);
-      const tables = new RegExp(`public\\.(${[...CASE_TABLES, "assistance_items"].join("|")})\\b`);
+      const tables = new RegExp(`public\\.(${[...CASE_TABLES, "assistance_items", ...NO_DIRECT_READ_CASE_TABLES].join("|")})\\b`);
       // The functions with case data that a call can reach. membership_in_use
       // only says whether an account was ever used.
       const reaches = (name, seen = new Set()) => {
@@ -522,6 +555,9 @@ test("the catalog after the sample-case tools and presenter access are removed",
       };
       for (const name of RPC_CASE_DATA.locks)
         assert.match(source.get(`public.${name}`), /vitally_private\.lock_(case|assistance_item)\(/, name);
+      for (const name of RPC_CASE_DATA.sees)
+        for (const call of [/v_person=vitally_private\.cleared_staff_person\(\)/, /vitally_private\.can_see_case\(/])
+          assert.match(source.get(`public.${name}`), call, name);
       for (const name of RPC_CASE_DATA.fields)
         assert.match(source.get(`public.${name}`), /v_person=vitally_private\.cleared_staff_person\(\)/, name);
       for (const name of RPC_CASE_DATA.admin)

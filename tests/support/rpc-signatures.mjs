@@ -191,6 +191,48 @@ export const RPC_SIGNATURES = Object.freeze([
       p_on: true,
     }),
   }),
+  // The client folder link (OpenSpec change add-client-folder-link): one read
+  // and an admin's two writes. The read answers `none` or an empty link too,
+  // always with the same keys.
+  Object.freeze({
+    name: "vitally_client_folder",
+    signature: "vitally_client_folder(uuid)",
+    authorized: (f) => f.preparer,
+    receiptKeys: Object.freeze(["access", "revision", "shownWhenFinished", "url"]),
+    args: (context) => ({ p_case_id: context.contactCaseId }),
+  }),
+  Object.freeze({
+    name: "vitally_set_client_folder",
+    signature: "vitally_set_client_folder(uuid,uuid,bigint,text)",
+    authorized: (f) => f.siteCoordinator,
+    receiptKeys: Object.freeze(["actionId", "caseId", "revision", "set"]),
+    args: (context) => ({
+      p_action_id: crypto.randomUUID(),
+      p_case_id: context.contactCaseId,
+      p_expected_revision: 0,
+      p_url: "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12",
+    }),
+  }),
+  // Showing the link again needs a finished case that has one.
+  Object.freeze({
+    name: "vitally_show_client_folder",
+    signature: "vitally_show_client_folder(uuid,uuid,bigint,boolean)",
+    authorized: (f) => f.siteCoordinator,
+    receiptKeys: Object.freeze(["actionId", "caseId", "revision", "shown"]),
+    context: async (f) => {
+      const exitCaseId = await f.preparedCase();
+      await f.act(f.siteCoordinator, exitCaseId, "CLOSE_CASE", { confirmed: true, reason: "duplicate" });
+      const { data, error } = await f.setClientFolder(f.siteCoordinator, exitCaseId, "https://1drv.ms/f/s!Ab12");
+      if (error) throw new Error(`set the client folder for the show shape: ${error.code}`);
+      return { exitCaseId, folderRevision: data.revision };
+    },
+    args: (context) => ({
+      p_action_id: crypto.randomUUID(),
+      p_case_id: context.exitCaseId,
+      p_expected_revision: context.folderRevision,
+      p_shown: true,
+    }),
+  }),
   // A staff member's own clearance (OpenSpec change add-volunteer-clearance).
   Object.freeze({
     name: "vitally_my_clearance",

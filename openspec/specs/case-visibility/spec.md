@@ -10,7 +10,7 @@ A cleared staff member whose effective capabilities include `admin`, or who is a
 - they are its current preparer or current reviewer, at any stage; or
 - they hold a claimed help request that names it.
 
-Reading a case SHALL mean every row about it: the case, its documents, requests, history, participants, follow-ups, reviews, questionnaires, filing records, materials, document cards, contact details, contact log, labels and stored Exit Forms. An uncleared staff member SHALL read none of them. Nobody SHALL read another workspace's.
+Reading a case SHALL mean every row about it: the case, its documents, requests, history, participants, follow-ups, reviews, questionnaires, filing records, materials, document cards, contact details, contact log, labels and stored Exit Forms. The case's client folder link is the one exception: reading a case SHALL NOT give it, and capability `client-folder-link` says who gets it. An uncleared staff member SHALL read none of them. Nobody SHALL read another workspace's.
 
 #### Scenario: Someone else's case
 - **WHEN** a cleared preparer reads every case-data table, and the workspace has a case they prepare, a case another volunteer prepares and a waiting case
@@ -303,7 +303,7 @@ An open case page that the person can no longer read SHALL close, show the list 
 - **THEN** cleared staff get only an id, the workspace, a time and, on their own, their person id; clients and uncleared staff get none
 
 ### Requirement: Every case-data policy and callable function uses the shared rule
-Every policy that lets staff read a table with case data SHALL use the same two checks: whether the caller sees every case, and the caller's own case ids. Help requests and the workspace's label names SHALL be the only exceptions, listed by name. Both checks SHALL run once per statement. Every function that signed-in users can call SHALL be classified as returning no case data, applying the rule, or returning only named fields.
+Every policy that lets staff read a table with case data SHALL use the same two checks: whether the caller sees every case, and the caller's own case ids. Help requests and the workspace's label names SHALL be the only exceptions, listed by name. Both checks SHALL run once per statement. A table with case data that nobody reads directly SHALL be listed by name, SHALL have row security on with no policy and no grant to any API role, and SHALL NOT be broadcast; the function that answers from it SHALL first ask whether the caller can see the case. Every function that signed-in users can call SHALL be classified as returning no case data, applying the rule, or returning only named fields.
 
 #### Scenario: A new table skips the rule
 - **WHEN** a table with a case id and a staff policy without the two checks is added
@@ -312,3 +312,11 @@ Every policy that lets staff read a table with case data SHALL use the same two 
 #### Scenario: Once per statement
 - **WHEN** a volunteer reads many rows of `cases` in one statement
 - **THEN** the plan runs each check once, not once per row
+
+#### Scenario: A new table is in no list
+- **WHEN** a table with a case id is added, and it is neither among the readable case-data tables nor among the ones nobody reads directly
+- **THEN** the database catalog test fails and names it
+
+#### Scenario: A table nobody reads directly gets a grant
+- **WHEN** such a table is given a policy, a grant to an API role, or a place in the live broadcast
+- **THEN** the database catalog test fails and names it
