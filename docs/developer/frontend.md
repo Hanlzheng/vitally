@@ -29,6 +29,7 @@ The front end **predicts** what a person may do so it can show the right buttons
 - [Live updates](#live-updates)
 - [The contact log](#the-contact-log)
 - [Case labels](#case-labels)
+- [The client folder](#the-client-folder)
 - [Clearance uploads](#clearance-uploads)
 - [Removing a volunteer from the Roster](#removing-a-volunteer-from-the-roster)
 - [Posted updates](#posted-updates)
@@ -146,7 +147,7 @@ sign-in (`sendCode`, `verifyCode`, `editAuthEmail`, `editAuthCode`, `restartSign
 **`staffWindow()`** is everything a staff screen does (its reads, its eligibility rules and its
 actions), true only for a `staff` account (`isStaffWindow` in [`src/contracts.mjs`](../../src/contracts.mjs)
 says the same for the views). The person acting is always the account's own `principal.personId`; a
-client sends none. None of the fifty-five RPCs takes the acting person, so the browser never claims an identity (`vitally_save_volunteer` takes a volunteer's person id, but as the record to change, not as who is acting); the
+client sends none. None of the fifty-eight RPCs takes the acting person, so the browser never claims an identity (`vitally_save_volunteer` takes a volunteer's person id, but as the record to change, not as who is acting); the
 database resolves it ([Database: who is acting](database.md#who-is-acting)). An account with any
 other access (a former presenter) gets the "This account has no access" screen and nothing is
 loaded for it.
@@ -467,7 +468,8 @@ volunteer and office pages):
 The contact and materials forms read multi-value checkboxes with `formValuesWithLists`
 (`src/form-values.mjs`); `Object.fromEntries(new FormData(form))` would keep only the last box.
 
-**The Documents tab** starts with the client's document checklist (`documentChecklist`): every
+**The Documents tab** starts with [the client folder](#the-client-folder), then the client's document
+checklist (`documentChecklist`): every
 card `cardsFor` gives, one row each (`checklistRow`), grouped like the client's Documents step, in the
 office's words. A row says "Maybe needed", "Optional" or "Moved up by the office"; a card that is
 simply needed says nothing. Staff who work on the case (018) mark
@@ -1228,6 +1230,33 @@ live in [`src/case-labels.mjs`](../../src/case-labels.mjs); the database decides
 - **History.** The History tab reads "<person> added label <name>" and "<person> removed label
   <name>".
 
+## The client folder
+
+A case can hold the link to the client's folder in PCDC's OneDrive (change `add-client-folder-link`,
+#343). The database decides who gets it ([Database: client folder](database.md#client-folder)).
+[`src/client-folder.mjs`](../../src/client-folder.mjs) draws the **Client folder** panel, first in the
+Documents tab of both case pages, from `record.clientFolder.access` alone.
+
+- **Who sees what.** **Open client folder** opens the link in a new tab (`noopener noreferrer`), for the
+  case's preparer and reviewer, Admins and site coordinators. With no link the panel says to ask the
+  office. On a finished case the preparer and reviewer read that the link isn't shown any more. `none`
+  draws nothing.
+- **Only Admins enter, change and clear the link,** and only on the office's case page: the field with
+  **Save link** and **Clear link**, and on a finished case **Show it to them again** or **Stop showing
+  it**. An Admin on the Cases side gets the link alone.
+- **Hiding the link in ViTally doesn't revoke a copied OneDrive link.** PCDC stops sharing the folder to
+  do that.
+- **The pinned revision.** `createClientFolderForm` keeps typed text in the form's drafts with the
+  revision it began at (`{ value, revision }`), so the two live and go together. A press sends that
+  revision, or the one it was drawn with when nothing is typed. If someone else changed the link
+  meanwhile, the save is refused, the newest link is shown and the typed text goes. A change to anything
+  else on the case leaves the text and the caret alone. Typed text counts as unsaved input, so leaving
+  the page asks first; it ends with the visit (`controller.clientFolderVisit()`).
+- **Writes.** `controller.saveClientFolder` and `showClientFolder` say a refused address and a conflict
+  beside the field (`clientFolderError`). The browser has no list of hosts: it shows the database's
+  refusal. A write whose answer never came is sent again unchanged by the same press.
+- **The address is never kept** in browser storage, a toast or an error.
+
 ## The contact log
 
 Staff log contacts (calls, texts, emails, visits) from three places that share one form. The
@@ -1716,8 +1745,9 @@ staff confirm it, a client who reported a card by mistake can still mark it
 Later, Don't have or not done. Staff see the date it was reported, then confirm a
 card as `received` / `verified` (with **Undo received** and **Undo verified** to
 take a mis-click back one step) or verify a document request using its existing
-`VERIFY_DOCUMENT` action. Staff get no OneDrive folder link: the client link is
-upload-only, so site coordinators open the folder in OneDrive themselves. If
+`VERIFY_DOCUMENT` action. The client link is upload-only and doesn't open the
+folder. Staff open the client's folder with the link an Admin saved on the case
+([The client folder](#the-client-folder)). If
 there is no configured URL, the client is told to bring documents to PCDC and no
 upload control appears. The application never reads OneDrive or checks whether a
 file arrived.

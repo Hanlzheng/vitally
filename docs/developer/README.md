@@ -49,7 +49,7 @@ flowchart LR
   end
   Auth --> GoTrue
   Store -- "SELECT (row-level security)" --> PostgREST
-  Store -- "53 of the 55 RPC functions (all writes, some reads)" --> PostgREST
+  Store -- "56 of the 58 RPC functions (all writes, some reads)" --> PostgREST
   PostgREST --> PG
   PG -- "INSERT/UPDATE events" --> Realtime
   Realtime -- "row ids only" --> Store
@@ -59,7 +59,7 @@ flowchart LR
 
 There is no application server. The browser talks to Supabase directly with the public
 (publishable) key. Every read goes through row-level security, and **every write goes through one
-of fifty-five database functions** that check who may do what, in a fixed order, inside one
+of fifty-eight database functions** that check who may do what, in a fixed order, inside one
 transaction. The database is the back end.
 
 ## Repository map
@@ -74,7 +74,7 @@ src/
   app.mjs                  Bootstrap and DOM event wiring. No state, no HTML, no queries.
   controller.mjs           All browser state and every user-level operation.
   window-state.mjs         Per-window, per-user navigation memory (sessionStorage).
-  supabase-store.mjs       The only data adapter: reads, fifty-three of the fifty-five RPCs, Realtime,
+  supabase-store.mjs       The only data adapter: reads, fifty-six of the fifty-eight RPCs, Realtime,
                            row mapping. (The accounts Edge Function calls the other two.)
   read-together.mjs        Runs the adapter's reads of a case and of the case list six at a time,
                            and a burst of re-reads one after another.
@@ -104,6 +104,7 @@ src/
   menu.mjs                 The staff screens' one menu: filters and actions.
   case-names.mjs           How the staff screens name a case: client number, then the client's name.
   case-opening.mjs         The case page while its case is being read, or when it couldn't be.
+  client-folder.mjs        The case page's Client folder panel: the OneDrive link, and an Admin's form for it.
   volunteer-views.mjs      The admin-only Volunteers Roster page and its Add / Edit drawer.
   volunteer-roster.mjs     The Roster's pure logic: roles, certificates, search, form reading, validation, the returning-volunteer picker, the CSV rows.
   csv.mjs                  `toCsv`: the shared CSV encoder (UTF-8 BOM, RFC 4180 quoting, CR LF, formula guard).
@@ -157,7 +158,7 @@ These are load-bearing. Changing any of them is an architecture decision, not a 
    in PostgreSQL. The browser predicts what is allowed so it can hide buttons, but a prediction is
    never permission. See [Database: the action API](database.md#the-action-api).
 2. **Browser roles can read, never write, tables.** `authenticated` has `SELECT` only; all
-   changes go through the fifty-five `SECURITY DEFINER` functions. See
+   changes go through the fifty-eight `SECURITY DEFINER` functions. See
    [Database: visibility](database.md#who-can-see-what).
 3. **Every write is idempotent and revision-fenced.** A write carries a client-generated action
    id and the revision the person saw. Replaying the same envelope returns the same receipt;

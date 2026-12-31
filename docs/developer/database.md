@@ -16,6 +16,7 @@ it. Run everything described here against the local stack from [`docs/setup.md`]
 - [Season-end close](#season-end-close)
 - [The contact log](#the-contact-log)
 - [Case labels](#case-labels)
+- [Client folder](#client-folder)
 - [Check order and error codes](#check-order-and-error-codes)
 - [Concurrency and idempotency](#concurrency-and-idempotency)
 - [Realtime](#realtime)
@@ -108,6 +109,7 @@ in order by [`tools/admin/migrate.mjs`](../../tools/admin/migrate.mjs).
 | `076_keep_reviewer_through_corrections.sql` | Hand-written: change `keep-reviewer-through-corrections` ([below](#who-can-change-a-case-at-each-stage)). `act_request_corrections` no longer clears the reviewer; `act_resubmit_review` gives the case straight back to them with a new `active` review, or leaves it at `review_ready` when they can't take it; `act_assign_case` can reassign the reviewer at `corrections_required`; `act_withdraw` stores its own notice text there. The new helper `vitally_private.reads_only(case, person)` makes the reviewer read-only during corrections: `works_on_case`, `vitally_log_contact` and `vitally_edit_contact` ask it. Signatures and grants are unchanged, and no row is changed: a case already in corrections has no reviewer and goes to Pending review |
 | `077_case_visibility_reads.sql` | Hand-written: change `limit-case-visibility` (#162; [Who can see what](#who-can-see-what)). It only adds. The rule for whose case it is (`vitally_private.person_sees_all`, `person_case_ids`) with the caller-only policy helpers `vitally_policy.my_person_id`, `sees_all_cases` and `my_case_ids`, and their indexes; what is waiting (`waiting_queue`, `waits_for`, `can_chase_documents`); the name search's rules (`name_words`, `name_matches`); five read functions ([below](#the-five-reads)); and the table `case_access_signals` with its triggers and its place in the Realtime publication ([Realtime](#realtime)) |
 | `078_limit_case_visibility.sql` | Hand-written: the same change. It narrows. Every case-data policy's staff branch also asks `sees_all_cases()` or `my_case_ids()`, and `staff_assistance_items` asks who holds the request; `vitally_private.can_see_case` is new; `lock_case` takes the action's type and answers `NOT_FOUND` for a case the person can't see; `lock_assistance_item` does the same for a help request; `reads_only` also covers the preparer and the reviewer at Accepted and Closed. No row changes. **On a hosted project the new site goes out between 077 and 078** ([setup](../setup.md#6-classroom-and-hosted-setup)) |
+| `079_client_folder_link.sql` | Hand-written: change `add-client-folder-link` (#343; [Client folder](#client-folder)). It only adds: the table `case_client_folders`, the private `client_folder_hosts`, `client_folder_url` and `save_client_folder`, and the RPCs `vitally_client_folder`, `vitally_set_client_folder` and `vitally_show_client_folder`. The site that reads the link needs it, so on a hosted project 079 goes before the site |
 
 **Catalogue changes ship as a new `NNN_intake_catalogue_*.sql` written by `npm run build:intake`;
 never edit an applied one.** The build writes a file only when the hash differs from the newest
@@ -153,6 +155,7 @@ do not copy them from older files:
 
 | Function | Current definition |
 | --- | --- |
+| `vitally_private.client_folder_hosts`, `client_folder_url`, `save_client_folder`, and the RPCs `public.vitally_client_folder`, `vitally_set_client_folder`, `vitally_show_client_folder` | `079_client_folder_link.sql` |
 | `vitally_private.can_see_case`, `lock_case`, `lock_assistance_item`, `reads_only`, and the RPCs `public.vitally_apply_action`, `vitally_log_contact`, `vitally_edit_contact` | `078_limit_case_visibility.sql` (`can_see_case` is new; `lock_case` was 055's, with two arguments; `lock_assistance_item` was 043's; `reads_only` and the two contact RPCs were 076's; `vitally_apply_action` was 066's) |
 | `vitally_private.person_sees_all`, `person_case_ids`, `waiting_queue`, `waits_for`, `can_chase_documents`, `name_words`, `name_matches`, `cleared_staff_person`, `named_answers`, the `signal_*` functions, `vitally_policy.my_person_id`, `sees_all_cases`, `my_case_ids`, and the RPCs `public.vitally_waiting_cases`, `vitally_find_client`, `vitally_client_documents`, `vitally_documents_waiting`, `vitally_open_help_requests` | `077_case_visibility_reads.sql` |
 | `vitally_private.works_on_case`, `act_request_corrections`, `act_resubmit_review`, `act_assign_case`, `act_withdraw` | `076_keep_reviewer_through_corrections.sql` (`works_on_case` was 013's, `act_request_corrections` 006's, `act_resubmit_review` 033's, `act_assign_case` and `act_withdraw` 066's; `reads_only` and the two contact RPCs were 076's, now 078's) |
@@ -204,7 +207,7 @@ grep -n -E "^create (or replace )?function" supabase/migrations/*.sql
 
 Two schemas:
 
-- **`public`**: the application tables and the fifty-five browser-callable functions.
+- **`public`**: the application tables and the fifty-eight browser-callable functions.
 - **`vitally_private`**: helper functions, the migration ledger, and tables browsers must never
   reach. Every function here is `SECURITY DEFINER` with `search_path=''`, and `EXECUTE` is revoked
   from every role, including `service_role`.
@@ -227,6 +230,7 @@ erDiagram
   contact_log ||--o{ contact_log_versions : versions
   cases ||--o{ reviews : reviewed_in
   cases ||--o| case_contacts : contact_details
+  cases ||--o| case_client_folders : client_folder
   cases ||--o{ case_materials : materials_received
   cases ||--o{ preparation_participants : prepared_by
   cases ||--o{ case_events : internal_history
@@ -268,6 +272,7 @@ erDiagram
 | `case_events` | Internal audit history, staff-only | `action`, `actor_user_id`, `actor_person_id`, `detail` (JSON), `created_at`. One row per accepted action |
 | `client_events` | Plain-language progress a client may read | `action`, `message`. Written only when an action has something to tell the client |
 | `case_contacts` | Contact details of a version-2 case | One row per case: client phone and second phone, `best_contact_time`, `best_contact_note`. Client-visible on own cases; written by SAVE_ANSWERS and UPDATE_CONTACT; published to Realtime |
+| `case_client_folders` | The link to the client's folder in PCDC's OneDrive (079) | One row per case (primary key `case_id`), kept when the link is cleared: `url` (null when cleared), `shown_when_finished`, its own `revision`. The only place the address is stored. Row security on with no policy, and no grant to any API role; not published to Realtime. Nobody reads it directly: `vitally_client_folder` answers from it ([below](#client-folder)) |
 | `case_materials` | Materials the site has received | Primary key `(case_id, item)`; `item` from the eleven-item checklist; `recorded_by_person_id`. Staff-only; written only by RECORD_MATERIALS; published to Realtime |
 | `preparer_shaded_fields` | The shaded section of Form 13614-C (039) | One row per case (`case_id` unique): `fields` (a flat, sparse JSON object keyed by the 106 field keys of `src/shaded-fields.mjs`; blank means absent), `version` (counts saves, from 1), `updated_by_person_id`. A check constraint runs `check_preparer_fields`. Staff-only (033's select, widened to `staff` as 038 widened the others, and never a client's unsent draft); written only by SAVE_PREPARER_FIELDS; published to Realtime |
 | `filing_attempts` | One row per filing of a case (035) | Unique `(case_id, attempt)`; `filed_at`, `filed_by`. Staff-only (013's presenter-only select); written only by MARK_EFILED; not in the Realtime publication, so a `cases` update triggers the staff reload |
@@ -284,7 +289,7 @@ erDiagram
 | `vitally_private.schema_migrations` | Migration ledger | `name`, `digest` (SHA-256 of the file) |
 | `vitally_private.test_workspaces` | Workspaces created by test runs | Test only |
 
-Every text column has a length check, and every status column has an allowed-values check. To see
+Every text column has a length check, except `case_client_folders.url` ([why](#client-folder)), and every status column has an allowed-values check. To see
 all of them, open `psql` inside the local stack's database container (no password or URL needed)
 and describe a table:
 
@@ -337,6 +342,7 @@ stage](#who-can-change-a-case-at-each-stage).
 | `document_requests`, `documents`, `client_events`, `case_contacts`, `case_document_cards` | On own cases | On visible cases (so a client's own draft's cards only after submit) |
 | `case_materials` | Nothing | On visible cases |
 | `case_events`, `preparation_participants`, `admin_followups`, `contact_log`, `contact_log_versions`, `reviews` | Nothing | On visible cases |
+| `case_client_folders` | Nothing (no policy, no grant) | Nothing; `vitally_client_folder` answers what each person may have ([Client folder](#client-folder)) |
 | `case_labels` | Nothing | Every label of the workspace (051) |
 | `case_label_links` | Nothing | On visible cases (051) |
 | `contact_attempts` | Nothing | On visible cases (empty) |
@@ -382,7 +388,7 @@ While a workspace is paused (072), a restrictive `paused_gate` policy on every t
 
 ## The action API
 
-Browsers can call exactly fifty-five functions. Each runs as its owner (`SECURITY DEFINER`), checks the
+Browsers can call exactly fifty-eight functions. Each runs as its owner (`SECURITY DEFINER`), checks the
 caller itself, and returns a JSON receipt. The table below lists the case, Roster, clearance, update and label
 functions. The account functions (047, [migrations](#migrations)) and Season settings' four
 (`vitally_season_settings`, `vitally_save_season_settings`, `vitally_set_site_coordinator`,
@@ -424,6 +430,9 @@ the pause's three (`vitally_service_state`, `vitally_pause_service`, `vitally_re
 | `vitally_posted_updates()` | Every update in the workspace, with its live audience and counts, and `readTotal` and `confirmedTotal`: every read and confirmation it has, people no longer in the audience included (049, 074; workspace admins) | `{updates}` |
 | `vitally_save_label(p_action_id uuid, p_label_id uuid, p_expected_revision bigint, p_label jsonb)` | Create or edit a case label (051; admins only; `p_label` is `{name, color}`; no id and no revision creates, an id with its revision edits) ([below](#case-labels)) | `{actionId, labelId, revision}` |
 | `vitally_set_case_label(p_action_id uuid, p_case_id uuid, p_label_id uuid, p_on boolean)` | Put a label on a case or take it off (051; an admin or follow-up holder, or the case's preparer or reviewer, but not the reviewer during corrections, 076) | `{actionId, caseId, labelId, on}` |
+| `vitally_client_folder(p_case_id uuid)` | The case's client folder link, for whoever may have it (079; [below](#client-folder)). Reads only; no receipt | `{access, url, revision, shownWhenFinished}`; what the caller doesn't get is null |
+| `vitally_set_client_folder(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_url text)` | Set or change the link; a blank `p_url` clears it (079; `admin` only) | `{actionId, caseId, revision, set}` |
+| `vitally_show_client_folder(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_shown boolean)` | Show a finished case's link to its preparer and reviewer again, or stop (079; `admin` only) | `{actionId, caseId, revision, shown}` |
 
 
 None of them takes a person parameter (043 removed `p_person_id`). The database decides who
@@ -452,9 +461,10 @@ open, so a call or a reminder doesn't restart it.
 
 ### Who is acting
 
-Eight entry points act as a person: `vitally_apply_action`, `vitally_close_unsigned`,
+Ten entry points act as a person: `vitally_apply_action`, `vitally_close_unsigned`,
 `vitally_assistance_action`, `vitally_create_case` (assisted mode), `vitally_log_contact`,
-`vitally_edit_contact`, `vitally_save_label` and `vitally_set_case_label` (051). None takes a person parameter. Each calls the private
+`vitally_edit_contact`, `vitally_save_label` and `vitally_set_case_label` (051), and
+`vitally_set_client_folder` and `vitally_show_client_folder` (079). None takes a person parameter. Each calls the private
 `vitally_private.acting_person(member)` right after it finds the membership, **before** it
 computes the request digest and reserves the receipt, then uses the person it returns. The receipt,
 case history, participation, reviews and contact log all name the staff member's own person.
@@ -1369,6 +1379,53 @@ Tax, MFS and Multi-state; an admin makes more.
 
 The screens are described in [Front end: case labels](frontend.md#case-labels).
 
+## Client folder
+
+PCDC keeps each client's files in a OneDrive folder, and a case holds the link to it (079). ViTally
+stores the address and no file, and never reads OneDrive.
+
+**Only Admins enter, change and clear the link.** Intakers don't handle it, and a site coordinator
+without the Admin role sees it but can't change it. `vitally_client_folder` decides on every read; the
+first row that fits:
+
+| Cleared caller | `access` | Also gets |
+| --- | --- | --- |
+| Can't see the case | refused, `NOT_FOUND` | |
+| `admin` | `manage` | `url`, `revision`, `shownWhenFinished` |
+| Site coordinator without `admin` | `view` | `url`, `shownWhenFinished` |
+| Current preparer or reviewer, until Accepted or Closed, or while an Admin shows the link again | `work` | `url` |
+| Current preparer or reviewer of a finished case | `finished` | nothing |
+| Anyone else who sees the case (they hold its help request) | `none` | nothing |
+
+- **Hiding a link doesn't revoke it.** Someone who copied the OneDrive link can still open it after
+  ViTally stops showing it, and a OneDrive tab that is open stays open. To end that access, PCDC stops
+  sharing the folder in OneDrive.
+- **The two writes** check in the order of `vitally_set_case_label`, then the link's own revision
+  (`CONFLICT`; 0 when there is no row). They work at every stage of this season's cases and never touch
+  `cases.revision`, so an Admin's save refuses nobody's form. Showing the link again needs a finished
+  case with a link (`INVALID_TRANSITION`); it stays on, through a changed or cleared link too, until an
+  Admin turns it off. A repeat with the same action id asks for `admin` again.
+- **History.** Each change adds one `case_events` row with an empty detail: `SET_CLIENT_FOLDER`,
+  `CHANGE_CLIENT_FOLDER`, `CLEAR_CLIENT_FOLDER`, `SHOW_CLIENT_FOLDER` or `HIDE_CLIENT_FOLDER`. Open
+  pages of the case read the link again because of that row. Saving what is already saved writes nothing.
+- **The address stays in `case_client_folders.url`.** It is in no history detail, receipt, error or
+  Realtime message; the receipt's request digest covers it as a hash. **The column has no check
+  constraint on purpose:** when a check fails, PostgreSQL logs the whole failing row, address included.
+  `vitally_private.client_folder_url` checks the address before anything is written, and refuses with
+  `VALIDATION`, detail `CLIENT_FOLDER_LINK`. Don't add a constraint.
+- **Accepted hosts** are in one place, `vitally_private.client_folder_hosts()`: `*.sharepoint.com`,
+  `1drv.ms` and `onedrive.live.com`. `*.sharepoint.com` accepts any organization's SharePoint, until
+  PCDC's own host is known.
+
+**To narrow the hosts,** add a small migration that replaces `client_folder_hosts()` with the shorter
+list, for example PCDC's own SharePoint and OneDrive hosts (`<name>.sharepoint.com` and
+`<name>-my.sharepoint.com`). Links already saved are not checked again, so the
+same migration must look at them: count the rows of `case_client_folders` whose host is no longer
+accepted, never printing an address, and agree with PCDC what happens to them. An Admin can replace
+such a link on its case.
+
+The screens are described in [Front end: the client folder](frontend.md#the-client-folder).
+
 ## Check order and error codes
 
 Every case action runs the same checks in the same order. The order is part of the contract: it
@@ -1638,7 +1695,8 @@ What the suite covers, by file:
 | `database-workload.mjs` | `ASSIGN_CASE` (046): authority, stages and slots, the expected holder (a case claimed while the drawer is open), the capability, clearance and independence checks, effects, replay and the receipt |
 | `database-case-visibility.mjs` | Who reads which case (077, 078): every case table for each kind of person, the five reads and their fields, the name search, the signals, and that the helpers run once per statement |
 | `database-case-visibility-actions.mjs` | What each person may still do (078): the lock and its five other ways in, `NOT_FOUND` before every later check, repeats after the case is gone, the read-only stages, and claims against reassignments |
-| `rollout-case-visibility.mjs` | The site's own reads as each role, run by CI with migrations through 077 and again after 078: the same answers both times. Not part of `npm run test:database` |
+| `database-screens-by-role.mjs` | The site's own reads as each role: the case list, the help requests and the waiting lists |
+| `database-client-folder.mjs` | The client folder link (079): who gets it at each stage, the two writes, the accepted addresses, and that the address is in no other table or answer |
 | `database-client-numbers.mjs` | Client numbers: assignment on submit, seasons, no reuse, the backfill |
 | `database-intake.mjs` | Intake versions, the catalogue load, version-2 saves and submits, contact details, materials, and the browser-against-database comparison of every check |
 | `database-redesign.mjs` | Visits, `case_document_cards` and the two card actions (017), and who may mark and move cards (018) |

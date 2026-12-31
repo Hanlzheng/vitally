@@ -101,6 +101,8 @@ scheduled week by week yet. Real-client prerequisites are collected in
 
 **Adoption**
 - Magic links to more volunteers and to PCDC's board; improve from their feedback.
+- The client's OneDrive folder link on the case, for its preparer and reviewer; only Admins enter it
+  ([#343](https://github.com/jin-yu-yang/vitally/issues/343)).
 - Note for the team on the case page ([#151](https://github.com/jin-yu-yang/vitally/issues/151)).
 - Mobile client intake: the full phone design ([#153](https://github.com/jin-yu-yang/vitally/issues/153)).
 - Clients get accounts by office invitation during the pilot; self-registration is decided after it
