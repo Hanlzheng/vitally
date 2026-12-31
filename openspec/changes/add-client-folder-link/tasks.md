@@ -7,9 +7,9 @@
 
 ## 2. The site's reads and writes
 
-- [ ] 2.1 Read the client folder with the case, and add the two writes to the store
-- [ ] 2.2 Save, clear, show and hide in the controller: the pinned revision, a refused address, a conflict, a lost reply
-- [ ] 2.3 Turn the two-state visibility test into a database suite file, and drop its three CI steps
+- [x] 2.1 Read the client folder with the case, and add the two writes to the store
+- [x] 2.2 Save, clear, show and hide in the controller: the pinned revision, a refused address, a conflict, a lost reply
+- [x] 2.3 Turn the two-state visibility test into a database suite file, and drop its three CI steps
 
 ## 3. The case pages
 
