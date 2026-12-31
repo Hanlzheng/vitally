@@ -785,6 +785,56 @@ export const RPC_SIGNATURES = Object.freeze([
     receiptKeys: Object.freeze(["access", "canResume", "paused", "pausedAt", "pausedByName"]),
     args: () => ({}),
   }),
+  // Case visibility (OpenSpec change limit-case-visibility, migration 077): the
+  // reads that return named fields only. Three answer an array of the shape.
+  Object.freeze({
+    name: "vitally_waiting_cases",
+    signature: "vitally_waiting_cases()",
+    authorized: (f) => f.preparer,
+    receiptKeys: Object.freeze(["answers", "caseId", "clientNumber", "labelIds", "queue", "revision", "waitingSince"]),
+    context: async (f) => {
+      await f.readyCase();
+      return {};
+    },
+    args: () => ({}),
+  }),
+  Object.freeze({
+    name: "vitally_find_client",
+    signature: "vitally_find_client(text)",
+    authorized: (f) => f.intaker,
+    receiptKeys: Object.freeze(["clients", "more"]),
+    args: () => ({ p_name: "chen" }),
+  }),
+  Object.freeze({
+    name: "vitally_client_documents",
+    signature: "vitally_client_documents(uuid)",
+    authorized: (f) => f.intaker,
+    receiptKeys: Object.freeze([
+      "caseId", "clientNumber", "firstName", "hasAccount", "holdOrigin", "lastName", "received", "requests", "revision", "stage",
+    ]),
+    args: (context) => ({ p_case_id: context.contactCaseId }),
+  }),
+  Object.freeze({
+    name: "vitally_documents_waiting",
+    signature: "vitally_documents_waiting()",
+    authorized: (f) => f.intaker,
+    receiptKeys: Object.freeze([
+      "answers", "caseId", "clientNumber", "contact", "hasAccount", "lastContact", "missing", "myContacts", "revision", "waitingSince",
+    ]),
+    context: async (f) => {
+      const caseId = await f.readyCase();
+      await f.act(f.siteCoordinator, caseId, "REQUEST_DOCUMENTS_AT_INTAKE", { requests: [f.sampleRequest] });
+      return {};
+    },
+    args: () => ({}),
+  }),
+  Object.freeze({
+    name: "vitally_open_help_requests",
+    signature: "vitally_open_help_requests()",
+    authorized: (f) => f.intaker,
+    receiptKeys: Object.freeze(["clientNumber", "firstName", "id", "language", "lastName", "revision", "title", "waitingSince"]),
+    args: () => ({}),
+  }),
   // Posted updates (OpenSpec change add-posted-updates): a workspace admin writes
   // them; every staff member reads and marks the ones addressed to them. The
   // two reads and the mark store no receipt, so their keys are their answers.

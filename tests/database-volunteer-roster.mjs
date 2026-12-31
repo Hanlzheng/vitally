@@ -627,7 +627,7 @@ test("volunteer roster records against real Supabase", async (t) => {
       const caseId = await f.readyCase();
       await assert.rejects(
         () => f.act(member.client, caseId, "CLAIM_PREPARATION", {}),
-        rejected("INELIGIBLE"),
+        rejected("NOT_FOUND"),
       );
     });
 

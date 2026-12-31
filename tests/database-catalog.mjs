@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { openDatabase } from "../tools/admin/database.mjs";
+import { CASE_TABLES } from "./support/case-visibility.mjs";
 
 // Migrations 040 and 043 (OpenSpec changes remove-sample-case-tools and
 // remove-presenter-access): the sample-case machinery and presenter access are
@@ -15,6 +16,8 @@ import { openDatabase } from "../tools/admin/database.mjs";
 // current-season roster entry before it reads their capabilities or clearance.
 // Migration 067 (#318): every caller of deactivate_account locks the person
 // before it reads their open work.
+// Migration 078 (limit-case-visibility): every case-data policy uses the shared
+// rule, and every public RPC is classified by what it does with case data.
 
 // The row-security policies at 051, by table and name. 043 renames the
 // sixteen staff-only policies and drops or adds none; 044 adds the three
@@ -25,10 +28,13 @@ import { openDatabase } from "../tools/admin/database.mjs";
 // 072 (add-pause-service, design D2): one restrictive paused_gate SELECT
 // policy on every table authenticated reads, except workspaces and memberships.
 // 074 adds update_deletions' two: who reads a delete record, and its paused_gate.
+// 077 adds case_access_signals' two: cleared staff read the rows for everyone
+// and for themselves, and its paused_gate.
 const PAUSED_GATE_TABLES = Object.freeze([
   "accounts",
   "admin_followups",
   "assistance_items",
+  "case_access_signals",
   "case_contacts",
   "case_document_cards",
   "case_events",
@@ -65,6 +71,7 @@ const POLICIES = Object.freeze([
   ["accounts", "admin_accounts"],
   ["admin_followups", "staff_admin_followups"],
   ["assistance_items", "staff_assistance_items"],
+  ["case_access_signals", "cleared_staff_signals"],
   ["case_contacts", "visible_case_contacts"],
   ["case_label_links", "staff_read_case_label_links"],
   ["case_labels", "staff_read_case_labels"],
@@ -101,7 +108,7 @@ const POLICIES = Object.freeze([
   ["workspaces", "member_workspace"],
   ...PAUSED_GATE_TABLES.map((table) => [table, "paused_gate"]),
 ]);
-// The fifty public RPCs after 072, by name and identity arguments.
+// The fifty-five public RPCs after 077, by name and identity arguments.
 const RPCS = Object.freeze([
   "vitally_apply_action(p_action_id uuid, p_case_id uuid, p_expected_revision bigint, p_type text, p_payload jsonb)",
   "vitally_assistance_action(p_action_id uuid, p_item_id uuid, p_expected_revision bigint, p_type text, p_note text)",
@@ -154,6 +161,12 @@ const RPCS = Object.freeze([
   "vitally_service_state()",
   "vitally_pause_service()",
   "vitally_resume_service()",
+  // Case visibility (077): the reads that return named fields only.
+  "vitally_waiting_cases()",
+  "vitally_find_client(p_name text)",
+  "vitally_client_documents(p_case_id uuid)",
+  "vitally_documents_waiting()",
+  "vitally_open_help_requests()",
 ]);
 // The public RPCs that only read: no action id, no digest.
 // The RPCs that take no action id and store no digest: the reads, and (047,
@@ -162,12 +175,15 @@ const RPCS = Object.freeze([
 // vitally_mark_updates (add-posted-updates) is naturally idempotent.
 const READ_ONLY_RPCS = Object.freeze([
   "vitally_activate_client_account",
+  "vitally_client_documents",
   "vitally_client_documents_link",
   "vitally_client_invitations",
   "vitally_complete_site_check",
+  "vitally_documents_waiting",
   "vitally_expire_invitations",
   // The export (add-season-export) has no action id and no receipt: it records the exporter by id.
   "vitally_export_season",
+  "vitally_find_client",
   "vitally_hours_this_week",
   "vitally_mark_updates",
   "vitally_my_check_in",
@@ -175,6 +191,7 @@ const READ_ONLY_RPCS = Object.freeze([
   "vitally_my_profile",
   "vitally_my_shifts",
   "vitally_my_updates",
+  "vitally_open_help_requests",
   // Pause service (072, design D5): no action id and no receipt; a repeat
   // pause or resume changes nothing and answers the state.
   "vitally_pause_service",
@@ -184,6 +201,7 @@ const READ_ONLY_RPCS = Object.freeze([
   "vitally_schedule_day",
   "vitally_season_settings",
   "vitally_service_state",
+  "vitally_waiting_cases",
 ]);
 // The signatures 043 and 052 drop by name.
 const OLD_SIGNATURES = Object.freeze([
@@ -196,7 +214,80 @@ const OLD_SIGNATURES = Object.freeze([
   "vitally_private.acting_person(public.memberships,uuid)",
   "vitally_private.initialize_workspace(uuid,uuid[],uuid[])",
   "vitally_private.deactivate_account(uuid,uuid)",
+  "vitally_private.lock_case(public.memberships,uuid)", // 078
 ]);
+// 078 (limit-case-visibility): how each public RPC treats case data.
+//   locks:  acts on a case or a help request, through the lock that decides
+//           whether the caller may see it;
+//   fields: answers named fields only, for a person who may not open the case;
+//   admin:  an admin's or a site coordinator's (or, for vitally_create_case, a
+//           client's own new application);
+//   none:   reads no case data.
+const RPC_CASE_DATA = Object.freeze({
+  locks: [
+    "vitally_apply_action",
+    "vitally_assistance_action",
+    "vitally_close_unsigned",
+    "vitally_edit_contact",
+    "vitally_log_contact",
+    "vitally_set_case_label",
+  ],
+  fields: [
+    "vitally_client_documents",
+    "vitally_documents_waiting",
+    "vitally_find_client",
+    "vitally_open_help_requests",
+    "vitally_waiting_cases",
+  ],
+  admin: [
+    "vitally_create_case",
+    "vitally_deactivate_account",
+    "vitally_export_season",
+    "vitally_remove_from_roster",
+    "vitally_save_volunteer",
+    "vitally_start_next_season",
+  ],
+  none: [
+    "vitally_activate_client_account",
+    "vitally_cancel_invitation",
+    "vitally_check_in",
+    "vitally_check_out",
+    "vitally_client_documents_link",
+    "vitally_client_invitations",
+    "vitally_complete_site_check",
+    "vitally_expire_invitations",
+    "vitally_hours_this_week",
+    "vitally_mark_updates",
+    "vitally_mark_upload_reviewed",
+    "vitally_mark_upload_sent",
+    "vitally_my_check_in",
+    "vitally_my_clearance",
+    "vitally_my_profile",
+    "vitally_my_shifts",
+    "vitally_my_updates",
+    "vitally_pause_service",
+    "vitally_posted_updates",
+    "vitally_prepare_account",
+    "vitally_reactivate_account",
+    "vitally_record_account",
+    "vitally_remove_check_in",
+    "vitally_remove_shift",
+    "vitally_resume_service",
+    "vitally_save_check_in",
+    "vitally_save_label",
+    "vitally_save_my_profile",
+    "vitally_save_schedule_settings",
+    "vitally_save_season_settings",
+    "vitally_save_shift",
+    "vitally_save_update",
+    "vitally_schedule_day",
+    "vitally_season_settings",
+    "vitally_service_state",
+    "vitally_set_site_coordinator",
+    "vitally_set_site_number",
+    "vitally_update_action",
+  ],
+});
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const pairs = (rows) => rows.map((row) => `${row[0]} ${row[1]}`).sort(byText);
 const REFERENCE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -279,7 +370,7 @@ test("the catalog after the sample-case tools and presenter access are removed",
       );
     });
 
-    await t.test("the public API is exactly fifty RPCs", async () => {
+    await t.test("the public API is exactly fifty-five RPCs", async () => {
       const { rows } = await sql(
         `select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as signature
            from pg_proc p where p.pronamespace='public'::regnamespace`,
@@ -377,6 +468,76 @@ test("the catalog after the sample-case tools and presenter access are removed",
       for (const row of rows) {
         assert.match(row.prosrc, /vitally_private\.require_membership_under_workspace_lock\(\)/, row.proname);
         assert.doesNotMatch(row.prosrc, /vitally_private\.require_membership\(\)/, row.proname);
+      }
+    });
+
+    // 078 (design D1): a table with case data that skips the shared rule fails
+    // here. Help requests have a rule of their own, checked below.
+    await t.test("every case-data policy asks the two shared checks, each in a subquery of its own", async () => {
+      const { rows } = await sql(
+        `select p.tablename,p.policyname,p.qual from pg_policies p
+          where p.schemaname='public' and p.permissive='PERMISSIVE' and p.cmd in ('SELECT','ALL')
+           and (p.tablename='cases' or exists(select 1 from information_schema.columns c
+            where c.table_schema='public' and c.table_name=p.tablename and c.column_name='case_id'))
+          order by p.tablename`,
+      );
+      assert.deepEqual(rows.map((row) => row.tablename), [...CASE_TABLES, "assistance_items"].sort(byText));
+      const SEES_ALL = /\( ?SELECT vitally_policy\.sees_all_cases\(\)/;
+      const MINE = /IN \( ?SELECT vitally_policy\.my_case_ids\(\)/;
+      for (const { tablename, qual } of rows.map((row) => ({ ...row, qual: row.qual.replace(/\s+/g, " ") }))) {
+        assert.match(qual, SEES_ALL, tablename);
+        assert.equal(qual.match(/vitally_policy\.sees_all_cases/g).length, 1, tablename);
+        if (tablename === "assistance_items") {
+          assert.match(qual, /status = 'assigned'::text/);
+          assert.match(qual, /assignee_person_id = \( ?SELECT vitally_policy\.my_person_id\(\)/);
+          continue;
+        }
+        assert.match(qual, MINE, tablename);
+        assert.equal(qual.match(/vitally_policy\.my_case_ids/g).length, 1, tablename);
+      }
+    });
+
+    await t.test("every public RPC is classified by what it does with case data", async () => {
+      const { rows } = await sql(
+        `select n.nspname||'.'||p.proname as name,p.proname,n.nspname,p.prosrc from pg_proc p
+          join pg_namespace n on n.oid=p.pronamespace
+          where n.nspname in ('public','vitally_private','vitally_policy') and p.prokind='f'`,
+      );
+      assert.deepEqual(
+        Object.values(RPC_CASE_DATA).flat().sort(byText),
+        rows.filter((row) => row.nspname === "public").map((row) => row.proname).sort(byText),
+        "a new RPC must be listed in RPC_CASE_DATA",
+      );
+      const source = new Map();
+      for (const row of rows) source.set(row.name, `${source.get(row.name) ?? ""}\n${row.prosrc}`);
+      const tables = new RegExp(`public\\.(${[...CASE_TABLES, "assistance_items"].join("|")})\\b`);
+      // The functions with case data that a call can reach. membership_in_use
+      // only says whether an account was ever used.
+      const reaches = (name, seen = new Set()) => {
+        if (seen.has(name) || name === "vitally_private.membership_in_use") return [];
+        seen.add(name);
+        const body = source.get(name) ?? "";
+        const called = [...body.matchAll(/(vitally_(?:private|policy)\.\w+)\(/g)].map(([, callee]) => callee);
+        return [...(tables.test(body) ? [name] : []), ...called.flatMap((callee) => reaches(callee, seen))];
+      };
+      for (const name of RPC_CASE_DATA.locks)
+        assert.match(source.get(`public.${name}`), /vitally_private\.lock_(case|assistance_item)\(/, name);
+      for (const name of RPC_CASE_DATA.fields)
+        assert.match(source.get(`public.${name}`), /v_person=vitally_private\.cleared_staff_person\(\)/, name);
+      for (const name of RPC_CASE_DATA.admin)
+        assert.match(
+          source.get(`public.${name}`),
+          /'admin'=any\(|vitally_private\.is_site_coordinator\(|is_workspace_admin\(/,
+          name,
+        );
+      for (const name of RPC_CASE_DATA.none) assert.deepEqual(reaches(`public.${name}`), [], `${name} reads case data`);
+      // The two locks ask who may see the case, on the row they locked.
+      for (const [name, check] of [
+        ["lock_case", "vitally_private.can_see_case("],
+        ["lock_assistance_item", "vitally_private.person_sees_all("],
+      ]) {
+        const body = source.get(`vitally_private.${name}`);
+        assert.ok(body.indexOf("for update") > 0 && body.indexOf(check) > body.indexOf("for update"), name);
       }
     });
 
@@ -512,7 +673,7 @@ test("the catalog after the sample-case tools and presenter access are removed",
       );
     });
 
-    await t.test("vitally_policy holds exactly the admin check, the clearance check, the update audience check, the schedule viewer check, the own-person check, the unpublished window and the pause check, with exactly their grants", async () => {
+    await t.test("vitally_policy holds exactly the admin check, the clearance check, the update audience check, the schedule viewer check, the own-person check, the three case-visibility helpers, the unpublished window and the pause check, with exactly their grants", async () => {
       const { rows } = await sql(
         `select p.oid, p.oid::regprocedure::text as signature, p.prosecdef, p.provolatile, p.proconfig,
                 p.proargnames, p.pronargs
@@ -527,11 +688,19 @@ test("the catalog after the sample-case tools and presenter access are removed",
           "is_own_person(uuid,uuid)",
           "is_schedule_viewer(uuid)",
           "is_workspace_admin(uuid)",
+          "my_case_ids()",
+          "my_person_id()",
+          "sees_all_cases()",
           "unpublished_read_window()",
           "workspace_open(uuid)",
         ],
       );
-      const [cleared, audience, ownPerson, viewer, admin, readWindow, workspaceOpen] = rows;
+      const [cleared, audience, ownPerson, viewer, admin, myCases, myPerson, seesAll, readWindow, workspaceOpen] = rows;
+      // 077: each answers only for the caller, so it takes no argument.
+      for (const helper of [myCases, myPerson, seesAll]) {
+        assert.equal(helper.proargnames, null, helper.signature);
+        assert.equal(helper.pronargs, 0, helper.signature);
+      }
       assert.equal(cleared.proargnames, null);
       assert.equal(cleared.pronargs, 0);
       assert.deepEqual(ownPerson.proargnames, ["p_workspace_id", "p_person_id"]); // 060

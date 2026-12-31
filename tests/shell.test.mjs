@@ -10,6 +10,7 @@ import { TEXT, SENTENCES, t } from "../src/client-text.mjs";
 import { defaultTaxYear } from "../src/tax-year.mjs";
 import { toggleLabel } from "../src/sidebar-peek.mjs";
 import { isStaffWindow } from "../src/contracts.mjs";
+import { caseTaken } from "../src/case-visibility.mjs";
 import { cleared } from "./support/clearance.mjs";
 import { siteUrl } from "../src/site-root.mjs";
 import { EXIT_FORM_FILE, EXIT_FORM_LABEL_FONT, blanksText, withBlanks } from "../src/exit-form.mjs";
@@ -122,7 +123,9 @@ test("app.mjs makes the Exit Form for a staff window only, and records nothing",
   assert.match(app, /case "view-exit-form":/);
   const body = app.slice(app.indexOf("async function viewExitForm"), app.indexOf("// ---- leaving Add a case"));
   assert.match(body, /if \(!isStaffWindow\(state\.principal\) \|\| by !== signedInUserId\(\)\) return;/);
-  assert.match(body, /if \(by !== signedInUserId\(\) \|\| !isStaffWindow\(controller\.getState\(\)\.principal\)\) \{\s*if \(tab && !tab.closed\) tab.close\(\);\s*return;\s*\}/);
+  assert.match(body, /const left = \(\) => \{\s*const now = controller\.getState\(\);\s*if \(by === signedInUserId\(\) && isStaffWindow\(now\.principal\) && !caseTaken\(now, record\.id\)\) return false;\s*if \(tab && !tab\.closed\) tab\.close\(\);\s*return true;/);
+  // After the build, before a press in the tab, and before a failure is said.
+  assert.equal(body.match(/if \(!?left\(\)\)/g).length, 3);
   assert.match(body, /draftOffers\.offer\(\{ url, fileName: marks\.fileName, caseId: record\.id, userId: by, kind: "exit-form", reviewId, blanks \}\)/);
   assert.match(body, /spouseShown\(visible\)/);
   // What it prints follows the rule in src/exit-form-source.mjs (#173).
@@ -358,7 +361,7 @@ test("the drawer is the modal frame at the edge, and each dialog names its place
 });
 
 test("the drawer list is exported once, for the renderer and app.mjs's focus fallback alike", () => {
-  assert.deepEqual([...DRAWERS], ["log-call", "resolve-help", "volunteer", "assign", "notifications"]);
+  assert.deepEqual([...DRAWERS], ["log-call", "resolve-help", "volunteer", "assign", "notifications", "client-documents"]);
   assert.ok(Object.isFrozen(DRAWERS));
   const app = readFileSync(fileURLToPath(new URL("../src/app.mjs", import.meta.url)), "utf8");
   assert.doesNotMatch(app, /\["log-call",\s*"resolve-help"\]/);
@@ -1097,7 +1100,7 @@ test("app.mjs: the switch, the saved language, other tabs, and the document's la
   assert.doesNotMatch(app, /await loadHant\(\)/, "nothing awaits the map without a timeout");
   assert.match(
     app,
-    /async function viewDraft\(form, by, kind = "13614c"\) \{[\s\S]{0,2000}if \(kind !== "14446" && form === "zh-t"\) await loadHantWithin\(\{ hantReady, loadHant \}, HANT_START_TIMEOUT_MS\);\s*const fields = \(kind === "14446" \? draft14446Fields : draftFields\)\(/,
+    /async function viewDraft\(form, by, kind = "13614c"\) \{[\s\S]{0,2500}if \(kind !== "14446" && form === "zh-t"\) await loadHantWithin\(\{ hantReady, loadHant \}, HANT_START_TIMEOUT_MS\);\s*const fields = \(kind === "14446" \? draft14446Fields : draftFields\)\(/,
   );
   // Startup waits five seconds at most for a saved 繁體's map, and the draft as long.
   assert.match(app, /const HANT_START_TIMEOUT_MS = 5000;/);
@@ -1153,7 +1156,7 @@ test("app.mjs sends a row's action for the row's case, and a dialog's for the di
   const run = app.slice(app.indexOf("async function runCaseAction("), app.indexOf("// ---- assistance actions"));
   const row = run.slice(run.indexOf("if (rowCaseId) {"), run.indexOf("// The case it was pressed for"));
   assert.match(run, /const \{ payload \} = payloadFor\([^\n]+\n[\s\S]*?const rowCaseId = target\.dataset\.caseId;/, "the payload is built before the row's case is read");
-  assert.match(row, /const button = pressed;\s+const sending = controller\.runRowAction\(rowCaseId, type, payload\);\s+pressed = button;\s+const \{[^}]+\} = await sending;\s+if \(!receipt\) return;/, "the pressed button survives the redraw that ends an earlier error");
+  assert.match(row, /const button = pressed;\s+const sending = controller\.runRowAction\(rowCaseId, type, payload, \{[^}]+\}\);\s+pressed = button;\s+const \{[^}]+\} = await sending;\s+if \(!receipt\) return;/, "the pressed button survives the redraw that ends an earlier error");
   assert.match(row, /!stayed && name \? .+ : ""/, "the message names the case once they have moved on");
   assert.match(row, /if \(stayed && CLAIMS\.includes\(type\)\) await controller\.selectCase\(rowCaseId\)/);
   assert.equal(run.split("selectCase(").length, 2, "no case is opened before the action");
@@ -1223,9 +1226,49 @@ test("unsent staff-form entries belong to the case they were typed on", () => {
   const restore = app.slice(app.indexOf("function restoreFormDrafts() {"), app.indexOf("function findField("));
   assert.match(
     restore,
-    /draftsOwner = userId;\s+const state = controller\.getState\(\);\s+const caseId = state\.savedCase\?\.id \?\? state\.selectedCaseId \?\? null;\s+if \(caseId !== null && draftsCase !== null && caseId !== draftsCase\) formDrafts\.clear\(\);\s+if \(caseId !== null\) draftsCase = caseId;\s+for \(const \[id, value\] of formDrafts\)/,
+    /draftsOwner = userId;\s+const state = controller\.getState\(\);\s+const caseId = state\.savedCase\?\.id \?\? state\.selectedCaseId \?\? null;\s+if \(caseId !== null && draftsCase !== null && caseId !== draftsCase\) \{\s+formDrafts\.clear\(\);\s+sentContacts\.clear\(\);\s+\}\s+if \(caseId !== null\) draftsCase = caseId;\s+for \(const \[id, value\] of formDrafts\)/,
   );
   assert.match(app, /let draftsCase = null;/);
+});
+
+// Change limit-case-visibility, design D6: a case that went to somebody else
+// takes what was typed on its page, and its draft's link, along. What the page
+// still has a field for stays.
+test("a lost case's unsent entries and draft link go, and nothing else", () => {
+  const app = appSource();
+  const forget = app.slice(app.indexOf("function forgetLostDrafts() {"), app.indexOf("function restoreFormDrafts() {"));
+  assert.match(forget, /if \(accessLosses === lossesSeen\) return;\s+lossesSeen = accessLosses;/);
+  assert.match(forget, /for \(const id of \[\.\.\.formDrafts\.keys\(\)\]\)\s+if \(!root\.querySelector\(`#\$\{CSS\.escape\(id\)\}`\)\) formDrafts\.delete\(id\);/);
+  assert.match(forget, /draftOffers\.follow\(null\);/);
+  assert.match(app, /function restoreFormDrafts\(\) \{\s+dropStaleCloseConfirmation\(\);\s+forgetLostDrafts\(\);/);
+});
+
+test("a draft built for a case that was lost, or before a sign-out, closes its tab and offers nothing", () => {
+  const app = appSource();
+  const draft = app.slice(app.indexOf("async function viewDraft("), app.indexOf("// ---- leaving Add a case"));
+  assert.match(draft, /const left = \(\) => \{\s+if \(by === signedInUserId\(\) && !caseTaken\(controller\.getState\(\), caseId\)\) return false;\s+waiting\.done\(\);\s+tab\?\.close\(\);\s+return true;\s+\};/);
+  // After the build, before the draft has an address; and before a failure is said.
+  assert.match(draft, /fileName: fields\.fileName,\s+\}\);\s+if \(left\(\)\) return;\s+const url = URL\.createObjectURL/);
+  assert.match(draft, /\} catch \(error\) \{\s+waiting\.done\(\);\s+if \(left\(\)\) return;/);
+});
+
+test("a contact's write that ended with a sign-out confirms nothing", () => {
+  const app = appSource();
+  const submit = app.slice(app.indexOf("async function submitContact("), app.indexOf("async function copyContacts("));
+  assert.match(submit, /sent = await controller\.logContact\(caseId, entry, followupId \|\| null\);\s+if \(!sent\) return;/);
+  assert.match(submit, /sent = await controller\.editContact\(contactId, entry\);\s+if \(!sent\) return;/);
+  // A client whose drawer is no longer the open one is named.
+  assert.match(submit, /notify\("success", about \+ CONTACT_TOASTS\.logged, by\)/);
+  assert.match(submit, /notify\("success", about \+ CONTACT_TOASTS\.updated, by\)/);
+});
+
+test("a repeat of a help request's or a contact's write says what the write says", () => {
+  const app = appSource();
+  const retry = app.slice(app.indexOf('case "retry-action": {'), app.indexOf('case "retry-connection":'));
+  assert.match(retry, /if \(kind === "assistance"\) notify\("success", ASSISTANCE_NOTICES\[type\], by\);/);
+  assert.match(retry, /const \{ kind, type, about = "" \} = sent\?\.done \?\? \{\};/);
+  assert.match(retry, /if \(kind === "contact"\) notify\("success", about \+ CONTACT_TOASTS\[type\], by\);/);
+  assert.match(retry, /if \(kind === "document"\) notify\("success", about \+ STAFF_NOTICES\[type\], by\);/);
 });
 
 // Cleanup (messages): a press awaits the controller and then says how it went.
@@ -1364,7 +1407,7 @@ test("a pressed control is found again after a redraw (design D5)", () => {
 
 test("app.mjs marks only the allow-listed press while it runs (design D5)", () => {
   const app = appSource();
-  assert.match(app, /const BUSY_ACTIONS = Object\.freeze\(\["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service"\]\);/);
+  assert.match(app, /const BUSY_ACTIONS = Object\.freeze\(\["save-office-draft", "send-office-draft", "confirm-pause-service", "resume-service", "record-client-document"\]\);/);
   const allow = app.slice(app.indexOf("function busyControl("), app.indexOf("function busyControl(") + 600);
   assert.match(allow, /dataset\.caseAction \|\| control\.dataset\.assistanceAction/);
   assert.match(allow, /BUSY_ACTIONS\.includes\(control\.dataset\.action\)/);
@@ -2054,7 +2097,12 @@ function downloadOfferHarness({ tab = null, fonts = async () => ({ fontFiles: []
   const revoked = [];
   const setTimeout = (run, delay = 0) => timers.push({ run, delay });
   let userId = "user-1";
-  const state = { savedCase: { id: "case-1" }, principal: { access: "staff" } };
+  const state = {
+    savedCase: { id: "case-1" },
+    principal: { access: "staff", clearance: { cleared: true } },
+    cases: [{ id: "case-1" }, { id: "case-2" }],
+    lists: { cases: "ready" },
+  };
   const downloadReady = (reviewId) => ({
     dataset: { exitFormReady: reviewId },
     isConnected: true,
@@ -2105,7 +2153,7 @@ function downloadOfferHarness({ tab = null, fonts = async () => ({ fontFiles: []
       buildExitFormPdf: async ({ marks }) => (made.builds.push(marks.text.map(({ value }) => value)), new Uint8Array([made.builds.length])),
       EXIT_FORM_FILE, EXIT_FORM_LABEL_FONT, blanksText, withBlanks, downloadMeter,
       root: { querySelector: () => draft, querySelectorAll: () => [review, otherReview] },
-      draftLink, document, setTimeout, isStaffWindow, t: () => "Draft ready", screenLang: () => "en",
+      draftLink, document, setTimeout, isStaffWindow, caseTaken, t: () => "Draft ready", screenLang: () => "en",
     },
   );
   return {
@@ -2204,6 +2252,36 @@ test("a client cannot generate an Exit Form", async () => {
 const BLANKS = "A font could not be downloaded, so this Exit Form has blanks. Write in by hand: Taxpayer name.";
 const staffCase = () => ({ id: "case-1", reviews: [{ id: "review-1" }] });
 const nameBlank = async () => ({ fontFiles: [], blanks: ["Taxpayer name"] });
+// Reassigned: it left the person's list, and its page closed.
+const loseTheCase = ({ state }) => Object.assign(state, { savedCase: null, cases: [{ id: "case-2" }] });
+
+test("an Exit Form that fails after its case was lost closes its tab and says nothing", async () => {
+  const page = fakeTab();
+  const harness = downloadOfferHarness({
+    tab: page.tab,
+    fonts: async () => {
+      loseTheCase(harness);
+      throw new Error("no font");
+    },
+  });
+  harness.state.savedCase = staffCase();
+  await harness.viewExitForm("review-1", "user-1");
+  assert.equal(page.tab.closed, true);
+  assert.deepEqual(harness.made.failures, []);
+});
+
+test("an Exit Form still opens after its person went back to the list, or to another case of theirs", async () => {
+  for (const savedCase of [null, { id: "case-2" }]) {
+    const page = fakeTab();
+    const harness = downloadOfferHarness({
+      tab: page.tab,
+      fonts: async () => ((harness.state.savedCase = savedCase), { fontFiles: [], blanks: [] }),
+    });
+    harness.state.savedCase = staffCase();
+    await harness.viewExitForm("review-1", "user-1");
+    assert.equal(page.tab.location.href, "blob:made-1");
+  }
+});
 
 test("an Exit Form with every font opens in its tab", async () => {
   const page = fakeTab();
@@ -2294,6 +2372,7 @@ test("an Exit Form whose user changes while its fonts load is never shown", asyn
     ["signed out", (harness) => harness.signIn(null)],
     ["another user", (harness) => harness.signIn("user-2")],
     ["no longer staff", (harness) => (harness.state.principal = { access: "applicant" })],
+    ["the case given to someone else", loseTheCase],
   ])
     for (const retried of [false, true])
       for (const [result, last] of [["whole", whole], ["with blanks", nameBlank]]) {
@@ -2314,7 +2393,8 @@ test("an Exit Form whose user changes while its fonts load is never shown", asyn
         assert.equal(page.tab.location.href, "about:blank", name);
         assert.deepEqual(harness.made.urls, [], name);
         // Signed in again as the same person: a link kept back would show now.
-        harness.state.principal = { access: "staff" };
+        harness.state.principal = { access: "staff", clearance: { cleared: true } };
+        harness.state.cases = [{ id: "case-1" }];
         harness.signIn("user-1");
         assert.deepEqual(harness.review.children, [], name);
         assert.deepEqual(harness.made.failures, [], name);
@@ -2327,6 +2407,7 @@ test("the blanks tab closes when its user is no longer the one signed in", async
       (harness) => harness.signIn(null),
       (harness) => harness.signIn("user-2"),
       (harness) => (harness.state.principal = { access: "applicant" }),
+      loseTheCase,
     ]) {
       const page = fakeTab();
       const harness = downloadOfferHarness({ tab: page.tab, fonts: nameBlank });
@@ -2603,8 +2684,12 @@ test("the three lists: too narrow for its table, each is compact, the board at o
     ".case-list .queue-client .badge i",
   ]);
   assert.match(list, /\.case-list \.case-actions \.btn\s*\{[^}]*min-height:\s*var\(--vt-tap\)/);
-  // The tabs' short names, only where the full ones don't fit.
-  assert.match(css, /@container board-tabs \(max-width: 569px\) \{[^]*?\.board-tabs \.tab-lead \{[^}]*clip-path:\s*inset\(50%\)/);
+  // The tabs have one short name each (change limit-case-visibility, D10): on a
+  // phone they only get smaller.
+  assert.doesNotMatch(css, /tab-lead|tab-name|tab-label/);
+  assert.match(css, /@container board-tabs \(max-width: 459px\) \{\s*\.board-tabs \{[^}]*justify-content:\s*space-between[^]*?min-height:\s*var\(--vt-tap\)/);
+  // Two-digit counts fit a 360 px phone: the counts and the gap give way first.
+  assert.match(css, /@container board-tabs \(max-width: 333px\) \{\s*\.board-tabs \{\s*gap: 4px;\s*\}\s*\.board-tabs \.tab-count \{\s*margin-left: 0;\s*padding: 1px 5px;\s*\}\s*\}/);
 });
 // Issue 147 follow-ups from PR 288's list.
 test("issue 147: on a staff screen the connection notice starts after the fixed sidebar toggle", () => {

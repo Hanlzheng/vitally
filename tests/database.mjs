@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDatabaseFixture } from "./support/database-fixture.mjs";
+import { lockCaseFirst, lockedCaseId } from "./support/case-visibility.mjs";
 import { REFERENCE_PATTERN } from "../src/contracts.mjs";
 import { initializeWorkspace } from "../tools/admin/workspace-setup.mjs";
 import { extendTestWorkspace } from "./support/workspace-overrides.mjs";
@@ -105,7 +106,7 @@ async function seedWorkflow(f, caseId) {
     ],
   );
   await f.sql(
-    "insert into public.admin_followups(id,workspace_id,case_id,request_id,assignee_person_id,reason,created_by_person_id) values($1,$2,$3,$4,$5,$6,$7)",
+    `${lockCaseFirst("$3")} insert into public.admin_followups(id,workspace_id,case_id,request_id,assignee_person_id,reason,created_by_person_id) values($1,$2,${lockedCaseId("$3")},$4,$5,$6,$7)`,
     [
       seeded.followupId,
       f.workspaceId,
@@ -185,7 +186,7 @@ async function seedWorkflow(f, caseId) {
     [f.workspaceId, caseId, seeded.labelId, f.siteCoordinatorId],
   );
   await f.sql(
-    "insert into public.assistance_items(id,workspace_id,case_id,title,language,contact_preference) values($1,$2,$3,$4,$5,$6)",
+    `${lockCaseFirst("$3")} insert into public.assistance_items(id,workspace_id,case_id,title,language,contact_preference) values($1,$2,${lockedCaseId("$3")},$4,$5,$6)`,
     [
       seeded.assistanceId,
       f.workspaceId,
@@ -1258,6 +1259,14 @@ test("workflow records stay owner-visible, staff-only, and write-protected", asy
           visibleCases,
           "((cases.origin <> ",
         ).replaceAll("cases.", "c.");
+        // Whose case it is (078): written once in visible_cases, and in every
+        // other policy but the help requests', which have their own rule.
+        const seenRule = parenthesized(
+          visibleCases,
+          "(( SELECT vitally_policy.sees_all_cases()",
+        ).replaceAll("cases.id", "c.id");
+        assert.match(seenRule, /c\.id IN \( SELECT vitally_policy\.my_case_ids\(\)/);
+        assert.ok(ownerRule.includes(seenRule), "visible_cases asks it of staff only");
         // The staff branch's clearance check (045) names the policy's own
         // table, so the rule is compared with that table's name in it.
         const CLEARED = "c.workspace_id = ( SELECT vitally_policy.cleared_workspace_id()";
@@ -1269,6 +1278,11 @@ test("workflow records stay owner-visible, staff-only, and write-protected", asy
           assert.ok(
             expression.includes(nonDraftRule),
             `${policy.name} must reuse the visible_cases draft rule`,
+          );
+          assert.equal(
+            expression.includes(seenRule),
+            policy.name !== "assistance_items",
+            `${policy.name} must reuse the visible_cases rule on whose case it is`,
           );
           assert.ok(
             expression.includes(

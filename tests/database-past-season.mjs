@@ -9,6 +9,7 @@ import {
   editContactArgs,
   SAMPLE_CONTACT,
 } from "./support/database-fixture.mjs";
+import { insertHelp } from "./support/case-visibility.mjs";
 
 // OpenSpec change add-start-next-season (design D5), migration 055 §1: once the
 // workspace's season moves on, a case numbered in an earlier season is
@@ -58,20 +59,7 @@ test("past-season cases are read-only", async (t) => {
         f.workspaceId,
       ])
     ).rows[0].id;
-    const helpItem = async (caseId) =>
-      (
-        await f.sql(
-          `insert into public.assistance_items(workspace_id,case_id,title,status,revision,assignee_person_id,language,contact_preference)
-           values($1,$2,$3,'open',1,null,$4,$5) returning id`,
-          [
-            f.workspaceId,
-            caseId,
-            f.sampleAssistance.title,
-            f.sampleAssistance.language,
-            f.sampleAssistance.contactPreference,
-          ],
-        )
-      ).rows[0].id;
+    const helpItem = (caseId) => insertHelp(f, { ...f.sampleAssistance, caseId });
     const pastItem = await helpItem(accepted);
     const looseItem = await helpItem(null);
     const season = Number((await caseRow(accepted)).season);

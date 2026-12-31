@@ -14,6 +14,7 @@ import {
 } from "./support/rpc-signatures.mjs";
 import { REFERENCE_PATTERN } from "../src/contracts.mjs";
 import { makeSampleAnswers } from "../src/sample-data.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 // The denial Task 2 already asserts for anonymous table and function access.
 const ANONYMOUS_DENIAL = "42501";
 const caseRow = async (f, caseId) =>
@@ -477,14 +478,21 @@ test("case actions apply the shared check order against real Supabase", async (t
       "missing capability is forbidden and another workspace's staff cannot reach the case",
       async () => {
         const received = (await f.submittedClientCase()).caseId;
+        // A volunteer can't read a case nobody gave them (078).
         for (const client of [f.preparer, f.reviewer])
           await assert.rejects(
             () =>
               f.act(client, received, "VERIFY_INTAKE", {
                 checks: f.intakeChecks,
               }),
-            rejected("FORBIDDEN"),
+            rejected("NOT_FOUND"),
           );
+        // One who can read it still lacks the capability.
+        await holdHelp(f, received, f.intakerId);
+        await assert.rejects(
+          () => f.act(f.intaker, received, "VERIFY_INTAKE", { checks: f.intakeChecks }),
+          rejected("FORBIDDEN"),
+        );
         // A staff member of another workspace cannot tell the case exists.
         const foreign = await f.foreignStaff.rpc(
           "vitally_apply_action",
@@ -508,7 +516,7 @@ test("case actions apply the shared check order against real Supabase", async (t
         await f.act(f.siteCoordinator, received, "VERIFY_INTAKE", {
           checks: f.intakeChecks,
         });
-        // Step 4 lets any same-workspace person attempt a claim; step 7 does not.
+        // Step 4 lets anyone who reads the case attempt a claim; step 7 does not.
         // Review Focus 4: the Reviewer role gives `prepare` (052), so the
         // unqualified callers are the Admin and the Intaker.
         for (const client of [f.siteCoordinator, f.intaker])
@@ -529,15 +537,27 @@ test("case actions apply the shared check order against real Supabase", async (t
           mode: "assisted",
           answers: {},
         });
-        // Staff cannot assist without the admin capability.
+        // A volunteer can't read the office's draft (078). A site coordinator
+        // without the Admin role can, and still cannot assist without the
+        // admin capability.
         for (const client of [f.preparer, f.reviewer])
           await assert.rejects(
             () =>
               f.act(client, assisted.caseId, "SAVE_ANSWERS", {
                 answers: makeSampleAnswers(),
               }),
-            rejected("FORBIDDEN"),
+            rejected("NOT_FOUND"),
           );
+        const lead = await f.staff({
+          key: "lead_without_admin",
+          name: "Morgan Lee",
+          capabilities: ["prepare"],
+          siteCoordinator: true,
+        });
+        await assert.rejects(
+          () => f.act(lead.client, assisted.caseId, "SAVE_ANSWERS", { answers: makeSampleAnswers() }),
+          rejected("FORBIDDEN"),
+        );
         await assert.rejects(
           () =>
             f.act(f.applicantA, assisted.caseId, "SAVE_ANSWERS", {
@@ -585,18 +605,20 @@ test("case actions apply the shared check order against real Supabase", async (t
       async () => {
         const caseId = await f.readyCase();
         const ready = await f.readStaffCase(caseId);
-        // Authority answers before the revision: a preparer asking for an
-        // admin action at a stale revision is still FORBIDDEN, not a conflict.
-        const forbidden = await f.preparer.rpc(
-          "vitally_apply_action",
-          applyArgs({
-            caseId,
-            revision: ready.revision - 1,
-            type: "VERIFY_INTAKE",
-            payload: { checks: f.intakeChecks },
-          }),
-        );
-        assert.equal(forbidden.error.code, "VT001");
+        // Whether they may see the case answers first of all (078), then
+        // authority, both before the revision: a preparer asking for an admin
+        // action at a stale revision is never told of a conflict.
+        const verify = () =>
+          f.preparer.rpc(
+            "vitally_apply_action",
+            applyArgs({
+              caseId,
+              revision: ready.revision - 1,
+              type: "VERIFY_INTAKE",
+              payload: { checks: f.intakeChecks },
+            }),
+          );
+        assert.equal((await verify()).error.code, "VT002");
         // The Site Coordinator would be INELIGIBLE at step 7, but a stale
         // revision stops at step 5.
         const stale = await f.siteCoordinator.rpc(
@@ -609,6 +631,7 @@ test("case actions apply the shared check order against real Supabase", async (t
         );
         assert.equal(stale.error.code, "VT003");
         await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
+        assert.equal((await verify()).error.code, "VT001");
         // At the old revision the same attempt still conflicts first.
         const old = await f.preparer.rpc(
           "vitally_apply_action",
@@ -834,11 +857,11 @@ test("installed entry points deny anonymous callers and serve members", async (t
             "select p.proname||'('||array_to_string(array(select format_type(t,null) from unnest(p.proargtypes) t),',')||')' as signature,p.proname as name,has_function_privilege('anon',p.oid,'EXECUTE') as anon,has_function_privilege('authenticated',p.oid,'EXECUTE') as browser from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'vitally\\_%' order by p.proname",
           )
         ).rows;
+        // One order for both: the database's puts "(" before "_".
+        const byName = (a, b) => a.localeCompare(b);
         assert.deepEqual(
-          installed.map((row) => row.signature),
-          [...RPC_SIGNATURES]
-            .map((entry) => entry.signature)
-            .sort((a, b) => a.localeCompare(b)),
+          installed.map((row) => row.signature).sort(byName),
+          RPC_SIGNATURES.map((entry) => entry.signature).sort(byName),
         );
         for (const row of installed) {
           assert.equal(row.anon, false, `${row.name} anon EXECUTE`);

@@ -24,7 +24,8 @@ import { defaultTaxYear } from "./tax-year.mjs";
 import { canLabelCase, canManageLabels, labelNameTaken, LABEL_COLORS } from "./case-labels.mjs";
 import { formatAnswer, sendable } from "./intake-form.mjs";
 import { clearFilters, filterMenu, menu } from "./menu.mjs";
-import { caseLink, nameMatches } from "./case-names.mjs";
+import { caseLink, caseText, nameMatches } from "./case-names.mjs";
+import { FINISHED_READ_ONLY } from "./case-visibility.mjs";
 import { exitFormSource, exitFormNote } from "./exit-form-source.mjs";
 import { cardsFor, CARD_SUBSTEPS } from "./document-cards.mjs";
 import { serverAnswersV2, variantOf } from "./intake-views.mjs";
@@ -42,6 +43,8 @@ import {
   stageBadge,
   formatTime,
   relativeDay,
+  waitingDays,
+  waitingSaid,
   formatClientNumber,
   languageCell,
   loadingLine,
@@ -80,7 +83,7 @@ import {
 } from "./questionnaires.mjs";
 import { nyToday } from "./volunteer-schedule.mjs";
 import { demoFillButton } from "./demo-fill.mjs";
-import { dialogLocked, rolesChangedLine } from "./role-gates.mjs";
+import { dialogLocked, noSubmitLine, rolesChangedLine } from "./role-gates.mjs";
 import {
   CONTACT_DIRECTIONS,
   CONTACT_WITH,
@@ -92,6 +95,7 @@ import {
   contactTime,
   contactSummary,
   nyLocalInput,
+  contactFormKey,
   nowInput,
 } from "./contact-log.mjs";
 
@@ -227,7 +231,8 @@ const TAXSLAYER_NOTE =
  * once, before any renderer sees the record.
  *
  * An id with no matching person becomes "Unknown person" rather than an id on
- * screen. Sections the record does not carry (a board row has no follow-ups or
+ * screen. A waiting record has no ids: it keeps the preparer's name it came
+ * with. Sections the record does not carry (a board row has no follow-ups or
  * reviews) are not invented; only the names are added.
  *
  * @param {object} caseRecord a Case from the store
@@ -240,7 +245,7 @@ export function decorateStaffCase(caseRecord, people = []) {
     id ? (roster.find((person) => person?.id === id)?.name ?? UNKNOWN_PERSON) : null;
   const decorated = {
     ...caseRecord,
-    preparerName: nameOf(caseRecord.preparerId),
+    preparerName: caseRecord.waitingOnly ? (caseRecord.preparerName ?? null) : nameOf(caseRecord.preparerId),
     reviewerName: nameOf(caseRecord.reviewerId),
     lastRemindedByName: nameOf(caseRecord.lastRemindedByPersonId),
     participantNames: (caseRecord.participants ?? []).map(
@@ -322,6 +327,10 @@ const CARDS_NOT_MARKED =
 
 export const CORRECTIONS_READ_ONLY =
   "The preparer is making corrections. You can read this case; it comes back to you when they finish.";
+
+// Why someone may only read a case (`readsOnly`): the corrections, or the end.
+const readOnlyReason = (record) =>
+  record?.stage === "corrections_required" ? CORRECTIONS_READ_ONLY : FINISHED_READ_ONLY;
 
 const allowed = { allowed: true, reason: "" };
 const refused = (reason) => ({ allowed: false, reason });
@@ -421,11 +430,12 @@ export function staffEligibility(caseRecord, person) {
 
   // Contact details and materials follow the database's works_on_case: office
   // staff on any case, a volunteer only as its preparer or reviewer, and that
-  // reviewer not while the preparer makes corrections (076). They still see them.
+  // reviewer not while the preparer makes corrections (076), and neither once the
+  // case is finished (078). They still see them.
   const seesContact = canSeeContact(record, person);
   const reading = readsOnly(record, person);
   const editRight = (refusal) =>
-    canEditCase(record, person) ? allowed : refused(reading ? CORRECTIONS_READ_ONLY : refusal);
+    canEditCase(record, person) ? allowed : refused(reading ? readOnlyReason(record) : refusal);
   const editContact = () => editRight(CONTACT_NOT_SHOWN);
   const recordMaterials = () => editRight(MATERIALS_NOT_RECORDED);
 
@@ -538,7 +548,8 @@ const inLanguageAndService = (record, chosen) =>
 // exactly and only in the current season once the workspace has told us which
 // that is (part 7 adds season changes). Anything else is a name. It is looked
 // for in the Application ID too, unless it is only a few letters: those would
-// turn up by chance in other cases' IDs.
+// turn up by chance in other cases' IDs. A case that only waits for this person
+// is always of the current season, and doesn't carry it.
 const CLIENT_NUMBER_QUERY = /^#?(\d+)$/;
 const ID_QUERY = /^(?=.*[a-z\d])(?:.*[\d-]|.{4})/i;
 export function matchesBoardSearch(record, search, currentSeason = null) {
@@ -547,7 +558,7 @@ export function matchesBoardSearch(record, search, currentSeason = null) {
   if (number)
     return (
       record?.clientNumber === Number(number[1]) &&
-      (currentSeason == null || record?.season === currentSeason)
+      (currentSeason == null || record?.waitingOnly === true || record?.season === currentSeason)
     );
   return (
     nameMatches(record?.answers, query) ||
@@ -611,20 +622,21 @@ const EMPTY_TAB = Object.freeze({
   preparation: "Nothing is waiting for preparation.",
   review: "Nothing is waiting for review.",
 });
+// On a volunteer's own board, others' cases may well be waiting there.
+const EMPTY_OWN_TAB = Object.freeze({
+  ...EMPTY_TAB,
+  preparation: "None of your cases are in preparation.",
+  review: "None of your cases are in review.",
+});
 
 // A tab is a filter button: the same hook as every other board choice, with
-// its count inside so a screen reader hears both. "Waiting for" is apart: a
-// phone clips it, so the tab reads "Preparation" and is still named in full.
-const tabName = (label) =>
-  label.startsWith("Waiting for ")
-    ? `<span class="tab-label"><span class="tab-lead">Waiting for </span><span class="tab-name">${esc(label.slice("Waiting for ".length))}</span></span>`
-    : esc(label);
+// its count inside so a screen reader hears both.
 function boardTabs(chosen, counts) {
   return `<div class="board-tabs" role="group" aria-label="Board tab">${BOARD_TABS.map(
     ([value, label]) => {
       const on = !chosen.search && chosen.status === value;
       return button(
-        `${tabName(label)} <span class="tab-count">${esc(counts[value])}</span>`,
+        `${esc(label)} <span class="tab-count">${esc(counts[value])}</span>`,
         "set-board-filter",
         on ? "tab selected" : "tab",
         `data-filter="status" data-value="${value}" aria-pressed="${on}"`,
@@ -639,9 +651,12 @@ function searchForm(chosen, ui = {}) {
   return `<form id="board-search-form" class="board-search" role="search"><label class="sr-only" for="field-board-search">Find a case by name, client # or Application ID</label><input id="field-board-search" name="boardSearch" type="search" value="${esc(value)}" placeholder="Name, client # or Application ID" autocomplete="off"><button id="board-search-submit" type="submit" aria-label="Find">${icon("search")}</button></form>`;
 }
 
+// A waiting record names its preparer without an id.
 const who = (id, name, personId) =>
   !id
-    ? `<span class="unassigned">Unassigned</span>`
+    ? name
+      ? esc(name)
+      : `<span class="unassigned">Unassigned</span>`
     : id === personId
       ? `<strong class="you">You</strong>`
       : esc(name ?? UNKNOWN_PERSON);
@@ -658,7 +673,9 @@ export const rowLabels = (record) =>
 const isUnclaimed = (record) => phaseTab(record) === "available";
 
 // The Updated cell: the day under its column, "Updated today" in a compact row.
+// A case that waits for this volunteer says how long it has waited instead.
 export function updatedCell(record, now) {
+  if (record.waitingOnly || record.waitsForMe) return esc(waitingSaid(waitingDays(record.waitingSince, now)));
   if (!record.updatedAt) return "No updates yet";
   const day = relativeDay(record.updatedAt, now);
   const said = /^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day;
@@ -669,48 +686,70 @@ function boardRow(record, person, ui, phones) {
   const rights = staffEligibility(record, person);
   const busy = ui.busy ? "disabled" : "";
   const id = esc(record.id);
+  // A case that only waits for this person is claimed from the row, at the
+  // revision the row shows, and can't be opened (limit-case-visibility, D5).
+  const waiting = record.waitingOnly === true;
+  const target = `data-case-id="${id}"${waiting ? ` data-revision="${esc(record.revision)}"` : ""} ${busy}`;
   const actions = [];
   if (rights.claimPreparation.allowed)
-    actions.push(caseButton(`${icon("play")} Claim`, "CLAIM_PREPARATION", "primary", `data-case-id="${id}" ${busy}`));
+    actions.push(caseButton(`${icon("play")} Claim`, "CLAIM_PREPARATION", "primary", target));
   else if (record?.stage === "preparation_ready") actions.push(explain(rights.claimPreparation));
   if (rights.claimReview.allowed)
-    actions.push(caseButton(`${icon("check")} Claim review`, "CLAIM_REVIEW", "primary", `data-case-id="${id}" ${busy}`));
+    actions.push(caseButton(`${icon("check")} Claim review`, "CLAIM_REVIEW", "primary", target));
   else if (record?.stage === "review_ready") actions.push(explain(rights.claimReview));
-  if (!rights.claimPreparation.allowed && !rights.claimReview.allowed)
+  if (!waiting && !rights.claimPreparation.allowed && !rights.claimReview.allowed)
     actions.push(button("Open", "open-case", "secondary", `data-case-id="${id}" id="board-open-${id}"`));
   const own = mine(record, person?.id);
   // The case-* classes and data-labels let a narrow list show the row as a few short lines.
-  return `<tr class="board-row case-row${own ? " own" : ""}"><th scope="row" class="board-client case-client"><span class="board-name">${caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell case-field" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field${longWord(record.preparerName)}" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer case-field${longWord(record.reviewerName)}" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions case-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
+  return `<tr class="board-row case-row${own ? " own" : ""}"><th scope="row" class="board-client case-client"><span class="board-name">${waiting ? caseText(record) : caseLink(record)}</span>${rowLabels(record)}</th><td class="board-stage case-field">${stageBadge(record.stage, "en", { record })}</td>${when(phones, `<td class="board-phone-cell case-field" data-label="Phone">${isUnclaimed(record) ? "—" : listPhone(record, person, "board-phone")}</td>`)}<td class="board-language case-meta" data-label="Language">${languageCell(languageSummary(clientLanguages(record?.answers)))}</td><td class="board-service case-meta" data-label="Service">${esc(serviceLabel(record?.answers?.service) || "—")}</td><td class="board-preparer case-field${longWord(record.preparerName)}" data-label="Preparer">${who(record.preparerId, record.preparerName, person?.id)}</td><td class="board-reviewer case-field${longWord(record.reviewerName)}" data-label="Reviewer">${who(record.reviewerId, record.reviewerName, person?.id)}</td><td class="board-updated case-meta" data-label="Updated">${updatedCell(record, ui.now ?? Date.now())}</td><td class="board-actions case-actions"><div class="board-row-actions">${actions.join("")}</div></td></tr>`;
 }
 
 // Your own rows first, otherwise in the order the store returned them.
 const yoursFirst = (records, personId) =>
   [...records].sort((a, b) => Number(mine(b, personId)) - Number(mine(a, personId)));
 
+/** The Work board page of someone who works on no case (a Greeter). */
+export const renderNoBoard = () =>
+  `<section class="panel" aria-label="Cases">${emptyState({
+    icon: "folder",
+    text: esc("You don't work on client cases in ViTally, so none are listed here. Your schedule and updates are in the menu."),
+  })}</section>`;
+
 /**
  * The volunteer work board: three tabs (spec 2026-09-28, section 5), a search
  * that reaches every stage, and one table of the cases the choices leave.
  *
+ * `ownOnly` is for a person who doesn't see every case (limit-case-visibility):
+ * their tabs hold the cases they prepare or review and the ones waiting for
+ * them, so Whose cases has nothing to choose. A case they only help with is
+ * there while it waits for them too (`waitsForMe`); the search always finds it.
+ *
  * @param {object[]} cases  decorated Cases (see `decorateStaffCase`)
  * @param {object[]} people `listPeople()`, used to resolve `ui.personId`
- * @param {object}   ui     `{person|personId, filters, openMenu, busy, now, searchDraft}`
+ * @param {object}   ui     `{person|personId, ownOnly, filters, openMenu, busy, now, searchDraft}`
  */
-export function renderStaffBoard(cases = [], people = [], ui = {}) {
+export function renderStaffBoard(records = [], people = [], ui = {}) {
   if (ui.list === "loading" || ui.list === "failed")
     return `<section class="panel staff-board" aria-label="Cases">${
       ui.list === "loading" ? loadingLine("Loading cases…") : unloadedLine("The cases couldn't load.")
     }</section>`;
   const roster = Array.isArray(people) ? people : [];
   const person = ui.person ?? roster.find((entry) => entry?.id === ui.personId) ?? null;
-  const chosen = boardFilters(ui.filters);
+  const ownOnly = ui.ownOnly === true;
+  // A Mine kept from the whole board would hide what waits for a reviewer.
+  const chosen = boardFilters(ownOnly ? { ...ui.filters, assignment: "anyone" } : ui.filters);
+  const listed = ownOnly
+    ? records.filter((record) => record.waitingOnly || record.waitsForMe || mine(record, person?.id ?? ui.personId))
+    : records;
+  const cases = chosen.search ? records : listed;
   const shown = yoursFirst(filterCases(cases, chosen, person, ui.currentSeason ?? null), person?.id ?? null);
-  const counts = boardCounts(cases, chosen, person, ui.currentSeason ?? null);
+  const counts = boardCounts(listed, chosen, person, ui.currentSeason ?? null);
   const total = cases.length;
   const languageOn = chosen.language !== "all";
   const serviceOn = chosen.service !== "all";
   const narrowed = languageOn || serviceOn;
   // Everyone / Mine narrows only the two waiting tabs, so it shows only there.
-  const scoped = !chosen.search && chosen.status !== "available";
+  const scoped = !ownOnly && !chosen.search && chosen.status !== "available";
   // Each choice counts the rows the list would have with it: the tab or the
   // search, and the other filters, as they are.
   const boardMenu = (key, name, options, more = {}) =>
@@ -740,7 +779,7 @@ export function renderStaffBoard(cases = [], people = [], ui = {}) {
       ? "Nothing on this tab matches these filters."
       : scoped && chosen.assignment === "mine"
         ? `Nothing of yours is ${chosen.status === "preparation" ? "waiting for preparation" : "waiting for review"}.`
-        : EMPTY_TAB[chosen.status];
+        : (ownOnly ? EMPTY_OWN_TAB : EMPTY_TAB)[chosen.status];
   // The Unclaimed tab has no Phone column; search results do, for the claimed ones.
   const phones = Boolean(chosen.search) || chosen.status !== "available";
   const body = shown.length
@@ -768,7 +807,11 @@ export function renderStaffBoard(cases = [], people = [], ui = {}) {
   )}</div>${when(
     !person,
     `<p class="staff-reason" role="note">${icon("user")} ${esc(NO_LINKED_VOLUNTEER)} Until then this board is read-only.</p>`,
-  )}${body}<p class="field-note board-note">Names are shown so you can recognize returning clients. Submitted, approved and closed cases are not on these tabs; find one by name, client number or Application ID. Phone numbers stay masked: on cases you work on, select a number to see it.</p></section>`;
+  )}${body}<p class="field-note board-note">Names are shown so you can recognize returning clients. ${
+    ownOnly
+      ? "To find a finished case, search by name or client number."
+      : "Submitted, approved and closed cases are not on these tabs; find one by name, client number or Application ID."
+  } Phone numbers stay masked: on cases you work on, select a number to see it.</p></section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1309,7 +1352,7 @@ export function contactCard(record, rights, ui = {}) {
     shown("best_contact_time", contact.bestContactTime),
   )}${detailRow("Note", shown("best_contact_note", contact.bestContactNote))}${when(
     rights.readsOnly,
-    explain({ reason: CORRECTIONS_READ_ONLY }),
+    explain({ reason: readOnlyReason(record) }),
   )}${when(
     canEdit && !open,
     button("Edit best time", "toggle-edit-contact", "secondary", 'aria-expanded="false"'),
@@ -1680,6 +1723,10 @@ function preparationBlockers(record) {
   return blockers;
 }
 
+/** For the preparer and the reviewer of a finished case: they may only read it. */
+export const finishedNote = (record, rights) =>
+  when(rights.readsOnly && record.stage !== "corrections_required", explain({ reason: FINISHED_READ_ONLY }));
+
 /**
  * The one thing to do next on this case, for the persona this window acts as,
  * built from the same eligibility rules the database enforces. When there is
@@ -1796,7 +1843,7 @@ export function nextStep(record, rights, ui = {}) {
       break;
     }
     default:
-      body = "";
+      body = finishedNote(record, rights);
   }
   return `<section class="panel next-step" aria-labelledby="next-step-title"><div class="section-head"><h2 id="next-step-title" tabindex="-1">Your next step</h2></div><p class="next-step-waiting">${esc(
     returnedToSigning(record) ? RETURNED_TO_SIGNING_WORK : stageWork(record.stage).work,
@@ -2189,6 +2236,9 @@ function reviewPart(record) {
  * role="alert" and is tied to the textarea with aria-describedby. With the
  * dialog open it is the only copy, so it carries the banner's controls: Try
  * again (when the press can be re-sent) and Dismiss.
+ *
+ * The office can close the case while this is open: the text stays, and the
+ * reason stands in the button's place.
  */
 export function correctionsDialogBody(state = {}) {
   const refused = state.error
@@ -2199,6 +2249,7 @@ export function correctionsDialogBody(state = {}) {
         button("Try again", "retry-action", "secondary"),
       )}${button("Dismiss", "dismiss-error", "text")}</div></div></div>`
     : "";
+  const finished = ["accepted", "closed"].includes(state.savedCase?.stage);
   return confirmBody({
     before: refused,
     lead: "Tell the preparer what to correct in TaxSlayer. The client never sees these words.",
@@ -2211,7 +2262,7 @@ export function correctionsDialogBody(state = {}) {
         "corrections",
       ),
     },
-    confirm: dialogLocked(state) ? rolesChangedLine() : caseSubmit(
+    confirm: dialogLocked(state) ? rolesChangedLine() : finished ? noSubmitLine(FINISHED_READ_ONLY) : caseSubmit(
       `${icon("back")} Send back for corrections`,
       "REQUEST_CORRECTIONS",
       "primary full",
@@ -2278,9 +2329,12 @@ function contactSelect(label, name, options, chosen, scope) {
     .join("")}</select></label>`;
 }
 
+/** What every field of a listed client's drawer is named after. */
+export const chaseScope = (record) => `chase-${record?.id ?? ""}`;
+
 /**
  * The only Log contact form (design D8), in the Contacts tab, inside each open
- * task on the case page's Follow-up tab, and in the office drawer. Given
+ * task on the case page's Follow-up tab, and in the office drawers. Given
  * `contact`, the same form edits that entry, prefilled. Field ids are scoped
  * per form, so a draft survives a redraw and two forms never share an id.
  * Both outcome dropdowns are drawn, each in its own fieldset; the one the
@@ -2299,11 +2353,11 @@ export function logContactForm(
   { followupId = null, contact = null, purpose = null } = {},
 ) {
   const view = ui ?? {};
-  const scope = contact
-    ? `contact-edit-${contact.id}`
-    : followupId
-      ? `contact-task-${followupId}`
-      : "contact-new";
+  // A client's drawer can be open over any page, and the next client's after
+  // it, so its fields are named after the client as well.
+  const scope = `${record?.chasing ? `${chaseScope(record)}-` : ""}${
+    contact ? `contact-edit-${contact.id}` : followupId ? `contact-task-${followupId}` : "contact-new"
+  }`;
   const direction = contact?.direction ?? "outgoing";
   const method = contact?.method ?? "phone";
   const shown = outcomeGroup(method, direction);
@@ -2321,7 +2375,9 @@ export function logContactForm(
     followupId ? ` data-followup-id="${esc(followupId)}"` : ""
   }${contact ? ` data-contact-id="${esc(contact.id)}" aria-label="Edit this contact"` : ""}`;
   const heading = contact ? "" : followupId ? "<h4>Log contact</h4>" : "<h3>Log contact</h3>";
-  const time = contact ? nyLocalInput(contact.contactedAt) : nowInput(view.now ?? Date.now());
+  // Now, or what it was sent with while nobody knows whether that landed.
+  const sentTime = view.sentContactTimes?.[contactFormKey({ caseId: record?.id, followupId })];
+  const time = contact ? nyLocalInput(contact.contactedAt) : nowInput(sentTime ?? view.now ?? Date.now());
   const nameId = fieldId("otherName", scope);
   // An id, so the keyboard finds the button again after the redraw a press makes.
   const submitId = fieldId("submit", scope);
@@ -2373,9 +2429,10 @@ export function logContactForm(
 
 // One entry in the Contacts tab: its line, Copy, Edit for the logger or an
 // admin, "edited", its task, and its earlier versions, read-only. The case's
-// reviewer has no Edit during corrections (076). The edit form is drawn only
-// for a persona who may edit, so a persona chosen while somebody else's form
-// was open never sees it (Review Focus 3).
+// reviewer has no Edit during corrections (076), nor has anyone who only reads a
+// finished case (078). The edit form is drawn only for a persona who may edit, so
+// a persona chosen while somebody else's form was open never sees it (Review
+// Focus 3).
 function contactItem(record, contact, person, view) {
   const id = esc(contact?.id ?? "");
   const editable = mayEditContact(contact, person) && !readsOnly(record, person);
@@ -2431,7 +2488,7 @@ export function contactsPanel(record, person, ui = {}) {
     !person
       ? explain({ allowed: false, reason: NO_LINKED_VOLUNTEER })
       : readsOnly(record, person)
-        ? explain({ allowed: false, reason: CORRECTIONS_READ_ONLY })
+        ? explain({ allowed: false, reason: readOnlyReason(record) })
         : logContactForm(record, person, view)
   }${
     contacts.length

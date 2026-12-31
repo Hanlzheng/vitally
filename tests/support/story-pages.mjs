@@ -524,10 +524,11 @@ export const caseActionCount = (page, type, attributes = "") =>
 const STALE_REVISION = /Someone else (changed|updated) this/;
 
 // Every sentence the application uses to refuse a workflow action, from
-// `src/errors.mjs`'s one message per domain code plus the controller's two
-// re-wordings of a conflict. A notice matching none of these is a confirmation.
+// `src/errors.mjs`'s one message per domain code plus the controller's
+// re-wordings: two of a conflict, and what a volunteer is told about a case that
+// is no longer theirs (`src/case-visibility.mjs`). A notice matching none of these is a confirmation.
 export const REFUSAL_NOTICE =
-  /Someone else (changed|updated) this|not available right now|do not have access to this step|no longer available|different volunteer has to review|not qualified for this step|check the information and try again|cannot reach the server/;
+  /Someone else (changed|updated) this|not available right now|do not have access to this step|no longer available|different volunteer has to review|not qualified for this step|check the information and try again|cannot reach the server|may have taken this case|can't open this case any more|may not be waiting for documents any more/;
 
 // The facts a workflow interaction is expected to produce, as predicates the
 // page evaluates for itself.
@@ -1108,18 +1109,62 @@ export async function readBoardTotals(page) {
     : { shown: null, total: null, text };
 }
 
-/** Search the volunteer board for one Application ID and wait for its row. */
-export async function findOnBoard(page, reference) {
+// Type into the work board's search and press its button.
+async function searchBoard(page, text) {
   await waitForQuiet(page);
-  await page.locator("#field-board-search").fill(reference, { timeout: CLICK_MS });
+  await page.locator("#field-board-search").fill(text, { timeout: CLICK_MS });
   const submit = '#board-search-form button[type="submit"]';
   await pressControl(page, page.locator(submit), { selector: submit, what: "the board search" });
+}
+
+/** Search the volunteer board for one Application ID and wait for its row. */
+export async function findOnBoard(page, reference) {
+  await searchBoard(page, reference);
   await waitFor(
     page,
     `${reference} to be found on the board`,
     (wanted) =>
       [...document.querySelectorAll("button.board-reference")].some((button) => button.dataset.reference === wanted),
     reference,
+    ARRIVAL_MS,
+  );
+}
+
+/**
+ * The row of a case that only waits for this person (limit-case-visibility):
+ * it has no Application ID and no way in, so it is known by its Claim button.
+ */
+export const waitingRow = (page, caseId) =>
+  page.locator("tr.board-row").filter({ has: page.locator(`[data-case-action][data-case-id="${caseId}"]`) });
+
+/** Search the board for a waiting case by its client number, and wait for its row. */
+export async function findWaiting(page, caseId, clientNumber) {
+  await searchBoard(page, String(clientNumber));
+  await waitFor(
+    page,
+    `client ${clientNumber}'s waiting case to be found on the board`,
+    ([id, typed]) =>
+      document.querySelector(".staff-board h2")?.textContent.trim() === "Search results" &&
+      document.querySelector("#field-board-search")?.value === typed &&
+      [...document.querySelectorAll("tr.board-row")].some(
+        (row) => row.querySelector(`[data-case-action][data-case-id="${id}"]`) && !row.querySelector("[data-reference], [data-action='open-case']"),
+      ),
+    [caseId, String(clientNumber)],
+    ARRIVAL_MS,
+  );
+}
+
+/** Search the board for something that must not be there, and wait for the empty result. */
+export async function findNothingOnBoard(page, text) {
+  await searchBoard(page, text);
+  await waitFor(
+    page,
+    `the board to find no case for ${text}`,
+    (typed) =>
+      /Showing 0 of \d+/.test(document.querySelector(".staff-board .board-head")?.textContent ?? "") &&
+      (document.querySelector(".staff-board")?.textContent ?? "").includes(`No case matches “${typed}”`) &&
+      !document.querySelector("tr.board-row"),
+    text,
     ARRIVAL_MS,
   );
 }

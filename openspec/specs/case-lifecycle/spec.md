@@ -264,10 +264,10 @@ Earlier steps SHALL be done, the case's step current, and later steps not starte
 ### Requirement: The lists and the case page show every stage
 **The work board** SHALL keep its three tabs:
 - **Unclaimed:** Pending intake / filing with no preparer.
-- **Waiting for preparation:** Filing in progress and Corrections in progress.
-- **Waiting for review:** Pending review and Review in progress.
+- **Preparation:** Filing in progress and Corrections in progress.
+- **Review:** Pending review and Review in progress.
 
-Its search SHALL reach a case in any stage.
+The tabs SHALL have these names at every width. Preparation holds cases a volunteer has claimed, so its name SHALL NOT say that they wait. Its search SHALL reach a case in any stage.
 
 **All cases** (the case pool) SHALL have one stage menu. It SHALL list All cases and then these phases, in this order, each with its stages indented under it and every entry with its count: Intake (Draft, Request sent, Screening in progress), Unclaimed, Waiting for preparation, Waiting for review, Waiting on client (Waiting for documents, Ready to exit), Filing (Ready to e-file, E-filed), Needs attention (Hold, Rejected), Done (Accepted), and Closed. A phase with one stage SHALL be listed once. While Closed is chosen, All cases SHALL have a reason filter: Any reason, each of the six reasons, and No reason (cases closed before reasons existed). The pool, Follow-ups and the case page SHALL show E-filed and Accepted by their staff name for the case's filing method.
 
@@ -375,6 +375,10 @@ The amber (3 days) and red (5 days) colouring SHALL apply to a Waiting for docum
 #### Scenario: Rejected and Corrections in progress are unchanged
 - **WHEN** a staff member opens a case at Rejected, and another at Corrections in progress
 - **THEN** the first bar shows Rejected on the E-filed step and the second shows Corrections in progress on the Filing in progress step, each as the current step with the steps before it done
+
+#### Scenario: The board's tab names
+- **WHEN** a volunteer opens the work board on a desktop, and a listed case is at Filing in progress
+- **THEN** the tabs read "Unclaimed", "Preparation" and "Review", and the case is under Preparation
 
 ### Requirement: Clients are told at each new step
 The client's status panel SHALL show the message for their case's stage, in their language:

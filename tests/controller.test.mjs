@@ -13,9 +13,11 @@ import { newMemberId, renderQuestion, reviewAlerts, valuesFromControls, withhold
 import { fictionalAnswers, fillBlankAnswers, makeSampleAnswers } from "../src/sample-data.mjs";
 import { cardsFor } from "../src/document-cards.mjs";
 import { emptyUpdateForm } from "../src/posted-updates.mjs";
+import { CASE_LOST, CHASE_LOST, CLAIM_LOST } from "../src/case-visibility.mjs";
 import { scheduleSettingsFromForm } from "../src/season-settings-views.mjs";
 import { CONSENT_14446 } from "./support/consent-14446.mjs";
 import { drawnFormData } from "./support/drawn-form.mjs";
+import { contactEntryFromForm, contactFormKey } from "../src/contact-log.mjs";
 import { addDays, isoWeekday, weekDates } from "../src/volunteer-schedule.mjs";
 
 // Doubles, not mocks: every test asserts the envelopes that reach the store and
@@ -125,9 +127,43 @@ function fakeStore({
       store.hourReads += 1;
       return { weekStart: "2026-11-09", weekEnd: "2026-11-15", hours: store.hourRows.map((row) => ({ ...row })) };
     },
-    async listCases() {
+    // Who each staff list was read for (change limit-case-visibility).
+    listedFor: [],
+    async listCases(options) {
       store.calls.push("listCases");
+      store.listedFor.push(options?.person?.personId ?? null);
       return [...records.values()];
+    },
+    // What a person who doesn't see every case is answered beside their own.
+    waiting: [],
+    owing: [],
+    openHelp: [],
+    async listWaiting() {
+      store.calls.push("listWaiting");
+      return store.waiting.map((entry) => ({ ...entry }));
+    },
+    async listDocumentsWaiting() {
+      store.calls.push("listDocumentsWaiting");
+      return store.owing.map((entry) => ({ ...entry }));
+    },
+    async listOpenHelp() {
+      store.calls.push("listOpenHelp");
+      return store.openHelp.map((entry) => ({ ...entry }));
+    },
+    // Find a client, and one client's documents by case id.
+    found: { clients: [], more: false },
+    searches: [],
+    async findClient(name) {
+      store.calls.push("findClient");
+      store.searches.push(name);
+      return structuredClone(store.found);
+    },
+    documents: {},
+    async clientDocuments(caseId) {
+      store.calls.push(`clientDocuments:${caseId}`);
+      const found = store.documents[caseId];
+      if (!found) throw Object.assign(new Error("gone"), { code: "NOT_FOUND" });
+      return structuredClone(found);
     },
     labels: [],
     // Label saves keep a receipt per action id, as vitally_save_label does: a
@@ -9095,7 +9131,12 @@ test("a refreshed clearance with narrower capabilities narrows the person's own 
   const byId = Object.fromEntries(controller.getState().people.map((person) => [person.id, person]));
   assert.deepEqual(byId["person-riley"].capabilities, ["prepare"]);
   assert.deepEqual(byId["person-sam"].capabilities, ["admin", "followup"]);
-  assert.equal(store.calls.filter((entry) => entry === "listCases").length, caseReads, "still cleared: no reload");
+  assert.equal(
+    store.calls.filter((entry) => entry === "listCases").length,
+    caseReads + 1,
+    "which cases they see follows what they may do (limit-case-visibility)",
+  );
+  assert.ok(!store.calls.slice(store.calls.lastIndexOf("getClearance")).includes("getWorkspace"), "still cleared: nothing else is loaded again");
   controller.stop();
 });
 
@@ -9146,12 +9187,18 @@ const losingAdmin = async (setup = async () => {}) => {
   });
   const built = build({ store });
   await built.controller.start();
-  await setup(built.controller);
+  await setup(built.controller, store);
+  const focused = built.renders.focus.filter(Boolean).length;
   store.nextClearance = { ...RILEY_CLEARED, capabilities: ["prepare"], isAdmin: true };
   const lists = store.calls.filter((entry) => entry.startsWith("list")).length;
   await built.controller.checkClearance();
-  assert.equal(store.calls.filter((entry) => entry.startsWith("list")).length, lists, "no list reload");
-  return { ...built, store };
+  // Without Admin they see their own cases only, so those lists are read again,
+  // once (limit-case-visibility); nothing else is.
+  assert.deepEqual(
+    store.calls.filter((entry) => entry.startsWith("list")).slice(lists),
+    ["listCases", "listWaiting", "listLabels", "listAssistance"],
+  );
+  return { ...built, store, focused };
 };
 
 test("losing Admin on Follow-ups keeps the screen, now the Work board", async () => {
@@ -9164,22 +9211,86 @@ test("losing Admin on Follow-ups keeps the screen, now the Work board", async ()
 });
 
 test("losing Admin on All cases moves to the Work board, and regaining Admin does not move back", async () => {
-  const { controller, store, renders } = await losingAdmin((c) => c.navigate("office-cases"));
+  const { controller, store, renders, focused } = await losingAdmin((c) => c.navigate("office-cases"));
   assert.equal(controller.getState().screen, "staff");
-  assert.equal(renders.focus.at(-1), true);
+  assert.equal(renders.focus.filter(Boolean).length, focused + 1, "the move takes the keyboard, once");
   store.nextClearance = { ...RILEY_CLEARED };
   await controller.checkClearance();
   assert.equal(controller.getState().screen, "staff");
   controller.stop();
 });
 
-test("losing Admin on an office case page keeps the case", async () => {
-  const { controller } = await losingAdmin((c) => c.selectCase("case-a"));
+test("losing Admin on the office page of a case they prepare keeps the case", async () => {
+  const { controller } = await losingAdmin((c, store) => {
+    store.records.set("case-a", { ...SETUP_CASE, preparerId: "person-riley", participants: ["person-riley"] });
+    return c.selectCase("case-a");
+  });
   const state = controller.getState();
+  assert.equal(state.error, null);
   assert.equal(state.screen, "staff-case");
   assert.equal(state.selectedCaseId, "case-a");
   assert.match(staffScreen(state), /id="case-back"[^]*?Work board<\/button>/);
   controller.stop();
+});
+
+// What someone without Admin is answered: another volunteer's case is not theirs.
+const othersCase = (store) => {
+  store.records.set("case-a", { ...SETUP_CASE, preparerId: "person-other", participants: ["person-other"], answers: { tp_last_name: "Ortiz" } });
+  return () => store.records.delete("case-a");
+};
+
+test("losing Admin on someone else's case closes its page and says why", async () => {
+  const { controller } = await losingAdmin(async (c, store) => {
+    const lost = othersCase(store);
+    await c.selectCase("case-a");
+    lost();
+  });
+  const state = controller.getState();
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error.message, CASE_LOST);
+  assert.equal(state.selectedCaseId, null);
+  assert.equal(state.savedCase, null);
+  assert.deepEqual(state.cases, []);
+  assert.doesNotMatch(JSON.stringify(state), /Ortiz|VT-AAAA/);
+  controller.stop();
+});
+
+test("losing Admin with a dialog open for someone else's case closes the dialog", async () => {
+  const theirs = (assigneeId) => ({ id: "help-9", caseId: "case-a", title: "Help", status: "assigned", assigneeId, revision: 2 });
+  for (const [name, context] of [["assign", { caseId: "case-a", slot: "preparer" }], ["resolve-help", { itemId: "help-9" }]]) {
+    let losses;
+    const { controller } = await losingAdmin(async (c, store) => {
+      store.items.set("help-9", theirs("person-other"));
+      const lost = othersCase(store);
+      await c.refresh();
+      c.openDialog(name, context);
+      losses = c.getState().accessLosses;
+      lost();
+      store.items.delete("help-9");
+    });
+    const state = controller.getState();
+    assert.equal(state.dialog, null, name);
+    assert.equal(state.dialogContext, null, name);
+    assert.equal(state.error.message, CASE_LOST, name);
+    assert.equal(state.accessLosses, losses + 1, "what was typed in it goes too");
+    controller.stop();
+  }
+  // One for a case they prepare or help with, or for no case, stays.
+  for (const [name, context, change] of [
+    ["assign", { caseId: "case-a", slot: "preparer" }, (store) => store.records.set("case-a", { ...SETUP_CASE, preparerId: "person-riley" })],
+    ["assign", { caseId: "case-a", slot: "preparer" }, (store) => store.items.set("help-9", theirs("person-riley"))],
+    ["resolve-help", { itemId: "help-9" }, (store) => store.items.set("help-9", theirs("person-riley"))],
+    ["help", null, () => {}],
+  ]) {
+    const { controller } = await losingAdmin(async (c, store) => {
+      change(store);
+      await c.refresh();
+      c.openDialog(name, context);
+    });
+    assert.equal(controller.getState().dialog, name);
+    assert.equal(controller.getState().error, null);
+    controller.stop();
+  }
 });
 
 test("losing Admin on Add a case keeps the page and its answers", async () => {
@@ -10427,6 +10538,19 @@ test("a Realtime contact log change re-reads the case list, so a logged contact 
   const listed = controller.getState().cases.find((record) => record.id === "case-w2");
   assert.equal(listed.lastContactAt, contactAt);
   assert.equal(stalled(staffScreen(controller.getState())), "0");
+  controller.stop();
+});
+
+test("a case access signal re-reads the case list once, and nothing fails", async () => {
+  const store = workloadStore();
+  const { controller } = build({ store });
+  await controller.start();
+  store.records.delete("case-w2");
+  const reads = caseListReads(store);
+  await store.handlers.onChange({ table: "case_access_signals", eventType: "INSERT", id: 41, caseId: null });
+  assert.equal(caseListReads(store), reads + 1, "the list is re-read once");
+  assert.equal(controller.getState().cases.some((record) => record.id === "case-w2"), false);
+  assert.equal(controller.getState().error, null);
   controller.stop();
 });
 
@@ -18098,3 +18222,2460 @@ for (const [name, write] of [
     assert.equal(acts.length, 1);
     controller.stop();
   });
+
+// ---------------------------------------------------------------------------
+// Each volunteer sees only their own cases (change limit-case-visibility, #162)
+// ---------------------------------------------------------------------------
+const refusedAs = (code) => Object.assign(new Error(code), { code });
+
+// A window of someone who doesn't see every case: the records are their own.
+const volunteerStore = ({ capabilities = ["prepare"], waiting = [], owing = [], openHelp = [], ...extra } = {}) =>
+  Object.assign(
+    fakeStore({
+      principal: { userId: "u-alex", workspaceId: "w1", access: "staff", personId: "person-alex" },
+      people: [{ id: "person-alex", name: "Alex Chen", capabilities }],
+      ...extra,
+    }),
+    { waiting, owing, openHelp },
+  );
+const OWN_CASE = Object.freeze({
+  id: "case-own",
+  reference: "VT-OWNN-0001",
+  clientNumber: 1041,
+  stage: "preparing",
+  revision: 4,
+  preparerId: "person-alex",
+  answers: { tp_first_name: "Lena", tp_last_name: "Ortiz" },
+  phone: "2155550111",
+});
+const WAITING_ENTRY = Object.freeze({
+  caseId: "case-wait",
+  revision: 7,
+  queue: "preparation",
+  clientNumber: 1044,
+  answers: { tp_first_name: "Wei", tp_last_name: "Chen" },
+  labelIds: [],
+  labels: [],
+  waitingSince: "2026-12-20T15:00:00Z",
+});
+const OWING_ENTRY = Object.freeze({
+  caseId: "case-owes",
+  revision: 3,
+  clientNumber: 1051,
+  answers: { tp_first_name: "Mina", tp_last_name: "Park" },
+  hasAccount: false,
+  missing: ["W-2"],
+  waitingSince: "2026-12-20T15:00:00Z",
+  contact: { phone: "2155550199", bestContactTime: [], bestContactNote: null },
+  lastContact: null,
+  myContacts: [{ id: "contact-7", revision: 2, ...CONTACT_ENTRY }],
+});
+const OPEN_HELP_ENTRY = Object.freeze({
+  id: "help-1",
+  revision: 1,
+  title: "Help with the forms",
+  language: "Spanish",
+  waitingSince: "2026-12-20T15:00:00Z",
+  clientNumber: 1051,
+  firstName: "Mina",
+  lastName: "Park",
+});
+const HELD_HELP = Object.freeze({ id: "help-2", caseId: "case-own", title: "Help", status: "assigned", assigneeId: "person-alex", revision: 2 });
+const SIGNAL = Object.freeze({ table: "case_access_signals", eventType: "INSERT", id: 1, caseId: null });
+const countOf = (store, name) => store.calls.filter((entry) => entry === name).length;
+
+// The first reply of `method` is lost after the write landed; the same action
+// id again is answered with the stored receipt.
+function loseFirstReply(store, method) {
+  const original = store[method].bind(store);
+  const receipts = new Map();
+  const seen = [];
+  let lost = false;
+  store[method] = async (request) => {
+    seen.push(request.actionId);
+    if (receipts.has(request.actionId)) return receipts.get(request.actionId);
+    receipts.set(request.actionId, await original(request));
+    if (!lost) {
+      lost = true;
+      throw refusedAs("OFFLINE");
+    }
+    return receipts.get(request.actionId);
+  };
+  return seen;
+}
+
+test("each role reads only the lists it may read", async () => {
+  const lists = ["listWaiting", "listDocumentsWaiting", "listOpenHelp"];
+  for (const [capabilities, extra, asked] of [
+    [["prepare"], {}, ["listWaiting"]],
+    [["review"], {}, ["listWaiting"]],
+    [["receive_documents"], {}, ["listDocumentsWaiting"]],
+    [["assist"], {}, ["listOpenHelp"]],
+    [["receive_documents", "assist"], {}, ["listDocumentsWaiting", "listOpenHelp"]],
+    [[], {}, []],
+    [["admin", "prepare", "receive_documents", "assist"], {}, []],
+    [["prepare", "receive_documents", "assist"], { isSiteCoordinator: true }, []],
+  ]) {
+    const store = volunteerStore({ capabilities, clearance: { cleared: true, missing: [], capabilities, isAdmin: false, ...extra } });
+    const { controller } = build({ store });
+    await controller.start();
+    assert.deepEqual(lists.filter((name) => store.calls.includes(name)), asked, JSON.stringify([capabilities, extra]));
+    assert.deepEqual([...new Set(store.listedFor)], ["person-alex"], "the list says who asks");
+    controller.stop();
+  }
+});
+
+test("a person's cases come first, then the waiting ones, and a waiting one never opens", async () => {
+  const store = volunteerStore({
+    cases: [OWN_CASE],
+    waiting: [WAITING_ENTRY, { ...WAITING_ENTRY, caseId: "case-own" }],
+  });
+  const { controller } = build({ store });
+  await controller.start();
+  const { cases } = controller.getState();
+  assert.deepEqual(cases.map((record) => [record.id, record.waitingOnly === true]), [["case-own", false], ["case-wait", true]]);
+  await controller.selectCase("case-wait");
+  assert.equal(controller.getState().screen, "staff");
+  assert.equal(controller.getState().selectedCaseId, null);
+  assert.ok(!store.calls.includes("getCase:case-wait"));
+  controller.stop();
+});
+
+test("a case the person helps with and can also claim says that it waits for them", async () => {
+  const HELPED = { ...OWN_CASE, preparerId: null, stage: "preparation_ready", revision: 9, updatedAt: "2026-12-28T15:00:00Z" };
+  const review = { ...HELPED, id: "case-review", stage: "review_ready", preparerId: "person-other" };
+  const past = { ...review, id: "case-past" };
+  const taken = { ...HELPED, id: "case-taken", stage: "preparing", preparerId: "person-other" };
+  const store = volunteerStore({
+    capabilities: ["assist", "prepare", "review"],
+    cases: [HELPED, review, past, taken],
+    assistance: ["case-own", "case-review", "case-past", "case-taken"].map((caseId, index) => ({ ...HELD_HELP, id: `help-${index + 2}`, caseId })),
+    // The server leaves out the review of a case they once prepared. The last
+    // entry was read a moment before somebody else claimed that case.
+    waiting: [
+      { ...WAITING_ENTRY, caseId: "case-own" },
+      { ...WAITING_ENTRY, caseId: "case-review", queue: "review", preparerName: "Jordan Park" },
+      { ...WAITING_ENTRY, caseId: "case-taken" },
+    ],
+  });
+  const { controller } = build({ store });
+  await controller.start();
+  const seen = () =>
+    controller.getState().cases.map((record) => [record.id, record.waitsForMe === true, record.waitingOnly === true, record.revision]);
+  assert.deepEqual(seen(), [
+    ["case-own", true, false, 9],
+    ["case-review", true, false, 9],
+    ["case-past", false, false, 9],
+    ["case-taken", false, false, 9],
+  ]);
+  assert.equal(controller.getState().cases[0].waitingSince, WAITING_ENTRY.waitingSince);
+  assert.equal(controller.getState().cases[0].helpingPersonId, "person-alex");
+  // Claim sends the revision the case has now, whatever the row was drawn with.
+  store.records.get("case-own").revision = 10;
+  await controller.runRowAction("case-own", "CLAIM_PREPARATION", {}, { revision: null });
+  assert.deepEqual([store.writes.at(-1).caseId, store.writes.at(-1).expectedRevision], ["case-own", 10]);
+  // The request resolved while the case still waits: a plain waiting row.
+  store.items.clear();
+  store.records.delete("case-review");
+  await controller.refresh();
+  assert.deepEqual(seen().find(([id]) => id === "case-review"), ["case-review", false, true, 7]);
+  controller.stop();
+});
+
+test("a case says who is helping with it only while the person holds its claimed request", async () => {
+  const store = volunteerStore({
+    capabilities: ["assist"],
+    cases: [{ ...OWN_CASE, preparerId: "person-other" }, { ...OWN_CASE, id: "case-2" }],
+    assistance: [HELD_HELP, { ...HELD_HELP, id: "help-3", caseId: "case-2", assigneeId: "person-other" }],
+  });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  const helping = () => {
+    const state = controller.getState();
+    return [state.savedCase?.helpingPersonId, ...state.cases.map((record) => record.helpingPersonId)];
+  };
+  assert.deepEqual(helping(), ["person-alex", "person-alex", undefined]);
+  store.items.delete("help-2");
+  await controller.refresh();
+  assert.deepEqual(helping(), [undefined, undefined, undefined]);
+  controller.stop();
+});
+
+test("clients waiting for documents are kept apart from the cases, and open help requests join the assigned ones", async () => {
+  const store = volunteerStore({
+    capabilities: ["receive_documents", "assist"],
+    cases: [OWN_CASE],
+    assistance: [HELD_HELP],
+    owing: [OWING_ENTRY],
+    openHelp: [OPEN_HELP_ENTRY],
+  });
+  const { controller } = build({ store });
+  await controller.start();
+  const state = controller.getState();
+  assert.deepEqual(state.cases.map((record) => record.id), ["case-own"]);
+  assert.deepEqual(state.documentsWaiting.map((record) => [record.id, record.phone, record.chasing]), [["case-owes", "2155550199", true]]);
+  assert.deepEqual(state.assistance.map((item) => [item.id, item.status, item.caseId]), [["help-2", "assigned", "case-own"], ["help-1", "open", null]]);
+  await controller.signOut();
+  assert.deepEqual(controller.getState().documentsWaiting, []);
+  controller.stop();
+});
+
+test("ten signals together read a volunteer's lists at most twice", async () => {
+  const store = volunteerStore({ capabilities: ["prepare", "assist", "receive_documents"], cases: [OWN_CASE], waiting: [WAITING_ENTRY] });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  const names = ["listCases", "listWaiting", "listDocumentsWaiting", "listAssistance", "listOpenHelp", "getCase:case-own"];
+  const before = names.map((name) => countOf(store, name));
+  store.waiting = [];
+  await Promise.all(Array.from({ length: 10 }, (_, id) => store.handlers.onChange({ ...SIGNAL, id })));
+  names.forEach((name, index) => {
+    const reads = countOf(store, name) - before[index];
+    assert.ok(reads <= 2, `${name}: ${reads}`);
+  });
+  assert.ok(countOf(store, "listWaiting") > before[1]);
+  assert.equal(countOf(store, "getCase:case-own"), before[5], "an open case that is still theirs is not read for a signal");
+  assert.deepEqual(controller.getState().cases.map((record) => record.id), ["case-own"]);
+  controller.stop();
+});
+
+test("a help request change reads a volunteer's case list too", async () => {
+  const store = volunteerStore({ capabilities: ["assist"] });
+  const { controller } = build({ store });
+  await controller.start();
+  store.records.set("case-own", { ...OWN_CASE });
+  store.items.set("help-2", { ...HELD_HELP });
+  await store.handlers.onChange({ table: "assistance_items", eventType: "UPDATE", id: "help-2", caseId: "case-own" });
+  assert.deepEqual(controller.getState().cases.map((record) => record.id), ["case-own"]);
+  assert.deepEqual(controller.getState().assistance.map((item) => item.id), ["help-2"]);
+  controller.stop();
+});
+
+test("an open case given to someone else closes to its list and leaves nothing behind", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller, sessionStorage } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  controller.openDialog("request-corrections", { caseId: "case-own" });
+  controller.togglePanel("contact-edit:contact-1");
+  const losses = controller.getState().accessLosses;
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  const state = controller.getState();
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error.message, CASE_LOST);
+  assert.equal(state.retryable, false);
+  assert.equal(state.savedCase, null);
+  assert.equal(state.selectedCaseId, null);
+  assert.equal(state.dialog, null);
+  assert.equal(state.dialogContext, null);
+  assert.deepEqual(state.openPanels, []);
+  assert.equal(state.accessLosses, losses + 1, "the page drops what was typed on it");
+  assert.doesNotMatch(JSON.stringify(state), /Ortiz|2155550111|VT-OWNN/);
+  assert.ok(!sessionStorage.keys().some((key) => sessionStorage.raw(key).includes("case-own")));
+  controller.stop();
+});
+
+// The name the person searched by is the client's.
+test("a lost case's page takes the board's search along, and only that filter", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller } = build({ store });
+  await controller.start();
+  controller.setBoardFilter("language", "Spanish");
+  controller.setBoardFilter("search", "Ortiz");
+  await controller.selectCase("case-own");
+  controller.setBoardSearchDraft("Ortiz L");
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  const state = controller.getState();
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error.message, CASE_LOST);
+  assert.deepEqual(state.boardFilters, { language: "Spanish" });
+  assert.equal(state.boardSearchDraft, undefined);
+  assert.doesNotMatch(JSON.stringify(state), /Ortiz/);
+  controller.stop();
+});
+
+test("the board's search stays when the person goes back, and when the case is lost behind the board or another page", async () => {
+  for (const screen of ["staff", "my-profile"]) {
+    const store = volunteerStore({ cases: [OWN_CASE] });
+    const { controller } = build({ store });
+    await controller.start();
+    controller.setBoardFilter("search", "Ortiz");
+    await controller.selectCase("case-own");
+    await controller.navigate(screen);
+    controller.setBoardSearchDraft("Ortiz L");
+    const kept = () => {
+      const { screen: on, boardFilters, boardSearchDraft } = controller.getState();
+      return { on, search: boardFilters.search, boardSearchDraft };
+    };
+    assert.deepEqual(kept(), { on: screen, search: "Ortiz", boardSearchDraft: "Ortiz L" }, "going back");
+    store.records.delete("case-own");
+    await store.handlers.onChange(SIGNAL);
+    assert.equal(controller.getState().selectedCaseId, null, "the case is gone");
+    assert.deepEqual(kept(), { on: screen, search: "Ortiz", boardSearchDraft: "Ortiz L" }, "lost behind it");
+    controller.stop();
+  }
+});
+
+test("an earlier refusal about the lost case gives way to the reason its page closed", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  store.failNext = refusedAs("INVALID_TRANSITION");
+  await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}));
+  assert.ok(controller.getState().error);
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  assert.equal(controller.getState().error.message, CASE_LOST);
+  controller.stop();
+});
+
+test("a case lost while the person is elsewhere closes without a word", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  controller.navigate("staff");
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  const state = controller.getState();
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error, null);
+  assert.equal(state.savedCase, null);
+  controller.stop();
+});
+
+test("a reload on a lost case's page goes home, as before", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const first = build({ store });
+  await first.controller.start();
+  await first.controller.selectCase("case-own");
+  first.controller.stop();
+  store.records.delete("case-own");
+  const { controller } = build({ store, sessionStorage: first.sessionStorage });
+  await controller.start();
+  assert.equal(controller.getState().screen, "staff");
+  assert.equal(controller.getState().selectedCaseId, null);
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("an admin's deleted case closes as it always did", async () => {
+  const store = adminStaffStore({ cases: [sampleCase()] });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("fixture-a");
+  store.records.delete("fixture-a");
+  await store.handlers.onChange({ table: "cases", eventType: "UPDATE", id: "fixture-a", caseId: "fixture-a" });
+  const state = controller.getState();
+  assert.equal(state.savedCase, null);
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error, null);
+  controller.stop();
+});
+
+test("a case that is gone when a volunteer presses it says why, on the list", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller } = build({ store });
+  await controller.start();
+  store.records.delete("case-own");
+  await controller.selectCase("case-own").catch(() => {});
+  const state = controller.getState();
+  assert.equal(state.screen, "staff");
+  assert.equal(state.error.message, CASE_LOST);
+  assert.equal(state.retryable, false);
+  await tick();
+  assert.deepEqual(controller.getState().cases, []);
+  controller.stop();
+});
+
+test("a case action refused because the case is no longer theirs closes the page with that reason", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  store.records.delete("case-own");
+  store.failNext = refusedAs("NOT_FOUND");
+  await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}), { code: "NOT_FOUND" });
+  const state = controller.getState();
+  assert.equal(state.screen, "staff");
+  assert.equal(state.savedCase, null);
+  assert.equal(state.error.message, CASE_LOST);
+  assert.equal(state.busy, false);
+  controller.stop();
+});
+
+// ---- the person's own action ends their access -----------------------------
+
+const helperStore = () => {
+  const store = volunteerStore({ capabilities: ["assist"], cases: [{ ...OWN_CASE, preparerId: "person-other" }], assistance: [HELD_HELP] });
+  const act = store.actAssistance.bind(store);
+  store.actAssistance = async (request) => {
+    await act(request);
+    // The database's own answer: a resolved request is no longer listed for
+    // its helper, and neither is its case.
+    store.items.delete(request.itemId);
+    store.records.delete("case-own");
+  };
+  return store;
+};
+
+test("resolving the help request that gave the case ends quietly, whichever arrives first", async () => {
+  for (const signalFirst of [false, true]) {
+    const store = helperStore();
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.selectCase("case-own");
+    if (signalFirst) {
+      const act = store.actAssistance;
+      store.actAssistance = async (request) => {
+        await act(request);
+        await store.handlers.onChange(SIGNAL);
+      };
+    }
+    const sent = await controller.runAssistanceAction("RESOLVE", "help-2", "Filled it in together.");
+    if (!signalFirst) await store.handlers.onChange(SIGNAL);
+    const state = controller.getState();
+    assert.ok(sent, "the page has a receipt to confirm");
+    assert.equal(state.error, null, String(signalFirst));
+    assert.equal(state.savedCase, null);
+    assert.equal(state.screen, "staff");
+    assert.deepEqual(state.assistance, []);
+    controller.stop();
+  }
+});
+
+test("a resolved request whose reply was lost is sent again unchanged, and confirmed", async () => {
+  const store = helperStore();
+  const ids = loseFirstReply(store, "actAssistance");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  controller.openDialog("resolve-help", { itemId: "help-2" });
+  await assert.rejects(controller.runAssistanceAction("RESOLVE", "help-2", "Done."), { code: "OFFLINE" });
+  await store.handlers.onChange(SIGNAL);
+  let state = controller.getState();
+  assert.equal(state.savedCase, null, "the case is gone from the page");
+  assert.equal(state.dialog, null);
+  assert.equal(state.error.code, "OFFLINE", "nobody knows yet whether it landed");
+  assert.equal(state.retryable, true);
+  assert.deepEqual(await controller.retryLast(), { local: true, done: { kind: "assistance", type: "RESOLVE" } });
+  state = controller.getState();
+  assert.equal(new Set(ids).size, 1, "one action id");
+  assert.equal(ids.length, 2);
+  assert.equal(state.error, null);
+  assert.equal(state.retryable, false);
+  controller.stop();
+});
+
+test("the same press after a lost reply sends the same request", async () => {
+  const store = volunteerStore({ capabilities: ["assist"], cases: [OWN_CASE], assistance: [HELD_HELP] });
+  const ids = loseFirstReply(store, "actAssistance");
+  const { controller } = build({ store });
+  await controller.start();
+  await assert.rejects(controller.runAssistanceAction("RESOLVE", "help-2", "Done."), { code: "OFFLINE" });
+  await controller.runAssistanceAction("RESOLVE", "help-2", "Done.");
+  assert.equal(ids.length, 2);
+  assert.equal(ids[0], ids[1]);
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("a case action whose reply was lost can still be sent again after its case is gone", async () => {
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const ids = loseFirstReply(store, "act");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}), { code: "OFFLINE" });
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  assert.equal(controller.getState().savedCase, null);
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().retryable, true);
+  assert.ok(await controller.retryLast());
+  assert.equal(new Set(ids).size, 1);
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+// ---- the same action id only for the very same request ----------------------
+
+const X = Object.freeze({ ...CONTACT_ENTRY, note: "X" });
+const Y = Object.freeze({ ...CONTACT_ENTRY, note: "Y" });
+const contactNote = (store) => store.records.get("case-a").contacts[0].note;
+
+test("editing a contact back to what a lost reply left is a new edit once another edit was answered", async () => {
+  const store = contactStore();
+  const ids = loseFirstReply(store, "editContact");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-a");
+  await assert.rejects(controller.editContact("contact-1", X), { code: "OFFLINE" });
+  await controller.editContact("contact-1", Y);
+  assert.equal(contactNote(store), "Y");
+  await controller.editContact("contact-1", X);
+  assert.equal(new Set(ids).size, 3, "three edits, three action ids");
+  assert.equal(contactNote(store), "X", "what the page confirms is what is stored");
+  assert.equal(controller.getState().savedCase.contacts[0].note, "X");
+  controller.stop();
+});
+
+test("a refusal is an answer too: the edit kept before it is not sent again", async () => {
+  const store = contactStore();
+  const ids = loseFirstReply(store, "editContact");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-a");
+  await assert.rejects(controller.editContact("contact-1", X), { code: "OFFLINE" });
+  // Not read again meanwhile, so the revision on screen is still the old one.
+  store.failNext = refusedAs("VALIDATION");
+  await assert.rejects(controller.editContact("contact-1", Y), { code: "VALIDATION" });
+  await controller.editContact("contact-1", X);
+  assert.equal(new Set(ids).size, 3);
+  controller.stop();
+});
+
+test("a kept edit is not the same request once the page shows a newer contact", async () => {
+  const store = contactStore();
+  const ids = loseFirstReply(store, "editContact");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-a");
+  await assert.rejects(controller.editContact("contact-1", X), { code: "OFFLINE" });
+  // It landed, and then somebody else changed the contact.
+  const record = store.records.get("case-a");
+  store.records.set("case-a", { ...record, contacts: [{ ...record.contacts[0], ...Y, revision: 5 }] });
+  await controller.refresh();
+  await controller.editContact("contact-1", X);
+  assert.equal(new Set(ids).size, 2);
+  assert.equal(store.writes.at(-1).expectedRevision, 5);
+  assert.equal(contactNote(store), "X");
+  controller.stop();
+});
+
+test("a lost log is still the same log after another contact was logged", async () => {
+  const store = contactStore();
+  const ids = loseFirstReply(store, "logContact");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-a");
+  await assert.rejects(controller.logContact("case-a", X), { code: "OFFLINE" });
+  await controller.logContact("case-a", Y);
+  await controller.logContact("case-a", X);
+  assert.equal(new Set(ids).size, 2);
+  assert.deepEqual(store.records.get("case-a").contacts.map((entry) => entry.note), ["Left word.", "X", "Y"], "logged once each");
+  controller.stop();
+});
+
+test("a help request's kept resolution is forgotten once another one was answered", async () => {
+  const store = volunteerStore({ capabilities: ["assist"], cases: [OWN_CASE], assistance: [HELD_HELP] });
+  const ids = loseFirstReply(store, "actAssistance");
+  const { controller } = build({ store });
+  await controller.start();
+  await assert.rejects(controller.runAssistanceAction("RESOLVE", "help-2", "X"), { code: "OFFLINE" });
+  store.failNext = refusedAs("VALIDATION");
+  await assert.rejects(controller.runAssistanceAction("RESOLVE", "help-2", "Y"), { code: "VALIDATION" });
+  await controller.runAssistanceAction("RESOLVE", "help-2", "X");
+  assert.equal(new Set(ids).size, 3);
+  controller.stop();
+});
+
+test("putting a label back on after taking it off is a new change", async () => {
+  const store = labelStore();
+  const ids = loseFirstReply(store, "setCaseLabel");
+  const { controller } = build({ store });
+  await controller.start();
+  await assert.rejects(controller.toggleCaseLabel("case-a", "label-a", true), { code: "OFFLINE" });
+  await controller.toggleCaseLabel("case-a", "label-a", false);
+  await controller.toggleCaseLabel("case-a", "label-a", true);
+  assert.equal(new Set(ids).size, 3);
+  controller.stop();
+});
+
+test("naming a label back to what a lost reply left is a new save once another was answered", async () => {
+  const store = labelStore();
+  const { controller } = build({ store });
+  await controller.start();
+  const save = (name) => controller.saveLabelEdit({ name, color: "sky" });
+  controller.openLabelMenu("case-a");
+  controller.startLabelEdit("label-a", "Waiting");
+  store.loseNextLabelReply = true;
+  await assert.rejects(save("X"), { code: "OFFLINE" });
+  await assert.rejects(save("Y"), { code: "CONFLICT" });
+  await save("Y");
+  controller.startLabelEdit("label-a", "Y");
+  await save("X");
+  assert.equal(new Set(store.writes.map((write) => write.actionId)).size, 4);
+  assert.deepEqual(store.labels.map((label) => label.name), ["X"]);
+  controller.stop();
+});
+
+test("a label created again after the first was renamed is a new label", async () => {
+  const store = labelStore();
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openLabelMenu("case-a");
+  controller.startLabelEdit(null, "Docs back");
+  store.loseNextLabelReply = true;
+  await assert.rejects(controller.saveLabelEdit({ name: "Docs back", color: "green" }), { code: "OFFLINE" });
+  await controller.refresh();
+  controller.startLabelEdit("label-2", "Docs back");
+  await controller.saveLabelEdit({ name: "Papers back", color: "green" });
+  controller.startLabelEdit(null, "Docs back");
+  await controller.saveLabelEdit({ name: "Docs back", color: "green" });
+  assert.deepEqual(store.labels.map((label) => label.name).sort(), ["Docs back", "Papers back", "Waiting"]);
+  controller.stop();
+});
+
+// ---- the person's own write, then a loss that isn't its doing ---------------
+
+const helpingPreparer = () => volunteerStore({ capabilities: ["prepare", "assist"], cases: [OWN_CASE], assistance: [HELD_HELP] });
+
+test("a case kept after the person's own write says why when it is lost later", async () => {
+  for (const [name, write, broken] of [
+    ["help request", (c) => c.runAssistanceAction("RESOLVE", "help-2", "Done."), null],
+    // The write landed, the open case could not be read again, the list could.
+    ["case action", (c) => c.runAction("SUBMIT_REVIEW", {}), "getCase"],
+    ["contact", (c) => c.logContact("case-own", CONTACT_ENTRY), "getCase"],
+  ]) {
+    const store = helpingPreparer();
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.selectCase("case-own");
+    if (broken) {
+      const read = store[broken];
+      store[broken] = async () => {
+        store[broken] = read;
+        throw refusedAs("OFFLINE");
+      };
+    }
+    assert.ok(await write(controller), name);
+    await store.handlers.onChange(SIGNAL);
+    assert.equal(controller.getState().screen, "staff-case", "still theirs: " + name);
+    store.records.delete("case-own");
+    await store.handlers.onChange(SIGNAL);
+    assert.equal(controller.getState().savedCase, null, name);
+    assert.equal(controller.getState().error?.message, CASE_LOST, name);
+    controller.stop();
+  }
+});
+
+test("a list asked for before the write landed doesn't settle whose doing the loss was", async () => {
+  const store = helperStore();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  const list = store.listCases;
+  const early = [...store.records.values()];
+  let answer;
+  store.listCases = () => new Promise((resolve) => (answer = resolve));
+  void store.handlers.onChange(SIGNAL);
+  await tick();
+  store.listCases = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  const resolving = controller.runAssistanceAction("RESOLVE", "help-2", "Done.");
+  await tick();
+  answer(early);
+  assert.ok(await resolving);
+  store.listCases = list;
+  await store.handlers.onChange(SIGNAL);
+  assert.equal(controller.getState().savedCase, null);
+  assert.notEqual(controller.getState().error?.message, CASE_LOST);
+  controller.stop();
+});
+
+// ---- a lost reply's error, and a newer one ----------------------------------
+
+test("a newer refusal is not replaced when an older write's subject leaves", async () => {
+  for (const [name, older, leave] of [
+    ["help request", (c) => c.runAssistanceAction("RESOLVE", "help-2", "Done."), (store) => store.items.delete("help-2")],
+    ["client waiting for documents", (c) => c.logContact("case-owes", CONTACT_ENTRY), (store) => (store.owing = [])],
+  ]) {
+    const store = volunteerStore({
+      capabilities: ["prepare", "assist", "receive_documents"],
+      cases: [OWN_CASE],
+      assistance: [HELD_HELP],
+      owing: [OWING_ENTRY],
+    });
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.selectCase("case-own");
+    store.failNext = refusedAs("OFFLINE");
+    await assert.rejects(older(controller), { code: "OFFLINE" });
+    store.failNext = refusedAs("INVALID_TRANSITION");
+    await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}), { code: "INVALID_TRANSITION" });
+    leave(store);
+    await store.handlers.onChange(SIGNAL);
+    await store.handlers.onChange({ table: "assistance_items", eventType: "UPDATE", id: "help-2", caseId: null });
+    assert.equal(controller.getState().error.code, "INVALID_TRANSITION", name);
+    assert.equal(controller.getState().retryable, false, name);
+    controller.stop();
+  }
+});
+
+test("a lost case says so, not an older write's lost reply", async () => {
+  const store = helpingPreparer();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  store.failNext = refusedAs("OFFLINE");
+  await assert.rejects(controller.logContact("case-own", CONTACT_ENTRY), { code: "OFFLINE" });
+  store.failNext = refusedAs("INVALID_TRANSITION");
+  await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}), { code: "INVALID_TRANSITION" });
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  assert.equal(controller.getState().error.message, CASE_LOST);
+  assert.equal(controller.getState().retryable, false);
+  controller.stop();
+});
+
+// Every read fails until the returned function is called.
+function goOffline(store) {
+  const reads = ["getClearance", "listCases", "listWaiting", "listDocumentsWaiting", "listAssistance", "listOpenHelp", "getCase"];
+  const online = reads.map((name) => [name, store[name]]);
+  for (const name of reads)
+    store[name] = async () => {
+      throw refusedAs("OFFLINE");
+    };
+  return () => online.forEach(([name, read]) => (store[name] = read));
+}
+
+// The person's own write lands, its reply is lost, and the case goes with it.
+const LOST_REPLIES = [
+  ["resolve", "actAssistance", (c) => c.runAssistanceAction("RESOLVE", "help-2", "Done."), { kind: "assistance", type: "RESOLVE" }],
+  ["contact", "logContact", (c) => c.logContact("case-own", CONTACT_ENTRY), { kind: "contact", type: "logged" }],
+  ["case action", "act", (c) => c.runAction("SUBMIT_REVIEW", {}), null],
+  ["documents contact", "logContact", (c) => c.logContact("case-owes", CONTACT_ENTRY), { kind: "contact", type: "logged" }],
+];
+const lostReplyStore = (method, name, clearance) => {
+  const store = volunteerStore({
+    capabilities: ["prepare", "assist", "receive_documents"],
+    cases: [OWN_CASE],
+    assistance: [HELD_HELP],
+    owing: [OWING_ENTRY],
+    ...(clearance ? { clearance } : {}),
+  });
+  if (name === "documents contact") store.logContact = async (request) => ({ actionId: request.actionId });
+  return { store, ids: loseFirstReply(store, method) };
+};
+const takeAway = (store, name) => {
+  if (name === "documents contact") return void (store.owing = []);
+  store.records.delete("case-own");
+  store.items.delete("help-2");
+};
+
+const READ_FAILURES = {
+  "nothing fails": async () => {},
+  "one wake fails": async ({ store, events }) => {
+    const online = goOffline(store);
+    await events.emit("focus");
+    online();
+  },
+  "two wakes fail": async ({ store, events }) => {
+    const online = goOffline(store);
+    await events.emit("focus");
+    await events.emit("online");
+    online();
+  },
+  "a wake fails, the next one works": async ({ store, events }) => {
+    const online = goOffline(store);
+    await events.emit("focus");
+    online();
+    await events.emit("focus");
+  },
+  "a refresh fails": async ({ store, controller }) => {
+    const online = goOffline(store);
+    await controller.refresh();
+    online();
+  },
+  "a signal's read fails": async ({ store }) => {
+    const online = goOffline(store);
+    await store.handlers.onChange(SIGNAL);
+    online();
+  },
+};
+for (const [name, method, write, done] of LOST_REPLIES)
+  for (const [failure, fail] of Object.entries(READ_FAILURES))
+    test(`a lost reply (${name}) keeps its Try again once its subject is gone: ${failure}`, async () => {
+      const outcomes = [];
+      for (const seen of ["wake", "signal"])
+        for (const failsAfter of [false, true]) {
+          const { store, ids } = lostReplyStore(method, name);
+          const { controller, events } = build({ store });
+          await controller.start();
+          await controller.selectCase("case-own");
+          await assert.rejects(write(controller), { code: "OFFLINE" });
+          await fail({ store, controller, events });
+          takeAway(store, name);
+          await (seen === "wake" ? events.emit("focus") : store.handlers.onChange(SIGNAL));
+          if (failsAfter) {
+            const online = goOffline(store);
+            await events.emit("focus");
+            online();
+          }
+          const { error, retryable, savedCase } = controller.getState();
+          const sent = await controller.retryLast();
+          outcomes.push({
+            seen,
+            failsAfter,
+            said: error?.message === CASE_LOST ? "CASE_LOST" : error?.code,
+            retryable,
+            closed: savedCase === null || name === "documents contact",
+            confirmed: done ? JSON.stringify(sent?.done) === JSON.stringify(done) : Boolean(sent) && !sent.local,
+            sends: ids.length,
+            actionIds: new Set(ids).size,
+            left: controller.getState().error,
+          });
+          controller.stop();
+        }
+      const right = { said: "OFFLINE", retryable: true, closed: true, confirmed: true, sends: 2, actionIds: 1, left: null };
+      assert.deepEqual(
+        outcomes,
+        outcomes.map(({ seen, failsAfter }) => ({ seen, failsAfter, ...right })),
+      );
+    });
+
+test("an offered Try again survives the open case being lost as well", async () => {
+  const { store, ids } = lostReplyStore("logContact", "documents contact");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  await assert.rejects(controller.logContact("case-owes", CONTACT_ENTRY), { code: "OFFLINE" });
+  store.owing = [];
+  store.records.delete("case-own");
+  await store.handlers.onChange(SIGNAL);
+  assert.equal(controller.getState().savedCase, null);
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().retryable, true);
+  assert.deepEqual(await controller.retryLast(), { local: true, done: { kind: "contact", type: "logged" } });
+  assert.equal(new Set(ids).size, 1);
+  controller.stop();
+});
+
+// The page of case B failed to open while a write on case A lost its reply,
+// both by one dropped connection, in either order.
+const CASE_B = Object.freeze({ ...OWN_CASE, id: "case-b", reference: "VT-BBBB-0001", answers: { tp_first_name: "Bea" } });
+async function failedPageOfB(method, name, write, order, clearance) {
+  const { store, ids } = lostReplyStore(method, name, clearance);
+  store.records.set("case-b", { ...CASE_B });
+  const { controller, events } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-own");
+  const send = store[method];
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  store[method] = async (request) => {
+    const sent = send(request);
+    sent.catch(() => {});
+    await held;
+    return await sent;
+  };
+  const writing = write(controller);
+  writing.catch(() => {});
+  await tick();
+  const read = store.getCase;
+  let failRead;
+  store.getCase = () => new Promise((_, reject) => (failRead = () => reject(refusedAs("OFFLINE"))));
+  const opening = controller.selectCase("case-b");
+  opening.catch(() => {});
+  const steps = [() => (answer(), assert.rejects(writing, { code: "OFFLINE" })), () => (failRead(), assert.rejects(opening, { code: "OFFLINE" }))];
+  for (const step of order === "the reply first" ? steps : steps.reverse()) await step();
+  store[method] = send;
+  store.getCase = read;
+  assert.deepEqual(controller.getState().openingCase, { id: "case-b", status: "failed" });
+  return { store, ids, controller, events };
+}
+
+// Someone who sees every case is told the same: the lost reply is as unknown to them.
+const SEES_ALL = {
+  admin: { cleared: true, missing: [], capabilities: ["prepare", "assist", "admin"], isAdmin: true, isSiteCoordinator: false, siteCoordinatorName: null },
+  "site coordinator": { cleared: true, missing: [], capabilities: ["prepare", "assist"], isAdmin: false, isSiteCoordinator: true, siteCoordinatorName: null },
+};
+const WINDOWS = [["", undefined], ...Object.entries(SEES_ALL).map(([who, clearance]) => [`, for a ${who}`.replace("a admin", "an admin"), clearance])];
+
+// A client waiting for documents is a list of someone who doesn't see every case.
+const FAILED_PAGES = WINDOWS.flatMap(([who, clearance]) =>
+  LOST_REPLIES.filter(([name]) => !clearance || name !== "documents contact").map((reply) => [who, clearance, ...reply]),
+);
+for (const [who, clearance, name, method, write, done] of FAILED_PAGES)
+  for (const order of ["the reply first", "the open first"]) {
+    test(`a lost reply (${name}) leaves the failed page of another case its Try again${who}: ${order}`, async () => {
+      const { controller, ids } = await failedPageOfB(method, name, write, order, clearance);
+      assert.equal(controller.getState().error.code, "OFFLINE");
+      assert.equal(controller.getState().retryable, true);
+      await controller.retryLast();
+      const state = controller.getState();
+      assert.equal(state.savedCase?.id, "case-b", "Try again opens the case the page is about");
+      assert.equal(state.openingCase, null);
+      assert.equal(state.error, null);
+      assert.equal(ids.length, 1, "and sends nothing");
+      if (done) {
+        // The same press on A is still the same request.
+        await controller.selectCase("case-own");
+        assert.ok(await write(controller));
+        assert.equal(ids.length, 2);
+        assert.equal(new Set(ids).size, 1);
+      }
+      controller.stop();
+    });
+
+    for (const reads of ["at once", "after a read that fails"])
+      test(`a lost reply (${name}) is said once the other case opens by itself${who}: ${order}, ${reads}`, async () => {
+        const { store, controller, events, ids } = await failedPageOfB(method, name, write, order, clearance);
+        if (reads !== "at once") {
+          const online = goOffline(store);
+          await events.emit("focus");
+          online();
+          assert.equal(controller.getState().retryable, true, "a read that fails leaves Try again");
+        }
+        await events.emit("focus");
+        const state = controller.getState();
+        assert.equal(state.savedCase?.id, "case-b");
+        assert.equal(state.openingCase, null);
+        assert.equal(state.error?.code, "OFFLINE", "the only word that it may not have landed");
+        // A case action keeps no request: its own Try again sends it, with the first action id.
+        assert.equal(state.retryable, !done);
+        if (!done) {
+          await controller.retryLast();
+          assert.equal(ids.length, 2);
+          assert.equal(new Set(ids).size, 1);
+        }
+        controller.stop();
+      });
+  }
+
+// Whoever the window is for, a read that fails by itself is not what the person did next.
+for (const [who, clearance] of WINDOWS)
+  for (const [name, method, write, done] of LOST_REPLIES.filter(([name]) => name !== "documents contact"))
+    test(`a read that fails by itself leaves a lost reply (${name}) on screen${who}`, async () => {
+      const { store, ids } = lostReplyStore(method, name, clearance);
+      const { controller, events } = build({ store });
+      await controller.start();
+      await controller.selectCase("case-own");
+      await assert.rejects(write(controller), { code: "OFFLINE" });
+      const reads = ["listCases", "listAssistance", "getCase"].map((read) => [read, store[read]]);
+      for (const [read] of reads)
+        store[read] = async () => {
+          throw refusedAs("SERVER_ERROR");
+        };
+      await events.emit("focus");
+      await store.handlers.onChange({ table: "cases", eventType: "UPDATE", id: "case-own", caseId: "case-own" });
+      reads.forEach(([read, answer]) => (store[read] = answer));
+      for (const wakes of [0, 1]) {
+        if (wakes) await events.emit("focus");
+        const state = controller.getState();
+        assert.equal(state.error?.code, "OFFLINE", "the only word that it may not have landed");
+        assert.equal(state.retryable, !done);
+      }
+      // The same press, or the action's Try again, is the same request.
+      if (done) assert.ok(await write(controller));
+      else await controller.retryLast();
+      assert.equal(ids.length, 2);
+      assert.equal(new Set(ids).size, 1);
+      assert.equal(controller.getState().error, null);
+      controller.stop();
+    });
+
+for (const [name, method, write, done] of LOST_REPLIES.filter(([, method]) => method !== "act"))
+  for (const order of ["the reply first", "the open first"])
+    for (const opens of ["by Try again", "by itself"])
+      test(`a lost reply (${name}) whose subject went is offered once the failed page opened ${opens}: ${order}`, async () => {
+        const { store, controller, events, ids } = await failedPageOfB(method, name, write, order);
+        // Only a request or a client leaves a list; an unopened case A isn't watched.
+        const watched = name !== "contact";
+        takeAway(store, name);
+        await store.handlers.onChange({ table: "assistance_items", eventType: "UPDATE", id: "help-2", caseId: null });
+        let state = controller.getState();
+        assert.deepEqual(state.openingCase, { id: "case-b", status: "failed" });
+        assert.equal(state.retryable, true);
+        if (opens === "by itself") await events.emit("focus");
+        else await controller.retryLast();
+        state = controller.getState();
+        assert.equal(state.savedCase?.id, "case-b", "Try again, or the refresh, opened B");
+        if (watched) {
+          assert.equal(ids.length, 1);
+          assert.equal(state.error?.code, "OFFLINE");
+          assert.equal(state.retryable, true);
+          assert.deepEqual(await controller.retryLast(), { local: true, done });
+          assert.equal(ids.length, 2);
+          assert.equal(new Set(ids).size, 1);
+          assert.equal(controller.getState().savedCase?.id, "case-b");
+        }
+        controller.stop();
+      });
+
+for (const [who, clearance] of WINDOWS.slice(1))
+  for (const [name, method, write] of LOST_REPLIES.filter(([name]) => name === "resolve" || name === "contact"))
+    test(`a real newer refusal takes the place of a lost reply (${name})${who}`, async () => {
+      const { store, ids } = lostReplyStore(method, name, clearance);
+      const { controller, events } = build({ store });
+      await controller.start();
+      await controller.selectCase("case-own");
+      await assert.rejects(write(controller), { code: "OFFLINE" });
+      store.failNext = refusedAs("INVALID_TRANSITION");
+      await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}), { code: "INVALID_TRANSITION" });
+      const online = goOffline(store);
+      await events.emit("focus");
+      online();
+      await events.emit("focus");
+      assert.equal(controller.getState().error.code, "INVALID_TRANSITION");
+      assert.equal(controller.getState().retryable, false);
+      await controller.retryLast();
+      assert.equal(ids.length, 1, "the older write is not sent");
+      controller.stop();
+    });
+
+test("an offer held for a failed page is dropped with the page", async () => {
+  for (const leave of ["dismiss", "another case"]) {
+    const { store, controller, events } = await failedPageOfB(...LOST_REPLIES[0].slice(1, 2), "resolve", LOST_REPLIES[0][2], "the reply first");
+    takeAway(store, "resolve");
+    store.records.set("case-c", { ...CASE_B, id: "case-c" });
+    await store.handlers.onChange({ table: "assistance_items", eventType: "UPDATE", id: "help-2", caseId: null });
+    if (leave === "dismiss") {
+      controller.dismissError();
+      await events.emit("focus");
+    } else await controller.selectCase("case-c");
+    assert.equal(controller.getState().savedCase?.id, leave === "dismiss" ? "case-b" : "case-c");
+    assert.equal(controller.getState().error, null, leave);
+    controller.stop();
+  }
+});
+
+test("a real newer refusal stays, whatever reads fail around it", async () => {
+  for (const [name, method, write] of LOST_REPLIES.filter(([name]) => name !== "case action")) {
+    const { store, ids } = lostReplyStore(method, name);
+    const { controller, events } = build({ store });
+    await controller.start();
+    await controller.selectCase("case-own");
+    await assert.rejects(write(controller), { code: "OFFLINE" });
+    let online = goOffline(store);
+    await events.emit("focus");
+    online();
+    store.failNext = refusedAs("INVALID_TRANSITION");
+    await assert.rejects(controller.runAction("SUBMIT_REVIEW", {}), { code: "INVALID_TRANSITION" });
+    online = goOffline(store);
+    await events.emit("focus");
+    online();
+    takeAway(store, name);
+    if (name === "contact") store.records.set("case-own", OWN_CASE);
+    await events.emit("focus");
+    const { error } = controller.getState();
+    // The refusal was about the open case: losing that case says so instead.
+    assert.equal(name === "resolve" ? error.message : error.code, name === "resolve" ? CASE_LOST : "INVALID_TRANSITION", name);
+    await controller.retryLast();
+    assert.equal(ids.length, 1, "the older write is not sent: " + name);
+    controller.stop();
+  }
+});
+
+test("a lost reply on a dialog's case is still offered when losing Admin closes the dialog", async () => {
+  const store = staffStore({ cases: [{ ...SETUP_CASE, preparerId: "person-other" }], clearance: { ...RILEY_CLEARED } });
+  store.items.set("help-9", { id: "help-9", caseId: "case-a", title: "Help", status: "assigned", assigneeId: "person-other", revision: 2 });
+  const ids = loseFirstReply(store, "actAssistance");
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openDialog("resolve-help", { itemId: "help-9" });
+  await assert.rejects(controller.runAssistanceAction("RESOLVE", "help-9", "Done."), { code: "OFFLINE" });
+  store.records.delete("case-a");
+  store.items.delete("help-9");
+  store.nextClearance = { ...RILEY_CLEARED, capabilities: ["prepare"], isAdmin: true };
+  await controller.checkClearance();
+  assert.equal(controller.getState().dialog, null);
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.deepEqual(await controller.retryLast(), { local: true, done: { kind: "assistance", type: "RESOLVE" } });
+  assert.equal(new Set(ids).size, 1);
+  controller.stop();
+});
+
+test("an edit seen on screen because it landed is the same edit when pressed again", async () => {
+  const store = contactStore();
+  const ids = loseFirstReply(store, "editContact");
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.selectCase("case-a");
+  await assert.rejects(controller.editContact("contact-1", X), { code: "OFFLINE" });
+  // The database writes the same moment its own way.
+  const record = store.records.get("case-a");
+  store.records.set("case-a", { ...record, contacts: [{ ...record.contacts[0], contactedAt: "2026-09-04T12:00:00+00:00" }] });
+  await controller.refresh();
+  assert.equal(controller.getState().savedCase.contacts[0].revision, 4);
+  await controller.editContact("contact-1", X);
+  assert.equal(ids.length, 2);
+  assert.equal(new Set(ids).size, 1, "the receipt answers");
+  assert.equal(store.records.get("case-a").contacts[0].revision, 4, "no second version");
+  controller.stop();
+});
+
+test("a contact that moved on by one with other words, or by two, is a new edit", async () => {
+  for (const change of [{ ...Y, revision: 4 }, { ...X, revision: 5 }, { ...X, contactedAt: "2026-09-04T13:00:00.000Z", revision: 4 }, { ...X, otherName: "Sam", revision: 4 }]) {
+    const store = contactStore();
+    const ids = loseFirstReply(store, "editContact");
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.selectCase("case-a");
+    await assert.rejects(controller.editContact("contact-1", X), { code: "OFFLINE" });
+    const record = store.records.get("case-a");
+    store.records.set("case-a", { ...record, contacts: [{ ...record.contacts[0], ...change }] });
+    await controller.refresh();
+    await controller.editContact("contact-1", X);
+    assert.equal(new Set(ids).size, 2, JSON.stringify(change));
+    assert.equal(store.writes.at(-1).expectedRevision, change.revision);
+    controller.stop();
+  }
+});
+
+test("a label save seen on screen because it landed is the same save, from a form opened again", async () => {
+  const store = labelStore();
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openLabelMenu("case-a");
+  controller.startLabelEdit("label-a", "Waiting");
+  store.loseNextLabelReply = true;
+  await assert.rejects(controller.saveLabelEdit({ name: "X", color: "sky" }), { code: "OFFLINE" });
+  await controller.refresh();
+  controller.startLabelEdit("label-a", "X");
+  await controller.saveLabelEdit({ name: "X", color: "sky" });
+  assert.equal(new Set(store.writes.map((write) => write.actionId)).size, 1);
+  assert.equal(store.labels[0].revision, 3);
+  controller.stop();
+});
+
+test("a repeat that fails after sign-out has nothing to confirm", async () => {
+  const store = intakerStore();
+  let fail;
+  store.logContact = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await assert.rejects(controller.logContact("case-owes", CONTACT_ENTRY));
+  store.owing = [];
+  await store.handlers.onChange(SIGNAL);
+  store.logContact = () => new Promise((_, reject) => (fail = reject));
+  const again = controller.retryLast();
+  await tick();
+  await controller.signOut();
+  fail(refusedAs("OFFLINE"));
+  assert.deepEqual(await again, { local: true });
+  controller.stop();
+});
+
+// ---- reads and writes at the edges ------------------------------------------
+
+test("every staff read of a case says who asks", async () => {
+  const store = officeStore();
+  const asked = [];
+  const read = store.getCase;
+  store.getCase = async (id, options) => {
+    asked.push(options?.person?.personId ?? null);
+    return await read(id);
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openAddCase();
+  controller.editAnswers({ tp_first_name: "Avery" });
+  await controller.saveOfficeDraft();
+  const { savedCase } = controller.getState();
+  const before = asked.length;
+  assert.ok(before > 0);
+  await controller.reconcileAnswers({ answers: savedCase.answers, expectedServerRevision: savedCase.revision });
+  assert.equal(asked.length, before + 1);
+  assert.deepEqual([...new Set(asked)], ["sam"]);
+  controller.stop();
+});
+
+test("a list answered after the ten-second limit never replaces the newer one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const store = volunteerStore({ cases: [OWN_CASE] });
+  const { controller } = build({ store });
+  await controller.start();
+  const list = store.listCases;
+  const early = [...store.records.values()];
+  let answer;
+  store.listCases = () => new Promise((resolve) => (answer = resolve));
+  const slow = store.handlers.onChange(SIGNAL);
+  await tick();
+  store.listCases = list;
+  store.records.delete("case-own");
+  const next = store.handlers.onChange({ ...SIGNAL, id: 2 });
+  await tick();
+  assert.equal(controller.getState().cases.length, 1, "the next read waits its turn");
+  t.mock.timers.tick(10_000);
+  await next;
+  assert.deepEqual(controller.getState().cases, []);
+  answer(early);
+  await slow;
+  await tick();
+  assert.deepEqual(controller.getState().cases, [], "the late answer is dropped");
+  controller.stop();
+});
+
+test("a label change refused because the case is no longer theirs says so", async () => {
+  for (const open of [true, false]) {
+    const store = volunteerStore({ cases: [OWN_CASE] });
+    const { controller } = build({ store });
+    await controller.start();
+    if (open) await controller.selectCase("case-own");
+    store.records.delete("case-own");
+    store.failNext = refusedAs("NOT_FOUND");
+    await assert.rejects(controller.toggleCaseLabel("case-own", "label-a", true), { code: "NOT_FOUND" });
+    await tick();
+    const state = controller.getState();
+    assert.equal(state.screen, "staff");
+    assert.equal(state.savedCase, null);
+    assert.equal(state.error.message, CASE_LOST);
+    assert.deepEqual(state.cases, []);
+    controller.stop();
+  }
+});
+
+test("a shaded save refused because the case is no longer theirs keeps that reason on screen", async () => {
+  for (const from of ["editor", "upload"]) {
+    const store = volunteerStore({ cases: [{ ...OWN_CASE, preparerShadedFields: [] }] });
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.selectCase("case-own");
+    store.records.delete("case-own");
+    store.failNext = refusedAs("NOT_FOUND");
+    const save = controller.saveShadedSection({ incomeW2s: true }, 0, { from });
+    if (from === "editor") await assert.rejects(save, { code: "NOT_FOUND" });
+    else assert.equal(await save, null);
+    const state = controller.getState();
+    assert.equal(state.savedCase, null, from);
+    assert.equal(state.error.message, CASE_LOST, from);
+    assert.equal(state.error.place, undefined, from);
+    controller.stop();
+  }
+});
+
+// ---- claims ----------------------------------------------------------------
+
+test("a claim from the waiting list sends the row's revision and reads no case first", async () => {
+  const store = volunteerStore({ waiting: [WAITING_ENTRY] });
+  store.act = async (action) => {
+    store.calls.push(`act:${action.type}`);
+    store.writes.push(action);
+    store.waiting = [];
+    store.records.set("case-wait", { ...OWN_CASE, id: "case-wait", revision: 8 });
+    return { actionId: action.actionId, caseId: action.caseId, reference: "VT-WAIT-0001", revision: 8 };
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  const { receipt, stayed } = await controller.runRowAction("case-wait", "CLAIM_PREPARATION", {});
+  assert.ok(receipt);
+  assert.equal(stayed, true);
+  assert.equal(store.writes[0].expectedRevision, 7);
+  assert.ok(!store.calls.includes("getCase:case-wait"));
+  await controller.selectCase("case-wait");
+  assert.equal(controller.getState().screen, "staff-case", "the claimed case opens");
+  controller.stop();
+});
+
+test("a claim that lands opens its case even when the lists can't be read again", async () => {
+  const store = volunteerStore({ waiting: [WAITING_ENTRY] });
+  store.act = async (action) => {
+    store.records.set("case-wait", { ...OWN_CASE, id: "case-wait", revision: 8 });
+    store.listCases = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    return { actionId: action.actionId, caseId: action.caseId, revision: 8 };
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.runRowAction("case-wait", "CLAIM_PREPARATION", {});
+  await controller.selectCase("case-wait");
+  assert.equal(controller.getState().savedCase?.id, "case-wait");
+  controller.stop();
+});
+
+test("a claim someone else won says so, and reads the list and the clearance again", async () => {
+  const store = volunteerStore({ capabilities: ["review", "assist"], waiting: [{ ...WAITING_ENTRY, queue: "review" }], openHelp: [OPEN_HELP_ENTRY] });
+  const { controller } = build({ store });
+  await controller.start();
+  store.waiting = [];
+  for (const claim of [
+    () => controller.runRowAction("case-wait", "CLAIM_REVIEW", {}),
+    () => {
+      store.openHelp = [];
+      return controller.runAssistanceAction("CLAIM", "help-1");
+    },
+  ]) {
+    const checks = countOf(store, "getClearance");
+    const failure = refusedAs("NOT_FOUND");
+    store.failNext = failure;
+    await assert.rejects(claim(), { code: "NOT_FOUND" });
+    const state = controller.getState();
+    assert.equal(state.error.message, CLAIM_LOST);
+    assert.equal(state.retryable, false);
+    assert.ok(countOf(store, "getClearance") > checks, "the clearance is read again");
+    assert.deepEqual(state.cases, []);
+  }
+  assert.deepEqual(controller.getState().assistance, []);
+  controller.stop();
+});
+
+test("a waiting case that changed is read again before the refusal is said", async () => {
+  const store = volunteerStore({ waiting: [WAITING_ENTRY] });
+  const { controller } = build({ store });
+  await controller.start();
+  store.waiting = [{ ...WAITING_ENTRY, revision: 9 }];
+  store.failNext = refusedAs("CONFLICT");
+  await assert.rejects(controller.runRowAction("case-wait", "CLAIM_PREPARATION", {}), { code: "CONFLICT" });
+  assert.match(controller.getState().error.message, /The newest version is shown/);
+  assert.equal(controller.getState().cases[0].revision, 9);
+  controller.stop();
+});
+
+test("a role that narrows drops an office list still on its way, and reads the narrower lists", async () => {
+  const store = volunteerStore({ capabilities: ["admin"], cases: [OWN_CASE, { ...OWN_CASE, id: "case-other", preparerId: "person-other" }] });
+  const { controller } = build({ store });
+  await controller.start();
+  const wide = store.listCases;
+  let answer;
+  store.listCases = () => new Promise((resolve) => (answer = resolve));
+  void store.handlers.onChange({ table: "cases", eventType: "UPDATE", id: "case-other", caseId: "case-other" });
+  await tick();
+  const late = [...store.records.values()];
+  store.listCases = wide;
+  store.records.delete("case-other");
+  store.nextClearance = { cleared: true, missing: [], capabilities: ["prepare"], isAdmin: false };
+  await controller.checkClearance();
+  answer(late);
+  await tick();
+  assert.deepEqual(controller.getState().cases.map((record) => record.id), ["case-own"]);
+  assert.ok(store.calls.includes("listWaiting"));
+  controller.stop();
+});
+
+// ---- clients waiting for documents -----------------------------------------
+
+const intakerStore = () =>
+  Object.assign(volunteerStore({ capabilities: ["receive_documents"], owing: [OWING_ENTRY] }), {
+    documents: { "case-owes": structuredClone(CLIENT_DOCUMENTS) },
+  });
+
+test("logging and correcting a contact on a listed client reads the list again, never the case", async () => {
+  const store = intakerStore();
+  store.logContact = async (request) => {
+    store.writes.push(request);
+    return { actionId: request.actionId };
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  for (const write of [
+    () => controller.logContact("case-owes", CONTACT_ENTRY),
+    () => controller.editContact("contact-7", CONTACT_ENTRY),
+  ]) {
+    const reads = countOf(store, "listDocumentsWaiting");
+    assert.ok(await write());
+    assert.equal(countOf(store, "listDocumentsWaiting"), reads + 1);
+    assert.equal(controller.getState().error, null);
+  }
+  assert.equal(store.writes[1].expectedRevision, 2);
+  assert.ok(!store.calls.some((entry) => entry.startsWith("getCase")));
+  controller.stop();
+});
+
+test("a client who leaves the list while their panel is open takes the panel and the phone along", async () => {
+  const store = intakerStore();
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openDialog("client-documents", { caseId: "case-owes" });
+  controller.togglePanel("contact-edit:contact-7");
+  const losses = controller.getState().accessLosses;
+  store.owing = [];
+  await store.handlers.onChange(SIGNAL);
+  const state = controller.getState();
+  assert.equal(state.dialog, null);
+  assert.equal(state.error.message, CHASE_LOST);
+  assert.equal(state.retryable, false);
+  assert.equal(state.screen, "staff");
+  assert.equal(state.accessLosses, losses + 1);
+  assert.deepEqual(state.openPanels, []);
+  assert.doesNotMatch(JSON.stringify(state), /2155550199|Park/);
+  controller.stop();
+});
+
+test("a client who leaves the list with no panel open goes without a word", async () => {
+  const store = intakerStore();
+  const { controller } = build({ store });
+  await controller.start();
+  store.owing = [];
+  await store.handlers.onChange(SIGNAL);
+  assert.equal(controller.getState().error, null);
+  assert.deepEqual(controller.getState().documentsWaiting, []);
+  controller.stop();
+});
+
+test("a contact logged as the client leaves the list is confirmed, not refused", async () => {
+  const store = intakerStore();
+  store.logContact = async (request) => {
+    store.owing = [];
+    await store.handlers.onChange(SIGNAL);
+    return { actionId: request.actionId };
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openDialog("client-documents", { caseId: "case-owes" });
+  assert.ok(await controller.logContact("case-owes", CONTACT_ENTRY));
+  const state = controller.getState();
+  assert.equal(state.dialog, null);
+  assert.equal(state.error, null);
+  assert.ok(!store.calls.some((entry) => entry.startsWith("getCase")));
+  controller.stop();
+});
+
+test("a contact refused because the client left the list says so and closes the panel", async () => {
+  for (const write of ["logContact", "editContact"]) {
+    const store = intakerStore();
+    const { controller } = build({ store });
+    await controller.start();
+    controller.openDialog("client-documents", { caseId: "case-owes" });
+    store.owing = [];
+    store.failNext = refusedAs("NOT_FOUND");
+    await assert.rejects(
+      write === "logContact" ? controller.logContact("case-owes", CONTACT_ENTRY) : controller.editContact("contact-7", CONTACT_ENTRY),
+      { code: "NOT_FOUND" },
+    );
+    const state = controller.getState();
+    assert.equal(state.error.message, CHASE_LOST, write);
+    assert.equal(state.dialog, null);
+    assert.deepEqual(state.documentsWaiting, []);
+    controller.stop();
+  }
+});
+
+test("a contact whose reply was lost, on a client who then leaves, is sent again and confirmed", async () => {
+  for (const method of ["logContact", "editContact"]) {
+    const store = intakerStore();
+    store[method] = async (request) => ({ actionId: request.actionId });
+    const ids = loseFirstReply(store, method);
+    const { controller } = build({ store });
+    await controller.start();
+    controller.openDialog("client-documents", { caseId: "case-owes" });
+    await assert.rejects(
+      method === "logContact" ? controller.logContact("case-owes", CONTACT_ENTRY) : controller.editContact("contact-7", CONTACT_ENTRY),
+      { code: "OFFLINE" },
+    );
+    store.owing = [];
+    await store.handlers.onChange(SIGNAL);
+    assert.equal(controller.getState().dialog, null);
+    assert.equal(controller.getState().error.code, "OFFLINE");
+    assert.equal(controller.getState().retryable, true);
+    assert.deepEqual(await controller.retryLast(), {
+      local: true,
+      done: { kind: "contact", type: method === "logContact" ? "logged" : "updated", about: "#1051 Mina Park: " },
+    });
+    assert.equal(new Set(ids).size, 1);
+    assert.equal(controller.getState().error, null);
+    controller.stop();
+  }
+});
+
+test("a repeat that is refused after all says the client may not be waiting any more", async () => {
+  const store = intakerStore();
+  let calls = 0;
+  store.logContact = async () => {
+    calls += 1;
+    throw refusedAs(calls === 1 ? "OFFLINE" : "NOT_FOUND");
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  controller.openDialog("client-documents", { caseId: "case-owes" });
+  await assert.rejects(controller.logContact("case-owes", CONTACT_ENTRY));
+  store.owing = [];
+  await store.handlers.onChange(SIGNAL);
+  assert.deepEqual(await controller.retryLast(), { local: true });
+  assert.equal(controller.getState().error.message, `#1051 Mina Park: ${CHASE_LOST}`);
+  assert.equal(controller.getState().retryable, false);
+  controller.stop();
+});
+
+// ---- Find a client, and a client's documents -------------------------------
+
+const CLIENT_DOCUMENTS = Object.freeze({
+  caseId: "case-owes",
+  revision: 3,
+  clientNumber: 1051,
+  firstName: "Mina",
+  lastName: "Park",
+  stage: "awaiting_documents",
+  holdOrigin: null,
+  hasAccount: false,
+  requests: [{ id: "request-1", title: "W-2", message: "From the second job" }],
+  received: [],
+});
+// Follow-ups with one client who owes one document. Recording it takes the
+// client off the list, as the database does.
+function recordingStore(extra = {}) {
+  const store = volunteerStore({ capabilities: ["receive_documents"], owing: [OWING_ENTRY], ...extra });
+  store.documents = { "case-owes": structuredClone(CLIENT_DOCUMENTS) };
+  store.act = async (request) => {
+    store.calls.push(`act:${request.type}`);
+    store.writes.push(request);
+    const failure = store.failNext;
+    if (failure) {
+      store.failNext = null;
+      throw failure;
+    }
+    const held = store.documents[request.caseId];
+    const [taken] = held.requests.splice(held.requests.findIndex((entry) => entry.id === request.payload.requestId), 1);
+    held.received.push({ name: "Received in person", requestTitle: taken.title, receivedAt: "2026-12-29T15:00:00Z" });
+    held.revision += 1;
+    if (!held.requests.length) store.owing = store.owing.filter((entry) => entry.caseId !== request.caseId);
+    return { actionId: request.actionId, caseId: request.caseId, revision: held.revision };
+  };
+  return store;
+}
+const opensCase = (store) => store.calls.some((entry) => entry.startsWith("getCase"));
+const NO_SEARCH = { query: "", results: null, status: "idle" };
+
+test("Find a client asks for two characters, then shows what the search answers", async () => {
+  const store = recordingStore();
+  store.found = { clients: [{ caseId: "case-9", clientNumber: 1009, firstName: "José", lastName: "García", stage: "awaiting_documents" }], more: true };
+  const { controller } = build({ store });
+  await controller.start();
+  assert.deepEqual(controller.getState().findClient, NO_SEARCH);
+  for (const short of ["g", " g ", "\u{3000}g\xa0"]) {
+    await controller.findClient(short);
+    assert.equal(controller.getState().findClient.status, "short");
+  }
+  assert.deepEqual(store.searches, []);
+  await controller.findClient(" garc ");
+  assert.deepEqual(store.searches, ["garc"]);
+  assert.deepEqual(controller.getState().findClient, { query: " garc ", results: store.found, status: "ready" });
+  await controller.findClient("  ");
+  assert.deepEqual(controller.getState().findClient, { query: "  ", results: null, status: "idle" });
+  controller.stop();
+});
+
+test("a late answer to an older search doesn't replace a newer one", async () => {
+  const store = recordingStore();
+  const answers = {};
+  store.findClient = (name) => new Promise((resolve, reject) => (answers[name] = { resolve, reject }));
+  const { controller } = build({ store });
+  await controller.start();
+  const of = (lastName) => ({ clients: [{ caseId: lastName, clientNumber: 1, firstName: "A", lastName, stage: "preparing" }], more: false });
+  const old = controller.findClient("ga");
+  const older = controller.findClient("gar");
+  const newest = controller.findClient("garc");
+  answers.garc.resolve(of("Garcia"));
+  await newest;
+  answers.ga.resolve(of("Gale"));
+  answers.gar.reject(refusedAs("OFFLINE"));
+  await Promise.all([old, older]);
+  assert.equal(controller.getState().findClient.results.clients[0].lastName, "Garcia");
+  assert.equal(controller.getState().findClient.status, "ready");
+  // Nor does it come back once the box is short again.
+  const late = controller.findClient("park");
+  await controller.findClient("p");
+  answers.park.resolve(of("Park"));
+  await late;
+  assert.deepEqual(controller.getState().findClient, { query: "p", results: null, status: "short" });
+  controller.stop();
+});
+
+test("a search that fails says so in its box", async () => {
+  const store = recordingStore();
+  store.findClient = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.findClient("Garcia");
+  assert.equal(controller.getState().findClient.status, "failed");
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("the searched name is never saved with the window, and goes at sign-out", async () => {
+  const store = recordingStore();
+  const { controller, sessionStorage } = build({ store });
+  await controller.start();
+  const saved = [];
+  const setItem = sessionStorage.setItem.bind(sessionStorage);
+  sessionStorage.setItem = (key, value) => (saved.push(value), setItem(key, value));
+  await controller.findClient("Zebedee");
+  controller.setFindClientDraft("Zebedeeus");
+  assert.equal(controller.getState().findClient.query, "Zebedeeus");
+  controller.togglePanel("contact-edit:contact-7");
+  assert.ok(saved.length > 0);
+  assert.doesNotMatch(saved.join(), /Zebedee/);
+  await controller.signOut();
+  assert.deepEqual(controller.getState().findClient, NO_SEARCH);
+  controller.stop();
+});
+
+test("only someone who records documents and doesn't see every case searches", async () => {
+  for (const capabilities of [["prepare"], ["assist"], ["admin", "receive_documents"]]) {
+    const store = volunteerStore({ capabilities });
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.findClient("Garcia");
+    assert.deepEqual(store.searches, [], capabilities.join());
+    controller.stop();
+  }
+});
+
+test("losing the role takes the search, its results and an open client's documents along", async () => {
+  const store = recordingStore();
+  store.documents["case-9"] = { ...structuredClone(CLIENT_DOCUMENTS), caseId: "case-9" };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.findClient("Garcia");
+  await controller.openClientDocuments("case-9");
+  store.nextClearance = { cleared: true, missing: [], capabilities: ["assist"], isAdmin: false };
+  await controller.checkClearance();
+  const state = controller.getState();
+  assert.equal(state.dialog, null);
+  assert.equal(state.clientDocuments, null);
+  assert.deepEqual(state.findClient, NO_SEARCH);
+  controller.stop();
+});
+
+test("a client's documents open in the drawer, and never the case", async () => {
+  const store = recordingStore();
+  const { controller } = build({ store });
+  await controller.start();
+  const opening = controller.openClientDocuments("case-owes");
+  assert.equal(controller.getState().dialog, "client-documents");
+  assert.deepEqual(controller.getState().dialogContext, { caseId: "case-owes" });
+  assert.deepEqual(controller.getState().clientDocuments, { caseId: "case-owes", status: "loading", documents: null });
+  await opening;
+  assert.deepEqual(controller.getState().clientDocuments, { caseId: "case-owes", status: "ready", documents: CLIENT_DOCUMENTS });
+  // Anything that changes the list reads them again.
+  store.documents["case-owes"].requests.push({ id: "request-2", title: "1099-INT", message: null });
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  assert.equal(controller.getState().clientDocuments.documents.requests.length, 2);
+  controller.closeDialog();
+  assert.equal(controller.getState().clientDocuments, null);
+  assert.ok(!opensCase(store));
+  controller.stop();
+});
+
+test("documents that couldn't be read say so, and Try again reads them", async () => {
+  const store = recordingStore();
+  const read = store.clientDocuments;
+  store.clientDocuments = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  assert.equal(controller.getState().clientDocuments.status, "failed");
+  assert.equal(controller.getState().retryable, true);
+  store.clientDocuments = read;
+  await controller.retryLast();
+  assert.equal(controller.getState().clientDocuments.status, "ready");
+  assert.equal(controller.getState().error, null);
+  controller.stop();
+});
+
+test("documents of a client who is gone close the drawer and say so", async () => {
+  const store = recordingStore();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-unknown");
+  assert.equal(controller.getState().dialog, null);
+  assert.equal(controller.getState().error.message, CHASE_LOST);
+  controller.stop();
+});
+
+test("recording a document sends the drawer's revision and keeps the drawer, updated", async () => {
+  const store = recordingStore();
+  store.documents["case-owes"].requests.push({ id: "request-2", title: "1099-INT", message: null });
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  const reads = countOf(store, "clientDocuments:case-owes");
+  assert.ok(await controller.recordClientDocument("case-owes", "request-1", 3));
+  const { actionId, ...sent } = store.writes[0];
+  assert.ok(actionId);
+  assert.deepEqual(sent, { caseId: "case-owes", expectedRevision: 3, type: "RECORD_DOCUMENT_RESPONSE", payload: { requestId: "request-1" } });
+  assert.equal(countOf(store, "clientDocuments:case-owes"), reads + 1);
+  const state = controller.getState();
+  assert.equal(state.dialog, "client-documents");
+  assert.deepEqual(state.clientDocuments.documents.requests.map((entry) => entry.id), ["request-2"]);
+  assert.equal(state.clientDocuments.documents.received.length, 1);
+  assert.equal(state.documentsWaiting.length, 1);
+  assert.equal(state.busy, false);
+  assert.ok(!opensCase(store));
+  controller.stop();
+});
+
+test("recording the last document keeps the drawer without the phone, and says no error", async () => {
+  for (const [name, during] of [
+    ["the list is read after it", async () => {}],
+    ["a signal comes first", async (store) => store.handlers.onChange(SIGNAL)],
+  ]) {
+    const store = recordingStore();
+    const act = store.act;
+    store.act = async (request) => {
+      const receipt = await act(request);
+      await during(store);
+      return receipt;
+    };
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    controller.togglePanel("contact-edit:contact-7");
+    assert.ok(await controller.recordClientDocument("case-owes", "request-1", 3), name);
+    const state = controller.getState();
+    assert.equal(state.dialog, "client-documents", name);
+    assert.equal(state.error, null, name);
+    assert.deepEqual(state.documentsWaiting, [], name);
+    assert.deepEqual(state.openPanels, [], name);
+    assert.equal(state.clientDocuments.documents.received.length, 1, name);
+    assert.doesNotMatch(JSON.stringify(state), /2155550199/, name);
+    controller.stop();
+  }
+});
+
+test("a recorded last document whose list read failed still ends without an error", async () => {
+  const store = recordingStore();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  const list = store.listDocumentsWaiting;
+  store.listDocumentsWaiting = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  assert.ok(await controller.recordClientDocument("case-owes", "request-1", 3));
+  assert.equal(controller.getState().error.code, "OFFLINE");
+  assert.equal(controller.getState().clientDocuments.documents.received.length, 1);
+  store.listDocumentsWaiting = list;
+  await store.handlers.onChange(SIGNAL);
+  assert.notEqual(controller.getState().error?.message, CHASE_LOST);
+  assert.equal(controller.getState().dialog, "client-documents");
+  assert.deepEqual(controller.getState().documentsWaiting, []);
+  // The next time the client leaves is somebody else's doing.
+  store.owing = [OWING_ENTRY];
+  await store.handlers.onChange(SIGNAL);
+  store.owing = [];
+  await store.handlers.onChange(SIGNAL);
+  assert.equal(controller.getState().dialog, null);
+  assert.equal(controller.getState().error.message, CHASE_LOST);
+  controller.stop();
+});
+
+test("a colleague recorded it first: refused, read again, and the page says the case changed", async () => {
+  for (const code of ["CONFLICT", "INVALID_TRANSITION"]) {
+    const store = recordingStore();
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    // Their record was the last one, so the client has left the list too.
+    store.documents["case-owes"] = { ...CLIENT_DOCUMENTS, revision: 4, requests: [], received: [{ name: "Theirs", requestTitle: "W-2", receivedAt: "2026-12-29T15:00:00Z" }] };
+    store.owing = [];
+    store.failNext = refusedAs(code);
+    await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code });
+    const state = controller.getState();
+    assert.equal(state.error.message, "This case changed. Check the list and try again.", code);
+    assert.equal(state.retryable, false);
+    assert.equal(state.dialog, "client-documents");
+    assert.equal(state.clientDocuments.documents.revision, 4);
+    assert.deepEqual(state.documentsWaiting, []);
+    assert.ok(!opensCase(store));
+    controller.stop();
+  }
+});
+
+test("a recording whose reply was lost is sent again with the same action id", async () => {
+  for (const again of ["Try again", "the same press"]) {
+    const store = recordingStore();
+    const ids = loseFirstReply(store, "act");
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code: "OFFLINE" });
+    assert.equal(controller.getState().retryable, true);
+    assert.equal(controller.getState().dialog, "client-documents");
+    if (again === "Try again")
+      assert.deepEqual(await controller.retryLast(), { local: true, done: { kind: "document", type: "RECORD_DOCUMENT_RESPONSE" } });
+    else assert.ok(await controller.recordClientDocument("case-owes", "request-1", 3));
+    assert.equal(ids.length, 2);
+    assert.equal(new Set(ids).size, 1, again);
+    assert.equal(controller.getState().error, null);
+    assert.equal(controller.getState().clientDocuments.documents.received.length, 1);
+    controller.stop();
+  }
+});
+
+test("a recording's lost reply keeps its Try again when the client leaves the list by it", async () => {
+  for (const failsBetween of [false, true]) {
+    const store = recordingStore();
+    const ids = loseFirstReply(store, "act");
+    const { controller, events } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code: "OFFLINE" });
+    if (failsBetween) {
+      const online = goOffline(store);
+      await events.emit("focus");
+      online();
+    }
+    await store.handlers.onChange(SIGNAL);
+    assert.deepEqual(controller.getState().documentsWaiting, []);
+    assert.equal(controller.getState().error.code, "OFFLINE");
+    assert.equal(controller.getState().retryable, true);
+    assert.equal((await controller.retryLast()).done.kind, "document");
+    assert.equal(new Set(ids).size, 1);
+    assert.equal(controller.getState().error, null);
+    controller.stop();
+  }
+});
+
+test("documents gone by the next read don't replace a lost reply", async () => {
+  for (const write of [
+    (c) => c.recordClientDocument("case-owes", "request-1", 3),
+    (c) => c.logContact("case-owes", CONTACT_ENTRY),
+  ]) {
+    const store = recordingStore();
+    store.act = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    store.logContact = store.act;
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    await assert.rejects(write(controller), { code: "OFFLINE" });
+    // Still listed when the list was read, gone when the documents were.
+    store.documents = {};
+    await store.handlers.onChange(SIGNAL);
+    await tick();
+    assert.equal(controller.getState().dialog, null);
+    assert.equal(controller.getState().error.code, "OFFLINE");
+    assert.equal(controller.getState().retryable, true);
+    controller.stop();
+  }
+});
+
+test("a changed case makes the same press a new request, and a later answer ends the old one", async () => {
+  const store = recordingStore();
+  store.act = async (request) => {
+    store.writes.push(request);
+    throw refusedAs(store.writes.length === 1 ? "OFFLINE" : "CONFLICT");
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code: "OFFLINE" });
+  await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 4), { code: "CONFLICT" });
+  assert.equal(controller.getState().retryable, false);
+  await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code: "CONFLICT" });
+  assert.equal(new Set(store.writes.map((entry) => entry.actionId)).size, 3);
+  controller.stop();
+});
+
+// Two clients who owe documents, for a write of one that ends while the other
+// one's drawer, or none, is open.
+const OTHER_ENTRY = Object.freeze({
+  ...OWING_ENTRY,
+  caseId: "case-other",
+  clientNumber: 1052,
+  answers: { tp_first_name: "Ana", tp_last_name: "Ruiz" },
+  myContacts: [],
+});
+const CONTACT_CHANGED = "Someone else changed this contact. The newest version is shown — check it and try again.";
+const MINA = "#1051 Mina Park: ";
+function twoClients() {
+  const store = recordingStore({ owing: [OWING_ENTRY, OTHER_ENTRY] });
+  store.documents["case-other"] = { ...structuredClone(CLIENT_DOCUMENTS), caseId: "case-other", clientNumber: 1052, firstName: "Ana", lastName: "Ruiz" };
+  // Neither leaves the list by one recorded document.
+  for (const held of Object.values(store.documents)) held.requests.push({ id: "request-2", title: "1099-INT", message: null });
+  store.logContact = async (request) => void store.writes.push(request);
+  return store;
+}
+const DRAWER_WRITES = [
+  {
+    name: "a recording",
+    method: "act",
+    send: (c, caseId = "case-owes") => c.recordClientDocument(caseId, "request-1", 3),
+    done: { kind: "document", type: "RECORD_DOCUMENT_RESPONSE" },
+    changed: "This case changed. Check the list and try again.",
+  },
+  {
+    name: "a contact",
+    method: "logContact",
+    send: (c, caseId = "case-owes") => c.logContact(caseId, CONTACT_ENTRY),
+    done: { kind: "contact", type: "logged" },
+    changed: CONTACT_CHANGED,
+  },
+];
+const REFUSALS = ["CONFLICT", "NOT_FOUND", "OFFLINE"];
+const saidOf = (write, code) => ({ CONFLICT: write.changed, NOT_FOUND: CHASE_LOST, OFFLINE: "OFFLINE" })[code];
+// The next call of `method` waits until `end` is called with its failure, or
+// with nothing to let it through.
+function holdNext(store, method) {
+  const original = store[method].bind(store);
+  const ids = [];
+  let end;
+  const held = new Promise((resolve, reject) => (end = (failure) => (failure ? reject(failure) : resolve())));
+  store[method] = async (request) => {
+    ids.push(request.actionId);
+    if (ids.length === 1) await held;
+    return await original(request);
+  };
+  return { ids, end };
+}
+// What the page under a drawer, or the drawer, has to say.
+const saying = (controller) => {
+  const { error, errorCase, retryable } = controller.getState();
+  return error ? [error.message, errorCase, retryable] : null;
+};
+// Mina's write is out, her drawer is closed, and then `open` is opened.
+async function leftWhileOut(write, open) {
+  const store = twoClients();
+  const held = holdNext(store, write.method);
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  const sending = write.send(controller);
+  controller.closeDialog();
+  if (open) await controller.openClientDocuments(open);
+  return { store, controller, sending, ...held };
+}
+
+test("a client's failed write is never said in another client's drawer, and waits for the page", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const code of REFUSALS) {
+      const label = write.name + " " + code;
+      const { controller, sending, end, ids } = await leftWhileOut(write, "case-other");
+      end(refusedAs(code));
+      await assert.rejects(sending, { code });
+      assert.equal(controller.getState().dialogContext.caseId, "case-other", label);
+      assert.equal(saying(controller), null, label);
+      assert.equal(controller.getState().retryable, false, label);
+      assert.equal(controller.getState().busy, false, label);
+      controller.closeDialog();
+      assert.deepEqual(saying(controller), [MINA + saidOf(write, code), "case-owes", code === "OFFLINE"], label);
+      if (code === "OFFLINE") {
+        assert.deepEqual(await controller.retryLast(), { local: true, done: { ...write.done, about: MINA } }, label);
+        assert.equal(new Set(ids).size, 1, label);
+        assert.equal(ids.length, 2, label);
+      } else controller.dismissError();
+      assert.equal(saying(controller), null, label);
+      controller.stop();
+    }
+});
+
+test("a write that fails once its drawer is closed names its client on the page", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const code of REFUSALS) {
+      const label = write.name + " " + code;
+      const { controller, sending, end, ids } = await leftWhileOut(write, null);
+      end(refusedAs(code));
+      await assert.rejects(sending, { code });
+      assert.deepEqual(saying(controller), [MINA + saidOf(write, code), "case-owes", code === "OFFLINE"], label);
+      if (code === "OFFLINE") {
+        assert.deepEqual(await controller.retryLast(), { local: true, done: { ...write.done, about: MINA } }, label);
+        assert.equal(new Set(ids).size, 1, label);
+        assert.equal(saying(controller), null, label);
+      }
+      controller.stop();
+    }
+});
+
+test("two clients' failures are each said in their place, with their own Try again", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const code of REFUSALS) {
+      const label = write.name + " " + code;
+      const { store, controller, sending, end, ids } = await leftWhileOut(write, "case-other");
+      // The other client's own request is lost, and then Mina's fails.
+      const lost = loseFirstReply(store, write.method === "act" ? "logContact" : "act");
+      const other = DRAWER_WRITES.find((entry) => entry !== write);
+      await assert.rejects(other.send(controller, "case-other"), { code: "OFFLINE" });
+      const own = saying(controller);
+      assert.equal(own[1], "case-other", label);
+      end(refusedAs(code));
+      await assert.rejects(sending, { code });
+      assert.deepEqual(saying(controller), own, label);
+      controller.closeDialog();
+      assert.deepEqual(saying(controller), ["#1052 Ana Ruiz: OFFLINE", "case-other", true], label);
+      assert.deepEqual((await controller.retryLast()).done, { ...other.done, about: "#1052 Ana Ruiz: " }, label);
+      assert.deepEqual([lost.length, new Set(lost).size], [2, 1], label);
+      assert.deepEqual(saying(controller), [MINA + saidOf(write, code), "case-owes", code === "OFFLINE"], label);
+      if (code === "OFFLINE") {
+        assert.deepEqual((await controller.retryLast()).done, { ...write.done, about: MINA }, label);
+        assert.deepEqual([ids.length, new Set(ids).size], [2, 1], label);
+        assert.equal(saying(controller), null, label);
+      }
+      controller.stop();
+    }
+});
+
+test("another client's failure leaves a drawer's own documents error and its Try again", async () => {
+  for (const write of DRAWER_WRITES) {
+    const { store, controller, sending, end } = await leftWhileOut(write, null);
+    const read = store.clientDocuments;
+    store.clientDocuments = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    await controller.openClientDocuments("case-other");
+    const own = saying(controller);
+    assert.deepEqual(own, ["OFFLINE", "case-other", true]);
+    end(refusedAs("CONFLICT"));
+    await assert.rejects(sending, { code: "CONFLICT" });
+    assert.deepEqual(saying(controller), own, write.name);
+    store.clientDocuments = read;
+    await controller.retryLast();
+    assert.equal(controller.getState().clientDocuments.documents.caseId, "case-other");
+    assert.equal(saying(controller), null, write.name);
+    controller.closeDialog();
+    assert.deepEqual(saying(controller), [MINA + write.changed, "case-owes", false], write.name);
+    controller.stop();
+  }
+});
+
+test("a failure already said moves to the page when another client opens, and back in its own drawer", async () => {
+  for (const write of DRAWER_WRITES) {
+    const store = twoClients();
+    const ids = loseFirstReply(store, write.method);
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    await assert.rejects(write.send(controller), { code: "OFFLINE" });
+    assert.equal(saying(controller)[0], "OFFLINE");
+    controller.closeDialog();
+    assert.deepEqual(saying(controller), [MINA + "OFFLINE", "case-owes", true], write.name);
+    await controller.openClientDocuments("case-other");
+    assert.equal(saying(controller), null, write.name);
+    // What the other client's drawer does leaves it alone.
+    const other = DRAWER_WRITES.find((entry) => entry !== write);
+    assert.equal((await other.send(controller, "case-other")).about, undefined);
+    controller.dismissError();
+    assert.equal(saying(controller), null, write.name);
+    await controller.openClientDocuments("case-owes");
+    assert.deepEqual(saying(controller), ["OFFLINE", "case-owes", true], write.name);
+    assert.deepEqual(await controller.retryLast(), { local: true, done: write.done }, write.name);
+    assert.equal(new Set(ids).size, 1);
+    controller.closeDialog();
+    assert.equal(saying(controller), null, write.name);
+    controller.stop();
+  }
+});
+
+test("a write that lands names its client once their drawer is not the open one, and clears no error", async () => {
+  for (const write of DRAWER_WRITES)
+    for (const open of ["case-other", null]) {
+      const { store, controller, sending, end } = await leftWhileOut(write, null);
+      const read = store.clientDocuments;
+      if (open) {
+        store.clientDocuments = async (caseId) => {
+          if (caseId === open) throw refusedAs("OFFLINE");
+          return await read(caseId);
+        };
+        await controller.openClientDocuments(open);
+      }
+      const own = saying(controller);
+      end();
+      assert.equal((await sending).about, MINA, write.name);
+      assert.deepEqual(saying(controller), own, write.name);
+      controller.stop();
+    }
+  // In its own drawer nothing needs the name.
+  const store = twoClients();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  for (const write of DRAWER_WRITES.toReversed()) assert.equal((await write.send(controller)).about, undefined, write.name);
+  controller.stop();
+});
+
+test("a failure that waits goes at sign-out, and a lost role takes a refusal along", async () => {
+  for (const leaving of ["sign-out", "role"]) {
+    const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[0], "case-other");
+    end(refusedAs("CONFLICT"));
+    await assert.rejects(sending);
+    if (leaving === "sign-out") await controller.signOut();
+    else {
+      store.nextClearance = { cleared: true, missing: [], capabilities: ["assist"], isAdmin: false };
+      await controller.checkClearance();
+    }
+    assert.equal(controller.getState().dialog, null, leaving);
+    assert.equal(saying(controller), null, leaving);
+    controller.stop();
+  }
+});
+
+test("what a drawer's own press is refused for is said there", async () => {
+  const store = twoClients();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-other");
+  await assert.rejects(controller.editContact("contact-none", CONTACT_ENTRY), { code: "NOT_FOUND" });
+  assert.equal(controller.getState().errorCase, "case-other");
+  controller.dismissError();
+  controller.noteLocalFailure({ code: "VALIDATION", message: "Choose a time." });
+  assert.deepEqual(saying(controller), ["Choose a time.", "case-other", false]);
+  controller.stop();
+});
+
+test("a documents error goes when a later read of that client succeeds, and only that error", async () => {
+  const store = twoClients();
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  const read = store.clientDocuments;
+  store.clientDocuments = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  assert.deepEqual(saying(controller), ["OFFLINE", "case-owes", true]);
+  store.clientDocuments = read;
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  assert.equal(saying(controller), null);
+  assert.equal(controller.getState().retryable, false);
+  // A refusal of the person's own stays through the same read.
+  store.failNext = refusedAs("CONFLICT");
+  await assert.rejects(controller.recordClientDocument("case-owes", "request-1", 3), { code: "CONFLICT" });
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  assert.equal(saying(controller)[0], "This case changed. Check the list and try again.");
+  controller.stop();
+});
+
+test("a lost reply that waits outlives a failed read and its client leaving the list", async () => {
+  const writes = [...DRAWER_WRITES, { method: "editContact", send: (c) => c.editContact("contact-7", CONTACT_ENTRY), done: { kind: "contact", type: "updated" } }];
+  for (const write of writes) {
+    const store = twoClients();
+    store.editContact = async (request) => void store.writes.push(request);
+    const held = holdNext(store, write.method);
+    const { controller, events } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    const sending = write.send(controller);
+    controller.closeDialog();
+    await controller.openClientDocuments("case-other");
+    held.end(refusedAs("OFFLINE"));
+    await assert.rejects(sending, { code: "OFFLINE" });
+    const online = goOffline(store);
+    await events.emit("focus");
+    online();
+    store.owing = [OTHER_ENTRY];
+    await store.handlers.onChange(SIGNAL);
+    await tick();
+    assert.equal(controller.getState().dialog, "client-documents", write.method);
+    assert.notEqual(controller.getState().errorCase, "case-owes", write.method);
+    controller.closeDialog();
+    assert.deepEqual(saying(controller), [MINA + "OFFLINE", "case-owes", true], write.method);
+    assert.deepEqual(await controller.retryLast(), { local: true, done: { ...write.done, about: MINA } }, write.method);
+    assert.deepEqual([held.ids.length, new Set(held.ids).size], [2, 1], write.method);
+    controller.stop();
+  }
+});
+
+test("a list that couldn't be read after a write is said in that client's drawer", async () => {
+  for (const write of DRAWER_WRITES) {
+    const store = twoClients();
+    const { controller } = build({ store });
+    await controller.start();
+    await controller.openClientDocuments("case-owes");
+    store.listDocumentsWaiting = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    assert.ok(await write.send(controller));
+    assert.equal(controller.getState().errorCase, "case-owes", write.name);
+    controller.stop();
+  }
+});
+
+// The form as a page or a drawer draws it now, sent with its Contact time
+// untouched.
+function untouchedEntry(html, scope) {
+  const time = new RegExp(`id="field-${scope}-contactedAt"[^>]*value="([^"]*)"`).exec(html)?.[1];
+  assert.ok(time, `${scope} is on screen`);
+  return contactEntryFromForm({
+    contactedAt: time, direction: "outgoing", withWhom: "client", method: "phone", purpose: "request_documents", outcomeVoice: "no_answer", note: "Left word.",
+  });
+}
+const OPEN_TASK = Object.freeze({ id: "task-1", status: "open", reason: "Ask for the W-2", purpose: "request_documents", assigneeId: "person-alex", createdAt: "2026-12-28T15:00:00Z" });
+const CONTACT_FORMS = [
+  {
+    name: "the client's drawer", scope: "chase-case-owes-contact-new", caseId: "case-owes", followupId: null,
+    start: async () => {
+      const store = twoClients();
+      store.owing = [{ ...OWING_ENTRY, myContacts: [] }];
+      const { controller } = build({ store });
+      await controller.start();
+      await controller.openClientDocuments("case-owes");
+      return { store, controller, html: () => dialog(controller.getState()) };
+    },
+  },
+  ...[
+    ["the Contacts tab", "contacts", null, "contact-new"],
+    ["a task on the Follow-up tab", "followup", "task-1", "contact-task-task-1"],
+    ["the office's Log contact drawer", null, "task-1", "contact-task-task-1"],
+  ].map(([name, tab, followupId, scope]) => ({
+    name, scope, caseId: "fixture-a", followupId,
+    start: async () => {
+      const store = adminStaffStore({
+        people: [{ id: "person-sam", name: "Sam", capabilities: ["admin", "followup"] }],
+        cases: [sampleCase({ followups: [OPEN_TASK] })],
+      });
+      const { controller } = build({ store });
+      await controller.start();
+      await controller.selectCase("fixture-a");
+      if (tab) controller.setCaseTab(tab);
+      else controller.openDialog("log-call", { caseId: "fixture-a" });
+      return { store, controller, html: () => (tab ? staffScreen(controller.getState()) : dialog(controller.getState())) };
+    },
+  })),
+];
+
+test("Log contact pressed again after a lost reply is the same request, however late", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  for (const form of CONTACT_FORMS) {
+    const { store, controller, html } = await form.start();
+    const sent = [];
+    const receipts = new Set();
+    let lose = 2;
+    store.logContact = async (request) => {
+      sent.push(request);
+      receipts.add(request.actionId);
+      if (lose-- > 0) throw refusedAs("OFFLINE");
+    };
+    const press = () => controller.logContact(form.caseId, untouchedEntry(html(), form.scope), form.followupId);
+    await assert.rejects(press(), { code: "OFFLINE" });
+    t.mock.timers.setTime(Date.now() + 120_000);
+    // The press again is lost too, and the time still stands.
+    await assert.rejects(press(), { code: "OFFLINE" });
+    t.mock.timers.setTime(Date.now() + 120_000);
+    assert.ok(await press(), form.name);
+    assert.equal(receipts.size, 1, form.name);
+    assert.deepEqual(sent[2], sent[0], form.name);
+    // Answered: the time is now's again, and the next press a new contact.
+    t.mock.timers.setTime(Date.now() + 120_000);
+    const next = untouchedEntry(html(), form.scope);
+    assert.equal(Date.parse(next.contactedAt), Date.now(), form.name);
+    await controller.logContact(form.caseId, next, form.followupId);
+    assert.equal(receipts.size, 2, form.name);
+    controller.stop();
+  }
+});
+
+test("a refusal, or another contact from the same form, ends the kept Contact time", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  for (const form of CONTACT_FORMS)
+    for (const ending of ["refused", "another"]) {
+      const { store, controller, html } = await form.start();
+      let failure = refusedAs("OFFLINE");
+      store.logContact = async () => {
+        if (failure) throw failure;
+      };
+      const entry = () => untouchedEntry(html(), form.scope);
+      await assert.rejects(controller.logContact(form.caseId, entry(), form.followupId));
+      const kept = entry().contactedAt;
+      t.mock.timers.setTime(Date.now() + 120_000);
+      assert.equal(entry().contactedAt, kept, form.name);
+      failure = ending === "refused" ? refusedAs("VALIDATION") : null;
+      const last = controller.logContact(form.caseId, ending === "refused" ? entry() : { ...entry(), note: "Another" }, form.followupId);
+      if (ending === "refused") await assert.rejects(last, { code: "VALIDATION" });
+      else assert.ok(await last);
+      assert.equal(Date.parse(entry().contactedAt), Date.now(), `${form.name} ${ending}`);
+      controller.stop();
+    }
+});
+
+test("the page learns which contact's form a Try again sends", async () => {
+  const store = twoClients();
+  store.logContact = store.editContact = async () => {
+    throw refusedAs("OFFLINE");
+  };
+  const { controller } = build({ store });
+  await controller.start();
+  await controller.openClientDocuments("case-owes");
+  assert.equal(controller.getState().errorContactForm, null);
+  await assert.rejects(controller.logContact("case-owes", CONTACT_ENTRY));
+  assert.equal(controller.getState().errorContactForm, contactFormKey({ caseId: "case-owes" }));
+  await assert.rejects(controller.editContact("contact-7", CONTACT_ENTRY));
+  assert.equal(controller.getState().errorContactForm, contactFormKey({ contactId: "contact-7" }));
+  // Another error on screen is no contact's.
+  controller.noteLocalFailure({ code: "VALIDATION", message: "Choose a time." });
+  assert.equal(controller.getState().errorContactForm, null);
+  controller.stop();
+});
+
+test("a newer refusal is said before a failure that waits", async () => {
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[0], "case-other");
+  store.logContact = async () => {
+    throw refusedAs("CONFLICT");
+  };
+  await assert.rejects(controller.logContact("case-other", CONTACT_ENTRY), { code: "CONFLICT" });
+  end(refusedAs("OFFLINE"));
+  await assert.rejects(sending, { code: "OFFLINE" });
+  controller.closeDialog();
+  assert.equal(saying(controller)[1], "case-other");
+  await assert.rejects(controller.editContact("contact-none", CONTACT_ENTRY), { code: "NOT_FOUND" });
+  assert.deepEqual(saying(controller), ["This contact is no longer on screen.", null, false]);
+  // A read that fails by itself is no such thing, and neither moves the waiting one.
+  controller.dismissError();
+  assert.deepEqual(saying(controller), [MINA + "OFFLINE", "case-owes", true]);
+  controller.stop();
+});
+
+test("a failed background read doesn't hold back a failure that waits", async () => {
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[0], "case-other");
+  end(refusedAs("CONFLICT"));
+  await assert.rejects(sending, { code: "CONFLICT" });
+  store.listDocumentsWaiting = async () => {
+    throw refusedAs("SERVER_ERROR");
+  };
+  await store.handlers.onChange(SIGNAL);
+  await tick();
+  controller.closeDialog();
+  assert.deepEqual(saying(controller), [MINA + "This case changed. Check the list and try again.", "case-owes", false]);
+  controller.stop();
+});
+
+// The database keeps a contact once per action id, and loses the first reply.
+// `seen`: how the form's own list then holds it.
+function landingStore(store, form) {
+  const landed = new Map();
+  let lose = true;
+  store.logContact = async (request) => {
+    if (!landed.has(request.actionId)) {
+      landed.set(request.actionId, request.entry);
+      const row = { id: `landed-${landed.size}`, revision: 1, editedAt: null, ...request.entry, contactedAt: request.entry.contactedAt.replace(".000Z", "+00:00") };
+      // `myContacts` are the person's own and name no task or logger.
+      if (form.caseId === "case-owes")
+        store.owing = store.owing.map((entry) => (entry.caseId === form.caseId ? { ...entry, myContacts: [...entry.myContacts, row] } : entry));
+      else {
+        const record = store.records.get(form.caseId);
+        store.records.set(form.caseId, {
+          ...record,
+          revision: record.revision + 1,
+          contacts: [...(record.contacts ?? []), { ...row, followupId: request.followupId, loggedByPersonId: "person-sam", loggedAt: new Date().toISOString(), versions: [] }],
+        });
+      }
+    }
+    if (lose) {
+      lose = false;
+      throw refusedAs("OFFLINE");
+    }
+  };
+  return landed;
+}
+const logUntouched = (controller, html, form, change = {}) =>
+  controller.logContact(form.caseId, { ...untouchedEntry(html(), form.scope), ...change }, form.followupId);
+
+test("a second call hours after a lost reply is its own contact, whether the first was seen to land or not", async (t) => {
+  for (const form of CONTACT_FORMS)
+    for (const seen of [true, false])
+      for (const change of [{}, { note: "Reached her this time." }]) {
+        const label = [form.name, seen ? "seen" : "not seen", change.note ?? "same words"].join(", ");
+        t.mock.timers.reset();
+        t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+        const { store, controller, html } = await form.start();
+        const landed = landingStore(store, form);
+        await assert.rejects(logUntouched(controller, html, form), { code: "OFFLINE" });
+        const { dialog: open, dialogContext } = controller.getState();
+        if (seen) {
+          await controller.refresh();
+          assert.equal(controller.getState().error, null, label);
+        }
+        controller.dismissError();
+        if (open) controller.closeDialog();
+        t.mock.timers.setTime(Date.parse("2026-12-29T18:00:00Z"));
+        if (open) await controller.openDialog(open, dialogContext);
+        assert.ok(await logUntouched(controller, html, form, change), label);
+        assert.deepEqual([...landed.values()].map((entry) => entry.contactedAt), ["2026-12-29T15:00:00.000Z", "2026-12-29T18:00:00.000Z"], label);
+        controller.stop();
+      }
+});
+
+test("a contact seen to have landed ends its error, its Try again and its kept request", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  for (const form of CONTACT_FORMS) {
+    const { store, controller, html } = await form.start();
+    const landed = landingStore(store, form);
+    const entry = untouchedEntry(html(), form.scope);
+    await assert.rejects(controller.logContact(form.caseId, entry, form.followupId), { code: "OFFLINE" });
+    assert.deepEqual(controller.takeSeenContacts(), [], form.name);
+    await controller.refresh();
+    const state = controller.getState();
+    assert.deepEqual([state.error, state.retryable, state.sentContactTimes], [null, false, {}], form.name);
+    // Its form is emptied by the page, told once.
+    assert.deepEqual(controller.takeSeenContacts(), [contactFormKey(form)], form.name);
+    assert.deepEqual(controller.takeSeenContacts(), [], form.name);
+    // The very same words again are a second contact.
+    assert.ok(await controller.logContact(form.caseId, entry, form.followupId));
+    assert.equal(landed.size, 2, form.name);
+    controller.stop();
+  }
+});
+
+test("only the person's own new entry shows that a contact landed", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  const form = CONTACT_FORMS[1];
+  for (const [name, listed] of [
+    ["a colleague's", { loggedByPersonId: "person-jo" }],
+    ["one of a task", { followupId: "task-1" }],
+    ["other words", { note: "Somebody else's words." }],
+    ["one that was there before", { before: true }],
+  ]) {
+    const { store, controller, html } = await form.start();
+    const { before = false, ...change } = listed;
+    const entry = untouchedEntry(html(), form.scope);
+    const add = async () => {
+      const record = store.records.get(form.caseId);
+      store.records.set(form.caseId, {
+        ...record, revision: record.revision + 1,
+        contacts: [{ id: "contact-x", revision: 1, editedAt: null, versions: [], loggedAt: entry.contactedAt, followupId: null, loggedByPersonId: "person-sam", ...entry, ...change }],
+      });
+      await controller.refresh();
+    };
+    if (before) await add();
+    store.logContact = async () => {
+      throw refusedAs("OFFLINE");
+    };
+    await assert.rejects(controller.logContact(form.caseId, entry));
+    if (before) await controller.refresh();
+    else await add();
+    assert.equal(controller.getState().error?.code, "OFFLINE", name);
+    assert.deepEqual(controller.takeSeenContacts(), [], name);
+    controller.stop();
+  }
+});
+
+test("a contact that waits to be said, once seen to have landed, is not said", async () => {
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[1], "case-other");
+  end(refusedAs("OFFLINE"));
+  await assert.rejects(sending, { code: "OFFLINE" });
+  const [, other] = store.owing;
+  store.owing = [{ ...OWING_ENTRY, myContacts: [...OWING_ENTRY.myContacts, { id: "contact-8", revision: 1, editedAt: null, ...CONTACT_ENTRY }] }, other];
+  await controller.refresh();
+  controller.closeDialog();
+  assert.equal(saying(controller), null);
+  controller.stop();
+});
+
+test("the kept Contact time ends with its own error, and with no other contact's refusal", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-29T15:00:00Z") });
+  const { store, controller, sending, end } = await leftWhileOut(DRAWER_WRITES[1], "case-other");
+  end(refusedAs("OFFLINE"));
+  await assert.rejects(sending, { code: "OFFLINE" });
+  const kept = { [contactFormKey({ caseId: "case-owes" })]: CONTACT_ENTRY.contactedAt };
+  // Waiting to be said, while another client's contact is refused.
+  assert.deepEqual(controller.getState().sentContactTimes, kept);
+  store.logContact = async () => {
+    throw refusedAs("VALIDATION");
+  };
+  await assert.rejects(controller.logContact("case-other", CONTACT_ENTRY), { code: "VALIDATION" });
+  assert.deepEqual(controller.getState().sentContactTimes, kept);
+  controller.dismissError();
+  controller.closeDialog();
+  assert.equal(saying(controller)[1], "case-owes");
+  assert.deepEqual(controller.getState().sentContactTimes, kept);
+  controller.dismissError();
+  assert.deepEqual(controller.getState().sentContactTimes, {});
+  controller.stop();
+});

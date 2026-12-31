@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { validateTestTarget } from "../tools/admin/test-target.mjs";
 import { assertClassroomTarget } from "../tools/admin/classroom-target.mjs";
-import { parseMigrateArgs, isMigrationFile } from "../tools/admin/migrate.mjs";
+import { filesThrough, parseMigrateArgs, isMigrationFile } from "../tools/admin/migrate.mjs";
 const db = {
   host: "aws-0-test.pooler.supabase.com",
   port: 5432,
@@ -255,4 +255,29 @@ test("the migrator runs on the test stack by default and on the classroom only b
       () => parseMigrateArgs(argv),
       (error) => error.code === "MIGRATE_USAGE",
     );
+});
+
+test("parseMigrateArgs: --through names one migration file", () => {
+  assert.deepEqual(parseMigrateArgs(["--through", "077_case_visibility_reads.sql"]), { kind: "test", through: "077_case_visibility_reads.sql" });
+  assert.deepEqual(parseMigrateArgs(["--target", "classroom", "--through", "077_case_visibility_reads.sql"]), { kind: "classroom", through: "077_case_visibility_reads.sql" });
+  assert.deepEqual(parseMigrateArgs(["--target", "classroom"]), { kind: "classroom" });
+  for (const bad of [["--through"], ["--through", "75"], ["--through", "../x.sql"], ["--through", "a.sql", "--through", "b.sql"]])
+    assert.throws(() => parseMigrateArgs(bad), { code: "MIGRATE_USAGE" });
+  // Two valid names are refused too, and so is a second target.
+  for (const bad of [
+    ["--through", "076_a.sql", "--through", "077_b.sql"],
+    ["--target", "test", "--target", "classroom"],
+  ])
+    assert.throws(() => parseMigrateArgs(bad), { code: "MIGRATE_USAGE" });
+});
+
+test("filesThrough: the files to apply, in order, up to the named one", () => {
+  const names = ["003_c.sql", "001_a.sql", "002_b.sql"];
+  assert.deepEqual(filesThrough(names, []), ["001_a.sql", "002_b.sql", "003_c.sql"]);
+  assert.deepEqual(filesThrough(names, ["001_a.sql", "003_c.sql"]), ["001_a.sql", "002_b.sql", "003_c.sql"]);
+  assert.deepEqual(filesThrough(names, [], "002_b.sql"), ["001_a.sql", "002_b.sql"]);
+  // Stopping at the last applied file applies nothing new.
+  assert.deepEqual(filesThrough(names, ["001_a.sql", "002_b.sql"], "002_b.sql"), ["001_a.sql", "002_b.sql"]);
+  assert.throws(() => filesThrough(names, [], "004_d.sql"), { code: "MIGRATE_THROUGH" }, "no such file");
+  assert.throws(() => filesThrough(names, ["001_a.sql", "003_c.sql"], "002_b.sql"), { code: "MIGRATE_THROUGH" }, "a later file is applied");
 });

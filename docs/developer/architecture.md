@@ -25,9 +25,9 @@ foundation for production too; see [key decisions](#key-decisions-and-trade-offs
 | --- | --- | --- |
 | Browser app | `app/index.html`, `src/` (and the static landing page, `index.html` and `landing/`) | Screens, navigation, forms, live updates. Predicts permissions to hide buttons; decides nothing. |
 | Supabase Auth (GoTrue) | Supabase | Email one-time-code sign-in. Accounts exist only for approved addresses. |
-| PostgREST | Supabase | Exposes tables (read-only for browsers) and the fifty RPC functions over HTTP. |
+| PostgREST | Supabase | Exposes tables (read-only for browsers) and the fifty-five RPC functions over HTTP. |
 | PostgreSQL | Supabase | Schema, row-level security, and all workflow logic in `SECURITY DEFINER` functions. |
-| Realtime | Supabase | Pushes INSERT/UPDATE events on twenty-seven tables, filtered by the same row-level security. |
+| Realtime | Supabase | Pushes INSERT/UPDATE events on twenty-eight tables, filtered by the same row-level security. |
 | `server.mjs` | Local machine | Serves the static files and `/public-config.json` locally. Any static host can replace it. |
 | `tools/admin/` | Operator's machine | Privileged tasks (migrations, roster) behind fail-closed target guards. Never in the browser. |
 
@@ -84,21 +84,22 @@ Visibility is enforced by row-level security on every table (full policies in
 | Principal | Sees |
 | --- | --- |
 | Applicant | Their own cases, and on those only: document requests, their documents, their contact details (`case_contacts`), and plain-language progress messages (`client_events`). |
-| Staff | Every case in the workspace **except other people's unsubmitted client drafts**, plus all staff records: people, internal history, participation, follow-ups, the contact log (`contact_log`, `contact_log_versions`), reviews, assistance items, materials received. Narrowing it is the roadmap's visibility work. |
+| Staff | The cases they see, with their staff records: internal history, participation, follow-ups, the contact log (`contact_log`, `contact_log_versions`), reviews, materials received. An admin or a site coordinator sees every case **except unsubmitted client drafts**; anyone else, the cases they prepare, review or help with this season (078, [Database: whose case it is](database.md#whose-case-it-is)). What waits to be claimed, and clients who owe documents, come from functions that answer named fields only. |
 | Anonymous | Nothing. |
 
 The browser mirrors this: the applicant adapter never requests a staff table
 (`CLIENT_TABLES` in [`src/supabase-store.mjs`](../../src/supabase-store.mjs)).
 
-**Contact details are narrower on screen than in the database.** Row-level security lets every
-staff account read `case_contacts`, because it cannot tell roles apart. The screens apply decision
+**Contact details follow the case.** Since 078 a staff account reads `case_contacts` only on the cases it
+sees. On screen a phone is narrower still: a site coordinator without the Admin role reads every case with the phone
+locked, unless they work on it. The screens apply decision
 D5 themselves through `canSeeContact` in
 [`src/intake-catalogue.mjs`](../../src/intake-catalogue.mjs): office staff (`followup` or `admin`)
-on any case, a volunteer only on a case they prepare or review. The actions that change contact
+on any case, a volunteer only on a case they prepare, review or help with. The actions that change contact
 details or materials (`UPDATE_CONTACT`, `RECORD_MATERIALS`) enforce the same rule in the database
 (`vitally_private.works_on_case`, migration 013), except that a case's reviewer only reads it while
-the preparer makes corrections (076; `canEditCase` on screen). Enforcing it on reads too is part 5 of the
-redesign (access and masking) and part of [staff identity](production-roadmap.md#1-staff-identity).
+the preparer makes corrections (076; `canEditCase` on screen). An Intaker gets the phone of a client
+who owes documents from `vitally_documents_waiting`, without the case.
 
 ## The intake version
 
@@ -151,7 +152,7 @@ sequenceDiagram
   C->>S: act(envelope)
   S->>DB: rpc("vitally_apply_action", ...)
   Note over DB: one transaction: membership, acting person, receipt, lock case,<br/>authority, revision, payload, stage, eligibility,<br/>then mutate + history + revision + receipt
-  DB-->>S: receipt {actionId, caseId, reference, revision}
+  DB-->>S: receipt {actionId, caseId, reference if the caller can open the case, revision}
   S-->>C: receipt
   C->>C: refresh() and re-render
   DB-->>RT: UPDATE cases, INSERT case_events, ...
@@ -176,7 +177,7 @@ The fixed order of checks, and which error each step produces, is in
 
 ## How live updates work
 
-Realtime sends INSERT and UPDATE events for twenty-seven tables. The browser uses an event only as a
+Realtime sends INSERT and UPDATE events for twenty-eight tables. The browser uses an event only as a
 hint: it takes the table and row id, decides what might be stale (the list, the open case, the
 assistance list), and **re-reads through the normal RLS-scoped queries**. It never trusts event
 payloads as data. Realtime applies RLS too, so a client never receives another client's event.

@@ -464,13 +464,11 @@ export const CONTACT_FIELDS = Object.freeze({
 });
 
 /**
- * Whether `person` may see a case's contact details (D5: none on an available
- * case). RLS lets every staff persona read `case_contacts`, since it can't
- * tell personas apart, so screens enforce this. Mirrors 013's
- * `vitally_private.works_on_case`: office staff (`followup` or `admin`) on any
- * case, a volunteer only as the case's preparer or reviewer.
+ * Whether `person` works on the case: office staff (`followup` or `admin`) on
+ * any case, a volunteer only as its preparer or reviewer. With `readsOnly`, it
+ * mirrors 076's `vitally_private.works_on_case`.
  */
-export function canSeeContact(record, person) {
+function worksOnCase(record, person) {
   if (!person) return false;
   const capabilities = Array.isArray(person.capabilities) ? person.capabilities : [];
   if (capabilities.includes("followup") || capabilities.includes("admin")) return true;
@@ -478,19 +476,39 @@ export function canSeeContact(record, person) {
 }
 
 /**
- * The case's reviewer while the preparer makes corrections: they read the case
- * and change nothing on it, unless they are office staff. Mirrors 076's
- * `vitally_private.reads_only`.
+ * Whether `person` may see a case's contact details (D5: none on an available
+ * case). A site coordinator reads every case's, so screens enforce this. Besides
+ * those who work on it: whoever holds a claimed help request on the case
+ * (`helpingPersonId`), and an Intaker for a client who owes documents
+ * (`chasing`). Neither of those may edit (change limit-case-visibility, D8).
+ */
+export function canSeeContact(record, person) {
+  if (!person) return false;
+  return (
+    worksOnCase(record, person) ||
+    (Boolean(person.id) && person.id === record?.helpingPersonId) ||
+    record?.chasing === true
+  );
+}
+
+/**
+ * The case's reviewer while the preparer makes corrections, and its preparer and
+ * reviewer once it is Accepted or Closed: they read the case and change nothing
+ * on it, unless they are office staff. Mirrors 078's `vitally_private.reads_only`.
  */
 export function readsOnly(record, person) {
   if (!person?.id) return false;
   const capabilities = Array.isArray(person.capabilities) ? person.capabilities : [];
   if (capabilities.includes("followup") || capabilities.includes("admin")) return false;
-  return record?.stage === "corrections_required" && person.id === record.reviewerId;
+  if (record?.stage === "corrections_required") return person.id === record.reviewerId;
+  return (
+    ["accepted", "closed"].includes(record?.stage) &&
+    (person.id === record.preparerId || person.id === record.reviewerId)
+  );
 }
 
 /** Whether `person` may change a case they can see: 076's `works_on_case`. */
-export const canEditCase = (record, person) => canSeeContact(record, person) && !readsOnly(record, person);
+export const canEditCase = (record, person) => worksOnCase(record, person) && !readsOnly(record, person);
 
 /** IDs of required, visible, unanswered questions. Contact fields come from `contact`.
  * An answer the tax year doesn't offer counts as unanswered (offeredAnswers). */

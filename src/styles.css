@@ -2840,17 +2840,16 @@ textarea::placeholder {
   background: var(--vt-primary-soft);
   font-size: 12px;
 }
-/* When the tabs' full names don't fit on one line (about 560 px: a phone, or a
-   narrow window with the sidebar open), "Waiting for" is clipped and they read
-   "Preparation" and "Review", so the last tab is not off-screen (issue 147).
-   The container is the tabs' own box and not the board: see the work board's
-   block below. */
+/* Where the three tabs and their counts don't fit on one line at full size (a
+   phone), they are smaller and share the width, so the last tab is not
+   off-screen (issue 147). The container is the tabs' own box and not the board:
+   see the work board's block below. */
 .board-tabs-box {
-  flex: 1 1 570px;
+  flex: 1 1 460px;
   min-width: 0;
   container: board-tabs / inline-size;
 }
-@container board-tabs (max-width: 569px) {
+@container board-tabs (max-width: 459px) {
   .board-tabs {
     justify-content: space-between;
     gap: 8px;
@@ -2867,36 +2866,27 @@ textarea::placeholder {
   .board-tabs .btn.tab:focus-visible {
     outline-offset: 1px;
   }
-  .board-tabs .tab-lead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .board-tabs .tab-name {
-    display: inline-block;
-  }
-  .board-tabs .tab-name::first-letter {
-    text-transform: uppercase;
-  }
   .board-tabs .tab-count {
     white-space: nowrap;
   }
 }
-/* The narrowest phones, 320 px. */
-@container board-tabs (max-width: 290px) {
+/* A phone up to about 390 px: two-digit counts need the room (at 360 px, three
+   of them ran 19 px over). */
+@container board-tabs (max-width: 333px) {
   .board-tabs {
     gap: 4px;
-  }
-  .board-tabs .btn.tab {
-    font-size: 13px;
   }
   .board-tabs .tab-count {
     margin-left: 0;
     padding: 1px 5px;
+  }
+}
+/* The narrowest phones, 320 px. */
+@container board-tabs (max-width: 290px) {
+  .board-tabs .btn.tab {
+    font-size: 13px;
+  }
+  .board-tabs .tab-count {
     font-size: 11px;
   }
 }
@@ -2949,6 +2939,11 @@ textarea::placeholder {
 }
 .board-table .board-reference {
   color: var(--vt-primary);
+}
+/* The client's name on a row that can't be opened (a case that only waits). */
+.board-client-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .board-table .board-actions {
   display: table-cell;
@@ -4067,6 +4062,9 @@ textarea::placeholder {
     margin: 0;
     padding: 8px 0;
   }
+  .case-list .board-client-name {
+    padding: 8px 0 4px;
+  }
   .case-list .case-row .case-meta {
     order: 1;
     font-size: 13px;
@@ -4254,6 +4252,15 @@ textarea::placeholder {
     align-items: center;
     justify-content: space-between;
   }
+  /* The phone, best time and note of a client to chase have a line of their own. */
+  .case-list .case-row .queue-contact.chase-contact {
+    flex: 0 0 100%;
+    order: 3;
+  }
+  .case-list .case-row .queue-contact.chase-contact::before,
+  .case-list .case-row .queue-contact.chase-contact::after {
+    content: none;
+  }
 }
 /* A phone: the stage, phone, preparer and reviewer one per line, with the
    button beside them. Follow-ups has none of them: its tag takes a line. */
@@ -4404,6 +4411,74 @@ textarea::placeholder {
   background: var(--vt-background);
   border-color: var(--vt-line);
   color: var(--vt-muted);
+}
+
+/* ---- Someone who chases documents (limit-case-visibility): Find a client
+   above the queue, and the queue's rows for the clients who owe one ---- */
+.find-client {
+  padding: 18px 24px;
+  margin-bottom: 18px;
+}
+.find-client h2 {
+  margin-bottom: 10px;
+  font-size: 19px;
+}
+.find-client .board-search {
+  width: min(100%, 420px);
+  height: calc(var(--vt-tap) + 2px); /* 44 px inside the border */
+  margin-left: 0;
+}
+.find-client .board-search button {
+  width: var(--vt-tap);
+}
+.find-client-note,
+.find-client .loading-line {
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: var(--vt-muted);
+}
+.find-client-results {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.find-client-results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--vt-line);
+}
+.find-client-results .board-client-name {
+  min-width: 0;
+}
+.find-client-stage {
+  color: var(--vt-muted);
+  font-size: 14px;
+}
+.find-client-results .btn {
+  margin-left: auto;
+}
+.queue-missing {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Room for the ring around a number that is held open. */
+.chase-contact .phone-mask {
+  min-height: var(--vt-tap);
+  margin-block: 4px;
+  white-space: nowrap;
+}
+/* A surname of up to about ten letters stays in one piece beside the two buttons. */
+.office-queue .queue-client:has(.board-client-name) {
+  min-width: 100px;
+}
+.chase-contact small {
+  display: block;
+  color: var(--vt-muted);
+  overflow-wrap: anywhere;
 }
 
 /* ---- The office drawer: the modal frame at the right edge ---- */

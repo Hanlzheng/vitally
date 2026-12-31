@@ -16,6 +16,7 @@ import {
   submitVerificationCode,
 } from "./support/browser-fixture.mjs";
 import { applyArgs } from "./support/database-fixture.mjs";
+import { askFor, helpItem } from "./support/case-visibility.mjs";
 import { consent14446, draftBytes, sign14446, startApplication } from "./browser-helpers.mjs";
 import { exitFormPicture, exitFormText, pdfFromTab } from "./support/exit-form-pdf.mjs";
 import { fontName, forgetFonts, holdFont, keptFonts, spoilFont, waitForKeptFonts, watchFonts } from "./support/font-traffic.mjs";
@@ -53,7 +54,9 @@ import {
   clickCaseActionUntil,
   continueToSubmit,
   fieldByLabel,
+  findNothingOnBoard,
   findOnBoard,
+  findWaiting,
   guardToast,
   measureOverflow,
   openAllCases,
@@ -93,6 +96,7 @@ import {
   waitForSubstep,
   waitForText,
   waitForTextGone,
+  waitingRow,
   watchAlerts,
 } from "./support/story-pages.mjs";
 import { REFERENCE_PATTERN, SQLSTATE_ERROR_CODES } from "../src/contracts.mjs";
@@ -100,7 +104,9 @@ import { screeningCheckKeys } from "../src/case-actions.mjs";
 import { layoutRemarks } from "../src/exit-form-remarks.mjs";
 import { FORM_FONTS } from "../src/form-fonts.mjs";
 import { cardsFor } from "../src/document-cards.mjs";
+import { CASE_LOST, CHASE_LOST, CLAIM_LOST } from "../src/case-visibility.mjs";
 import { CONTACT_NOT_SHOWN } from "../src/staff-views.mjs";
+import { makeSampleAnswers } from "../src/sample-data.mjs";
 import { todayIso } from "../src/questionnaires.mjs";
 import { nowInput } from "../src/contact-log.mjs";
 import { addDays } from "../src/volunteer-schedule.mjs";
@@ -197,6 +203,8 @@ const ROLE_NAMES = Object.freeze({
   siteCoordinator: "Avery Lin",
   preparer: "Taylor Brooks",
   reviewer: "Jamie Ellis",
+  // Not one of the fixture's own accounts: the story adds it.
+  coordinator: "Drew Castle",
 });
 // How a contact line names the Preparer (staffShortName in src/contact-log.mjs).
 const PREPARER_SHORT_NAME = "Taylor B.";
@@ -1031,16 +1039,33 @@ async function runPermutation(t, roles) {
     const unapproved = fixture.actor("unapproved");
     // The role-named staff accounts the main story signs in as (#132): the
     // Preparer takes Alex's steps, the Reviewer Morgan's, and the Site
-    // Coordinator Sam's office work and follow-ups.
+    // Coordinator Sam's office work and follow-ups. The coordinator is a site
+    // coordinator without the Admin role (limit-case-visibility): the one kind
+    // of volunteer who still sees every case on the work board and reads one
+    // that is not theirs, phones locked. It takes the steps where a volunteer
+    // reads somebody else's case.
     const { siteCoordinatorId, preparerId, reviewerId } = fixture.database;
+    const coordinatorAccount = await fixture.database.staff({
+      key: "story_coordinator",
+      name: ROLE_NAMES.coordinator,
+      capabilities: ["prepare"],
+      siteCoordinator: true,
+    });
+    const coordinatorActor = {
+      key: "story_coordinator",
+      email: coordinatorAccount.email,
+      userId: coordinatorAccount.userId,
+    };
+    const actorFor = (role) => (role === "coordinator" ? coordinatorActor : fixture.actor(role));
     // A real person of the workspace, for the leftover-persona check: a
     // stored persona is ignored by every account, even a real person's.
     const stalePersonId = siteCoordinatorId;
-    const ROLES = Object.freeze(["siteCoordinator", "preparer", "reviewer"]);
+    const ROLES = Object.freeze(["siteCoordinator", "preparer", "reviewer", "coordinator"]);
     const roleHeading = Object.freeze({
       siteCoordinator: OFFICE_BOARD_HEADING,
       preparer: WORK_BOARD_HEADING,
       reviewer: WORK_BOARD_HEADING,
+      coordinator: WORK_BOARD_HEADING,
     });
 
     const clientWin = await openWindow(clientEngine);
@@ -1054,6 +1079,7 @@ async function runPermutation(t, roles) {
       }),
       preparer: await openWindow(staffEngine),
       reviewer: await openWindow(staffEngine),
+      coordinator: await openWindow(staffEngine),
     };
     Object.assign(storyWindows, { client: clientWin, noAccess: noAccessWin, ...roleWins });
     client = clientWin.page;
@@ -1073,6 +1099,32 @@ async function runPermutation(t, roles) {
       staff = roleWins[role].page;
       if (reference) await onCase(staff, role, reference);
       return staff;
+    };
+    const clientNumberOf = async (id) =>
+      (await one(fixture, "select client_number from public.cases where id=$1", [id])).client_number;
+    // A volunteer claims a waiting case from its row on their own board: the
+    // row names the client and can't be opened, and the claim opens the case.
+    const CLAIMED_AS = Object.freeze({ CLAIM_PREPARATION: "Preparer", CLAIM_REVIEW: "Reviewer" });
+    const pressRowClaim = async (page, type, { id, reference }) => {
+      record(
+        type,
+        await pressUntilEffect(page, {
+          press: async () => {
+            await waitForQuiet(page);
+            await waitingRow(page, id).locator(`[data-case-action="${type}"]`).click({ timeout: CLICK_MS });
+          },
+          ready: HAS_DETAIL,
+          arg: { label: CLAIMED_AS[type], value: "You" },
+          what: `${type} from the row, in its own case workspace`,
+          safeToRepeat: await unmovedSince(id),
+        }),
+      );
+      await waitForCaseWorkspace(page, reference);
+    };
+    const claimFromList = async (page, type, target) => {
+      await openBoard(page, WORK_BOARD_HEADING);
+      await findWaiting(page, target.id, await clientNumberOf(target.id));
+      await pressRowClaim(page, type, target);
     };
 
     // One run of the seed on the story's own workspace and run directory,
@@ -1124,8 +1176,10 @@ async function runPermutation(t, roles) {
     let seeded = null;
     // The help request the first seed run made, the only one on the queue.
     let seededHelpId = null;
-    // How many cases a staff board counts once the seed has run.
+    // How many cases a board that shows every case counts once the seed has
+    // run, and how many the Preparer's own does.
     let boardTotal = null;
+    let preparerTotal = null;
 
     await phase("both windows sign in with a generated code and real verification", async () => {
       await loginTestUser({ page: client, actor: applicantA, fixture });
@@ -1146,7 +1200,7 @@ async function runPermutation(t, roles) {
       await assertNoAccessScreen(noAccessPage);
       for (const role of ROLES) {
         const page = roleWins[role].page;
-        await loginTestUser({ page, actor: fixture.actor(role), fixture, heading: roleHeading[role] });
+        await loginTestUser({ page, actor: actorFor(role), fixture, heading: roleHeading[role] });
         assert.equal(await readSignedInAs(page), ROLE_NAMES[role], `the ${role} window is signed in as someone else`);
       }
       // The PCDC logo loads at /app/ in the staff sidebar and the client bar
@@ -1177,7 +1231,7 @@ async function runPermutation(t, roles) {
       await watchAlerts(noAccessPage);
       for (const role of ROLES) await watchAlerts(roleWins[role].page);
       evidence.story.signIn =
-        "applicant A in the client window, the Site Coordinator, Preparer and Reviewer each in a staff window of their own, and the account with no membership on the no-access screen, signed out and in again";
+        "applicant A in the client window, the Site Coordinator, Preparer, Reviewer and a site coordinator without Admin each in a staff window of their own, and the account with no membership on the no-access screen, signed out and in again";
     });
 
     // The story's workspace starts with no cases: nothing in the app makes
@@ -1211,16 +1265,18 @@ async function runPermutation(t, roles) {
     // ones the story's windows are signed in as.
     await phase("the seed builds its eleven cases in the story's workspace", async () => {
       const page = await use("preparer");
-      const boardCounts = (total) =>
+      const everyone = roleWins.coordinator.page;
+      const boardCounts = (board, whose, total) =>
         waitFor(
-          page,
-          `the Preparer's board to count ${total} cases`,
+          board,
+          `${whose} board to count ${total} cases`,
           (wanted) =>
             new RegExp(`of ${wanted} cases`).test(document.querySelector(".staff-board .board-head")?.textContent ?? ""),
           total,
           ARRIVAL_MS,
         );
-      await boardCounts(0);
+      await boardCounts(page, "the Preparer's", 0);
+      await boardCounts(everyone, "the coordinator's", 0);
       const before = (await readBoardTotals(page)).total;
       assert.equal(before, 0, "the Preparer's board counts cases before the seed");
       seedRunDir = await mkdtemp(path.join(os.tmpdir(), "vitally-story-seed-"));
@@ -1241,31 +1297,56 @@ async function runPermutation(t, roles) {
         2,
         "a version-2 workspace's seeded case is not on version 2",
       );
-      // The board shows them with no reload: the Preparer's window counts
-      // every seeded case and finds one by its Application ID.
+      // The boards show them with no reload. The coordinator's counts every
+      // seeded case and finds one by its Application ID. The Preparer's counts
+      // the seven they prepare and the one waiting for a preparer: not the one
+      // just sent in, the one on hold or the withdrawn one.
       boardTotal = before + result.casesCreated;
-      await boardCounts(boardTotal);
+      const { count: prepared } = await one(
+        fixture,
+        "select count(*)::int as count from public.cases where workspace_id=$1 and preparer_id=$2",
+        [fixture.database.workspaceId, preparerId],
+      );
+      assert.equal(prepared, 7, "the seed gave the Preparer another number of cases");
+      preparerTotal = prepared + 1;
+      await boardCounts(everyone, "the coordinator's", boardTotal);
+      await findOnBoard(everyone, seeded.preparation_ready.reference);
+      await boardCounts(page, "the Preparer's", preparerTotal);
       await shoot(page, "staff-board-eight-cases");
       await fitsEveryWidth(page, "the work board");
       await boardIsCompact(page, "available");
-      // A waiting tab is the board at its widest: a Phone column, and the
-      // Everyone / Mine menu in the filter row.
+      // A waiting tab has a Phone column as well.
       await showBoardTab(page, "preparation");
       assert.ok((await page.locator(".board-row .board-phone-cell").count()) > 0, "no case is waiting for preparation");
-      await fitsEveryWidth(page, "the work board's Waiting for preparation tab");
+      assert.equal(await page.locator("#menu-filter-assignment").count(), 0, "a volunteer's own board offers Whose cases");
+      await fitsEveryWidth(page, "the work board's Preparation tab");
       await boardIsCompact(page, "preparation");
       await showBoardTab(page, "available");
-      await findOnBoard(page, seeded.preparation_ready.reference);
+      // The waiting case is on the Preparer's board as a row to claim, with no
+      // way in (findWaiting); a case that is nobody's to claim is not there.
+      await findWaiting(page, seeded.preparation_ready.id, await clientNumberOf(seeded.preparation_ready.id));
+      await findNothingOnBoard(page, String(await clientNumberOf(seeded.on_hold.id)));
+      // The board at its widest is the coordinator's: the Phone column, and the
+      // Everyone / Mine menu in the filter row.
+      await showBoardTab(everyone, "preparation");
+      assert.equal(await everyone.locator("#menu-filter-assignment").count(), 1, "the coordinator's board has no Whose cases");
+      await fitsEveryWidth(everyone, "the coordinator's work board");
+      await boardIsCompact(everyone, "preparation");
+      await showBoardTab(everyone, "available");
       evidence.story.seed = {
         casesCreated: result.casesCreated,
         boardTotal,
+        preparerTotal,
         stages: Object.fromEntries(Object.entries(seeded).map(([scenario, row]) => [scenario, row.stage])),
       };
     });
 
     await phase("a new application is submitted and reaches the staff board", async () => {
-      // The Preparer's work board is the staff board here.
-      await use("preparer");
+      // The coordinator's work board is the staff board here: a case still in
+      // intake is on no other volunteer's.
+      const preparerBoard = await use("preparer");
+      await openBoard(preparerBoard, WORK_BOARD_HEADING);
+      await use("coordinator");
       classReference = await startApplication(client);
       assert.match(classReference, REFERENCE_PATTERN);
       classCase = await caseByReference(fixture, classReference);
@@ -1394,6 +1475,18 @@ async function runPermutation(t, roles) {
       );
       evidence.story.clientNumber = clientNumber;
       assert.equal((await readBoardTotals(staff)).total, boardTotal + 1);
+      // The Preparer's board has not counted it, and finds it by nothing.
+      await findNothingOnBoard(preparerBoard, digits);
+      await findNothingOnBoard(preparerBoard, classReference);
+      await clickAction(preparerBoard, "set-board-filter", { attributes: '[data-filter="search"]' });
+      await waitFor(
+        preparerBoard,
+        "the Preparer's board to count its own cases again",
+        (wanted) =>
+          new RegExp(`of ${wanted} cases`).test(document.querySelector(".staff-board .board-head")?.textContent ?? ""),
+        preparerTotal,
+        ARRIVAL_MS,
+      );
       evidence.story.reference = "matched REFERENCE_PATTERN and arrived on the board";
     });
 
@@ -1411,10 +1504,10 @@ async function runPermutation(t, roles) {
         );
         evidence.windowIsolation.clientBefore = before.stored;
 
-        // The Preparer's window goes to the new case's History tab and
+        // The coordinator's window goes to the new case's History tab and
         // reloads: it comes back to the same case and tab, and the client
         // window does not move.
-        await use("preparer", classReference);
+        await use("coordinator", classReference);
         await waitForCaseWorkspace(staff, classReference);
         await openCaseTab(staff, "history");
         await staff.reload();
@@ -1424,13 +1517,13 @@ async function runPermutation(t, roles) {
           reference: document.querySelector("#case-reference")?.textContent.trim() ?? null,
           historyShown: document.getElementById("case-panel-history")?.hidden === false,
         }));
-        const keptState = await readWindowState(staff, fixture.actor("preparer").userId);
+        const keptState = await readWindowState(staff, coordinatorActor.userId);
         assert.deepEqual(
           { ...kept, selectedCaseId: keptState?.selectedCaseId, caseTab: keptState?.caseTab },
           { reference: classReference, historyShown: true, selectedCaseId: classCase.id, caseTab: "history" },
           "the staff window did not keep its own case and tab",
         );
-        evidence.windowIsolation.staffReload = "the Preparer's window kept its own case and tab";
+        evidence.windowIsolation.staffReload = "the coordinator's window kept its own case and tab";
         // Back to Overview and the board, as the next phases expect it.
         await openCaseTab(staff, "overview");
         await openBoard(staff, WORK_BOARD_HEADING);
@@ -1539,7 +1632,9 @@ async function runPermutation(t, roles) {
     );
 
     await phase("the Preparer claims preparation and requests the sample mileage record", async () => {
-      await use("preparer", classReference);
+      // Before the claim, only somebody who sees every case can read it: the
+      // coordinator, a volunteer to this case like any other.
+      await use("coordinator", classReference);
       // The milestones are the preparer's: they show once the case is claimed.
       await waitForHeading(staff, "Case details");
       assert.equal(
@@ -1605,9 +1700,9 @@ async function runPermutation(t, roles) {
       );
       await shootWithoutSidebar(staff, "staff-contact-hidden");
 
-      await act(staff, "CLAIM_PREPARATION", {
-        detail: { label: "Preparer", value: "You" },
-      });
+      // The Preparer has only its row, and claims it there.
+      await use("preparer");
+      await claimFromList(staff, "CLAIM_PREPARATION", classCase);
       await waitFor(
         staff,
         "the milestones on the claimed case",
@@ -2578,9 +2673,9 @@ async function runPermutation(t, roles) {
       {
         const alexWin = roleWins.preparer;
         const samWin = roleWins.siteCoordinator;
-        const morganWin = roleWins.reviewer;
+        const readerWin = roleWins.coordinator;
         // Only what this phase causes is checked against its own windows.
-        const marks = new Map([alexWin, samWin, morganWin].map((win) => [win, win.errors.length]));
+        const marks = new Map([alexWin, samWin, readerWin].map((win) => [win, win.errors.length]));
         const sinceMark = (win) => ({ errors: win.errors.slice(marks.get(win)), pageErrors: win.pageErrors });
         let win1 = alexWin.page;
         const win2 = samWin.page;
@@ -2798,35 +2893,39 @@ async function runPermutation(t, roles) {
           ARRIVAL_MS,
         );
 
-        // The Preparer opens Edit again and the story moves to the Reviewer's
-        // window: the Reviewer neither sees the Preparer's open form nor gets
-        // an Edit on the Preparer's entry.
+        // The Preparer opens Edit again and the story moves to the window of
+        // the coordinator, who reads the case but does not work on it: they
+        // neither see the Preparer's open form nor get an Edit on the
+        // Preparer's entry.
         await openEdit(win1, alexId);
         const preparerPage = win1;
-        win1 = morganWin.page;
-        await onCase(win1, "reviewer", classReference);
+        // The Reviewer, whose case it isn't yet, can't find it at all.
+        await openBoard(roleWins.reviewer.page, WORK_BOARD_HEADING);
+        await findNothingOnBoard(roleWins.reviewer.page, evidence.story.clientNumber.slice(1));
+        win1 = readerWin.page;
+        await onCase(win1, "coordinator", classReference);
         await waitForCaseWorkspace(win1, classReference);
         await openCaseTab(win1, "contacts");
         await win1.locator(`[id="contact-${alexId}"]`).waitFor({ state: "visible", timeout: RENDER_MS });
         assert.equal(
           await win1.locator(`form.contact-form[data-contact-id="${alexId}"]`).count(),
           0,
-          "Morgan sees the edit form Alex left open",
+          "the coordinator sees the edit form Alex left open",
         );
         assert.equal(
           await win1.locator(`[id="contact-${alexId}"] [data-action="toggle-contact-edit"]`).count(),
           0,
-          "Morgan is offered Edit on Alex's entry",
+          "the coordinator is offered Edit on Alex's entry",
         );
         // The same check inside one window, where it can fail: the person
         // changes there. An admin — the only kind of account offered Edit on
         // the Preparer's entry — opens Edit in a window of its own and signs
-        // out, and the Reviewer signs in in that window through the real
-        // form: the open form went with the sign-out, and the Reviewer gets
+        // out, and the coordinator signs in in that window through the real
+        // form: the open form went with the sign-out, and the coordinator gets
         // no Edit (#134). Supabase's sign-out ends every session of the
         // account that signs out, so the admin is one of its own, Quinn Harper,
         // made for this check alone and signed in nowhere else; the Site
-        // Coordinator's window keeps its session. The Reviewer signing in
+        // Coordinator's window keeps its session. The coordinator signing in
         // ends nothing.
         const switchStarted = Date.now();
         const switchAdminAccount = await fixture.database.staff({
@@ -2856,9 +2955,9 @@ async function runPermutation(t, roles) {
           // A fresh document, as after any sign-out: the auth module's resend
           // cooldown lives in the one it signed out of.
           await shared.goto(`${fixture.appOrigin}/app/`);
-          await loginTestUser({ page: shared, actor: fixture.actor("reviewer"), fixture, heading: WORK_BOARD_HEADING });
+          await loginTestUser({ page: shared, actor: coordinatorActor, fixture, heading: WORK_BOARD_HEADING });
           await watchAlerts(shared);
-          assert.equal(await readSignedInAs(shared), ROLE_NAMES.reviewer, "the switched window is signed in as someone else");
+          assert.equal(await readSignedInAs(shared), ROLE_NAMES.coordinator, "the switched window is signed in as someone else");
           await openCaseByReference(shared, classReference);
           await waitForCaseWorkspace(shared, classReference);
           await openCaseTab(shared, "contacts");
@@ -2866,12 +2965,12 @@ async function runPermutation(t, roles) {
           assert.equal(
             await shared.locator(`form.contact-form[data-contact-id="${alexId}"]`).count(),
             0,
-            "the Reviewer sees the edit form the admin left open in the same window",
+            "the coordinator sees the edit form the admin left open in the same window",
           );
           assert.equal(
             await shared.locator(`[id="contact-${alexId}"] [data-action="toggle-contact-edit"]`).count(),
             0,
-            "the Reviewer is offered Edit on the Preparer's entry in the same window",
+            "the coordinator is offered Edit on the Preparer's entry in the same window",
           );
           assertConsoleQuiet(switchWin, { name: "contact log sign-out window" });
         } finally {
@@ -2886,7 +2985,7 @@ async function runPermutation(t, roles) {
           .waitFor({ state: "detached", timeout: RENDER_MS });
 
         // Sam, an admin, corrects Alex's entry; it still says Alex logged it,
-        // and Morgan's window shows the correction.
+        // and the coordinator's window shows the correction.
         await openEdit(win2, alexId);
         const corrected = await saveEdit(
           win2,
@@ -2918,7 +3017,7 @@ async function runPermutation(t, roles) {
         );
         await waitFor(
           win1,
-          "Sam's correction in Morgan's window",
+          "Sam's correction in the coordinator's window",
           ([id, wanted]) => (document.getElementById(`contact-${id}-line`)?.textContent ?? "").includes(wanted),
           [alexId, SAM_CORRECTION_NOTE],
           ARRIVAL_MS,
@@ -3004,7 +3103,7 @@ async function runPermutation(t, roles) {
 
         assertConsoleQuiet(sinceMark(alexWin), { name: "contact log window 1" });
         assertConsoleQuiet(sinceMark(samWin), { name: "contact log window 2" });
-        assertConsoleQuiet(sinceMark(morganWin), { name: "contact log window 1, the Reviewer's" });
+        assertConsoleQuiet(sinceMark(readerWin), { name: "contact log window 1, the coordinator's" });
         evidence.story.contactLog = {
           entries: ordered.length,
           liveWindow: alexKept,
@@ -3083,10 +3182,10 @@ async function runPermutation(t, roles) {
     });
 
     await phase("the Reviewer reviews: a finding, the Preparer's resubmission, then approval", async () => {
-      await use("reviewer", classReference);
-      // The Reviewer's window was last on the Contacts tab; the claim is on Overview.
+      // The Reviewer claims it from its row, before ever opening it.
+      await use("reviewer");
+      await claimFromList(staff, "CLAIM_REVIEW", classCase);
       await openCaseTab(staff, "overview");
-      await act(staff, "CLAIM_REVIEW", { detail: { label: "Reviewer", value: "You" } });
       await waitForBadge(staff, "Review in progress");
       // Part of the approval is answered first. The dialog's redraw keeps it;
       // once corrections are asked for it is dropped (checked at version 2).
@@ -3402,21 +3501,8 @@ async function runPermutation(t, roles) {
       await use("reviewer");
       await openBoard(staff, WORK_BOARD_HEADING);
       await showBoardTab(staff, "review");
-      // Claimed from the board row itself, which names the case it belongs to.
-      record(
-        "CLAIM_REVIEW",
-        await pressUntilEffect(staff, {
-          press: async () => {
-            await waitForQuiet(staff);
-            await rowFor(staff, short.reference).locator('[data-case-action="CLAIM_REVIEW"]').click({ timeout: CLICK_MS });
-          },
-          ready: HAS_DETAIL,
-          arg: { label: "Reviewer", value: "You" },
-          what: "the claimed review, in its own case workspace",
-          safeToRepeat: await unmovedSince(short.id),
-        }),
-      );
-      await waitForCaseWorkspace(staff, short.reference);
+      // Claimed from the tab's own row.
+      await pressRowClaim(staff, "CLAIM_REVIEW", short);
       // This reviewer did go over the return, so the client signs in the portal
       // and the office has nothing to go over: no call is left to record.
       await actQuestionnaire(
@@ -3756,10 +3842,13 @@ async function runPermutation(t, roles) {
           await downloadExitForm(office, regenerated.link);
         });
 
+        // A volunteer on neither side of the case, who reads it because a site
+        // coordinator sees every case.
         const volunteerAccount = await fixture.database.staff({
           key: "exit_form_volunteer",
           name: "Riley Cruz",
           capabilities: ["prepare"],
+          siteCoordinator: true,
         });
         const volunteer = volunteerWin.page;
         const volunteerFonts = watchFonts(volunteer);
@@ -4398,55 +4487,71 @@ async function runPermutation(t, roles) {
     // Regressions
     // -----------------------------------------------------------------------
 
-    const staffB = await openWindow(staffEngine);
     const clientB = await openWindow(clientEngine);
     storyWindows.clientB = clientB;
     const draftWin = await openWindow(clientEngine);
 
-    await phase("two simultaneous claims leave exactly one owner", async () => {
+    await phase("simultaneous claims leave exactly one owner", async () => {
       const target = seeded.preparation_ready;
-      // A second window of the Preparer's own account.
-      await loginTestUser({
-        page: staffB.page,
-        actor: fixture.actor("preparer"),
-        fixture,
-        heading: WORK_BOARD_HEADING,
-      });
-      await watchAlerts(staffB.page);
+      // The Preparer and the Reviewer, who can also prepare, both have it on
+      // their own board as a case waiting for a preparer. The coordinator, who
+      // sees every case and can prepare, has the unclaimed case itself open.
       await use("preparer");
-      await openBoard(staff, WORK_BOARD_HEADING);
-      await openCaseByReference(staff, target.reference);
-      await openCaseByReference(staffB.page, target.reference);
+      const reader = roleWins.coordinator.page;
+      const windows = [roleWins.preparer.page, roleWins.reviewer.page, reader];
+      const READER = 2;
+      const names = ["the Preparer's window", "the Reviewer's window", "the coordinator's case page"];
+      const claimants = [preparerId, reviewerId];
+      const claimantNames = [ROLE_NAMES.preparer, ROLE_NAMES.reviewer];
+      const targetNumber = await clientNumberOf(target.id);
+      for (const page of windows.slice(0, READER)) {
+        await openBoard(page, WORK_BOARD_HEADING);
+        await findWaiting(page, target.id, targetNumber);
+      }
+      await openBoard(reader, WORK_BOARD_HEADING);
+      await openCaseByReference(reader, target.reference);
+      // The case page's own button names no case; a row's does.
+      const ROW_CLAIM = `[data-case-action="CLAIM_PREPARATION"][data-case-id="${target.id}"]`;
+      const PAGE_CLAIM = '[data-case-action="CLAIM_PREPARATION"]:not([data-case-id])';
+      const claimButtons = [ROW_CLAIM, ROW_CLAIM, PAGE_CLAIM];
+      assert.equal(
+        (await reader.locator(PAGE_CLAIM).innerText({ timeout: RENDER_MS })).trim(),
+        "Claim preparation",
+        "the coordinator's page of an unclaimed case does not offer the claim",
+      );
+      // What each window is told when it loses: a volunteer's case is gone from
+      // their list; the coordinator still reads it, so theirs is a conflict.
+      const PAGE_CLAIM_REFUSED = "Someone else changed this case. The newest version is shown — check it and try again.";
+      const refusals = [CLAIM_LOST, CLAIM_LOST, PAGE_CLAIM_REFUSED];
       const before = await caseById(fixture, target.id);
       assert.equal(before.stage, "preparation_ready");
       assert.equal(before.preparer_id, null);
-      const windows = [staff, staffB.page];
-      const names = ["the Preparer's window", "the Preparer's second window"];
       // What the winner's own reply draws, as the recorder writes it.
       const CLAIMED = "toast: This case is yours to prepare.";
-      // One look at a window: whether it shows a refusal and the Preparer row
-      // now, and what it recorded since its mark.
+      // One look at a window: the refusals it shows, the preparer its case page
+      // names (the winner's says You) and whether the row to claim is gone, now,
+      // and what it recorded since its mark.
       const look = (page, from) =>
         page.evaluate(
-          ({ from, refusal, preparer }) => {
+          ({ from, refusal, claim }) => {
             const refuses = new RegExp(refusal.source, refusal.flags);
             return {
-              refusalOnScreen: [...document.querySelectorAll('[role="alert"]')].some((node) =>
-                refuses.test(node.innerText.replace(/\s+/g, " ").trim()),
-              ),
-              preparerShown: [...document.querySelectorAll(".staff-header .case-person")].some(
-                (row) =>
-                  row.querySelector("span")?.textContent.trim() === "Preparer" &&
-                  row.querySelector("b")?.textContent.trim() === preparer,
-              ),
+              refusalsOnScreen: [...document.querySelectorAll('[role="alert"]')]
+                .map((node) => node.innerText.replace(/\s+/g, " ").trim())
+                .filter((text) => refuses.test(text)),
+              preparerShown:
+                [...document.querySelectorAll(".staff-header .case-person")]
+                  .find((row) => row.querySelector("span")?.textContent.trim() === "Preparer")
+                  ?.querySelector("b")
+                  ?.textContent.trim() ?? null,
+              rowGone: Boolean(document.querySelector(".staff-board")) && !document.querySelector(claim),
               since: (window.__vitallyAlerts ?? []).slice(from),
             };
           },
           {
             from,
             refusal: { source: REFUSAL_NOTICE.source, flags: REFUSAL_NOTICE.flags },
-            // Both windows are the Preparer's own.
-            preparer: "You",
+            claim: ROW_CLAIM,
           },
         );
       // The recorder writes words each time they appear, and words still on
@@ -4461,16 +4566,34 @@ async function runPermutation(t, roles) {
           undefined,
           RENDER_MS,
         );
-        assert.equal(
-          (await look(page, 0)).refusalOnScreen,
-          false,
+        assert.deepEqual(
+          (await look(page, 0)).refusalsOnScreen,
+          [],
           `${names[index]} already shows a refusal before the claims: ${await alertText(page)}`,
         );
       }
       const mark = await Promise.all(
         windows.map(async (page) => ((await readAlerts(page)) ?? []).length),
       );
-      // Both presses are dispatched on the controls themselves, with no
+      // The coordinator's claim is held on its way out until the database has an
+      // owner, so it is always the one that comes too late, and what a refused
+      // case page says is checked in every run. The two rows still race.
+      const CLAIM_CALL = "**/rest/v1/rpc/vitally_apply_action";
+      let letGo;
+      const ownerKnown = new Promise((resolve) => {
+        letGo = resolve;
+      });
+      let heldClaims = 0;
+      const holdClaim = async (route) => {
+        const sent = route.request().postData() ?? "";
+        if (sent.includes("CLAIM_PREPARATION") && sent.includes(target.id)) {
+          heldClaims += 1;
+          await ownerKnown;
+        }
+        await route.continue();
+      };
+      await reader.route(CLAIM_CALL, holdClaim);
+      // The presses are dispatched on the controls themselves, with no
       // actionability wait in between: the winner's own change removes the
       // loser's button within a few tens of milliseconds, and waiting for a
       // control to settle would make this a sequence rather than a race. Each
@@ -4478,37 +4601,51 @@ async function runPermutation(t, roles) {
       // whether it found a live button to press.
       for (const page of windows) await waitForQuiet(page);
       const fired = await Promise.all(
-        windows.map((page) =>
-          page.evaluate(() => {
-            const button = document.querySelector('[data-case-action="CLAIM_PREPARATION"]');
+        windows.map((page, index) =>
+          page.evaluate((selector) => {
+            const button = document.querySelector(selector);
             if (!button || button.disabled) return false;
             button.click();
             return true;
-          }),
+          }, claimButtons[index]),
         ),
       );
       assert.deepEqual(
         fired,
-        [true, true],
-        "both windows must press their own claim for this to be a race",
+        [true, true, true],
+        "every window must press its own claim for this to be a race",
       );
-      // Each window's own reply is waited for, not only the Preparer row. The
-      // winner's change reaches both windows as a background re-read, which
-      // can draw the row before either reply is drawn. The loser's refusal
-      // stays on screen through those re-reads (the controller leaves
-      // `state.error` alone for another window's change), so it is read on
-      // screen as well as in the recorder.
+      const ownedBy = Date.now() + ARRIVAL_MS;
+      let owner = null;
+      while (!(owner && heldClaims) && Date.now() < ownedBy) {
+        owner = (await caseById(fixture, target.id)).preparer_id;
+        if (!(owner && heldClaims)) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      letGo();
+      assert.ok(owner, `neither row's claim landed within ${ARRIVAL_MS}ms`);
+      assert.equal(heldClaims, 1, "the coordinator's page did not send its claim once");
+      // Each window's own reply is waited for, not only the screens. The
+      // winner's change can take the loser's row away before the loser's reply
+      // is drawn, and the loser's refusal stays on screen through those
+      // re-reads (the controller leaves `state.error` alone for another
+      // window's change), so it is read on screen as well as in the recorder.
       //
-      // Settled when both windows show the Preparer row, exactly one shows a
-      // refusal, that one recorded it since the mark, and the other recorded
-      // its own claim toast since the mark. A refusal that never comes, or
-      // comes in both, never settles.
+      // Settled when the winner's window names them as the preparer, the losing
+      // row's is on its board with no such case to claim, the coordinator's
+      // still shows the case and names the winner, each of those two shows its
+      // own refusal and recorded it since the mark, and the winner recorded the
+      // claim toast. A refusal that never comes, comes in other words, or comes
+      // to the winner too, never settles.
+      const told = (view, index) =>
+        view.refusalsOnScreen.some((text) => text.includes(refusals[index])) &&
+        view.since.some((line) => line.includes(refusals[index]));
       const settledOn = (looks) => {
-        const refusing = looks.flatMap((view, index) => (view.refusalOnScreen ? [index] : []));
-        if (refusing.length !== 1 || !looks.every((view) => view.preparerShown)) return null;
-        const [loser] = refusing;
-        const winner = 1 - loser;
-        if (!looks[loser].since.some((line) => REFUSAL_NOTICE.test(line))) return null;
+        const winner = claimants.indexOf(owner);
+        const loser = 1 - winner;
+        if (winner < 0 || looks[winner].refusalsOnScreen.length) return null;
+        if (!told(looks[loser], loser) || !told(looks[READER], READER)) return null;
+        if (looks[winner].preparerShown !== "You" || !looks[loser].rowGone) return null;
+        if (looks[READER].preparerShown !== claimantNames[winner]) return null;
         if (!looks[winner].since.includes(CLAIMED)) return null;
         return { loser, winner };
       };
@@ -4525,7 +4662,7 @@ async function runPermutation(t, roles) {
         receipts: await receiptCount(fixture, target.id, "CLAIM_PREPARATION"),
         participants: await participantCount(fixture, target.id),
       };
-      // Both windows' whole records and what they show, for any failure below.
+      // Every window's whole record and what it shows, for any failure below.
       const report = async () =>
         JSON.stringify(
           await Promise.all(
@@ -4535,34 +4672,49 @@ async function runPermutation(t, roles) {
               notices: await readAlerts(page),
               alert: await alertText(page),
               preparerShown: looks[index]?.preparerShown ?? null,
+              rowGone: looks[index]?.rowGone ?? null,
             })),
           ),
         );
       if (!outcome)
         assert.fail(
-          `after ${ARRIVAL_MS}ms, the two windows never settled as one refused and one told the case is theirs, ` +
-            `both showing the Preparer row. The database counted ${JSON.stringify(counts)}. The windows: ${await report()}`,
+          `after ${ARRIVAL_MS}ms, the windows never settled as one told the case is theirs and two refused in their own words, ` +
+            `the losing row off its board and the coordinator's page naming the winner. The database counted ${JSON.stringify(counts)}. The windows: ${await report()}`,
         );
       assert.deepEqual(counts, { events: 1, receipts: 1, participants: 1 });
       const { loser, winner } = outcome;
       // The winner was not refused: nothing recorded since its mark, and
       // nothing on screen now.
       const winnerNow = await look(windows[winner], mark[winner]);
-      if (winnerNow.refusalOnScreen || winnerNow.since.some((line) => REFUSAL_NOTICE.test(line)))
+      if (winnerNow.refusalsOnScreen.length || winnerNow.since.some((line) => REFUSAL_NOTICE.test(line)))
         assert.fail(`${names[winner]} won the claim and was refused as well. The windows: ${await report()}`);
-      const stillShowing = await Promise.all(windows.map((page) => alertText(page)));
+      // Neither loser was told anything else, and the coordinator's page, still
+      // open on the case, no longer offers the claim.
+      const saw = await Promise.all(
+        [loser, READER].map(async (index) =>
+          (await look(windows[index], mark[index])).since.filter((line) => REFUSAL_NOTICE.test(line)),
+        ),
+      );
+      for (const [at, index] of [loser, READER].entries())
+        assert.deepEqual(
+          saw[at].filter((line) => !line.includes(refusals[index])),
+          [],
+          `${names[index]} was also refused in other words`,
+        );
+      assert.equal(await reader.locator(PAGE_CLAIM).count(), 0, "the coordinator's page still offers the lost claim");
+      await reader.unroute(CLAIM_CALL, holdClaim);
       evidence.regressions.simultaneousClaims = {
         ...counts,
         winner: names[winner],
-        loserSaw: looks[loser].since.find((line) => REFUSAL_NOTICE.test(line)).slice(0, 140),
-        refusalStillOnScreen:
-          stillShowing.filter((text) => REFUSAL_NOTICE.test(text ?? "")).length === 1,
+        loserSaw: saw[0][0].slice(0, 140),
+        casePageSaw: saw[1][0].slice(0, 140),
+        casePageNames: looks[READER].preparerShown,
       };
-      assertConsoleQuiet(staffB, {
-        name: "second staff window",
-        allow: REFUSAL_LINES,
-      });
-      await staffB.context.close();
+      assert.equal((await caseById(fixture, target.id)).preparer_id, claimants[winner], "the case is somebody else's than the window told");
+      // The case is no longer the loser's to find.
+      await findNothingOnBoard(windows[loser], String(targetNumber));
+      // Each on their own board again, with nothing left over from the race.
+      for (const page of windows) await openBoard(page, WORK_BOARD_HEADING);
     });
 
     await phase("applicant B sees nothing of applicant A's case", async () => {
@@ -5049,12 +5201,12 @@ async function runPermutation(t, roles) {
       await staff.waitForTimeout(600);
       assert.equal((await sidebarState(staff)).peek, true, "the peek closed with the mouse in the sidebar");
 
-      // 4. The peek survives a realtime redraw. A no-change bump on the case
-      // this window has open (also on its board), from outside the window.
+      // 4. The peek survives a realtime redraw. A no-change bump on a case of
+      // this window's board, from outside the window.
       // Delegated listeners on root never see events from the removed nodes,
       // so the peek's pointer zone stays "sidebar".
-      const bumped = seeded.preparation_ready;
-      assert.ok(bumped, "the seeded preparation_ready case is missing");
+      const bumped = seeded.corrections_required;
+      assert.ok(bumped, "the seeded corrections_required case is missing");
       await waitForQuiet(staff);
       await staff.evaluate(() => document.querySelector("#main")?.setAttribute("data-peek-marker", "1"));
       await fixture.database.sql("update public.cases set revision = revision + 1 where id=$1", [bumped.id]);
@@ -5525,13 +5677,8 @@ async function runPermutation(t, roles) {
         onAssisted,
       );
 
-      await use("preparer", assistedReference);
-      await act(
-        staff,
-        "CLAIM_PREPARATION",
-        { detail: { label: "Preparer", value: "You" } },
-        onAssisted,
-      );
+      await use("preparer");
+      await claimFromList(staff, "CLAIM_PREPARATION", { id: assisted.id, reference: assistedReference });
       await actForm(
         staff,
         "REQUEST_DOCUMENT",
@@ -5827,11 +5974,12 @@ async function runPermutation(t, roles) {
       await loginTestUser({ page: watcher.page, actor: fixture.actor("preparer"), fixture, heading: WORK_BOARD_HEADING });
       await watchAlerts(watcher.page);
       await openBoard(watcher.page);
-      await findOnBoard(watcher.page, target.reference);
+      const targetNumber = String(await clientNumberOf(target.id));
+      await findWaiting(watcher.page, target.id, targetNumber);
       const rowMask = (page) =>
         page.evaluate((wanted) => {
           const row = [...document.querySelectorAll("tr.board-row")].find((tr) =>
-            tr.querySelector("button.board-reference")?.dataset.reference === wanted,
+            tr.querySelector(`[data-case-id="${wanted}"]`),
           );
           const mask = row?.querySelector(".phone-mask");
           return row
@@ -5843,7 +5991,7 @@ async function runPermutation(t, roles) {
                 html: row.outerHTML,
               }
             : null;
-        }, target.reference);
+        }, target.id);
 
       // 1. Before the claim: no phone in the row, not even a masked one.
       const before = await rowMask(watcher.page);
@@ -5883,13 +6031,7 @@ async function runPermutation(t, roles) {
 
       // 2. The Preparer claims from the board in their other window.
       await use("preparer");
-      await openBoard(staff);
-      await findOnBoard(staff, target.reference);
-      await waitForQuiet(staff);
-      await staff
-        .locator(`[data-case-action="CLAIM_PREPARATION"][data-case-id="${target.id}"]`)
-        .click({ timeout: CLICK_MS });
-      await waitForCaseWorkspace(staff, target.reference);
+      await claimFromList(staff, "CLAIM_PREPARATION", target);
 
       // 3. The watching window: the same row shows the phone in place.
       await waitFor(
@@ -5904,7 +6046,7 @@ async function runPermutation(t, roles) {
       );
       assert.equal(
         await watcher.page.locator("#field-board-search").inputValue(),
-        target.reference,
+        targetNumber,
         "the watching window's search did not survive the redraw",
       );
       // The menu that was open stayed open, with the keyboard where it was.
@@ -8093,14 +8235,7 @@ async function runPermutation(t, roles) {
       const reference = evidence.story.chinese.reference;
       const page = hansWin.page;
       await use("preparer");
-      await openBoard(staff, WORK_BOARD_HEADING);
-      await openCaseByReference(staff, reference);
-      await act(
-        staff,
-        "CLAIM_PREPARATION",
-        { detail: { label: "Preparer", value: "You" } },
-        { caseId: holdCase.id },
-      );
+      await claimFromList(staff, "CLAIM_PREPARATION", holdCase);
       assert.equal(await stageOf(holdCase.id), "preparing");
       await hansStatus(page, describeStage("preparing", hansLang).clientMessage, "the status to read Preparing in 简体");
 
@@ -8407,8 +8542,7 @@ async function runPermutation(t, roles) {
     // person, work one case in two engines. Neither chooses a persona; the
     // server names whoever is signed in, and the independence rule holds
     // between the accounts. Last before the console check, so the two new
-    // people in the roster reach no earlier phase (the contact log's own
-    // admin, Quinn Harper, is the only other person added to it).
+    // people in the roster reach no earlier phase.
     await phase("two staff accounts work one case, each signed in as themselves", async () => {
       // A call made from this test process (not a page wait, which has its
       // own timeout) has no timeout of its own; a stuck one fails here by
@@ -8502,36 +8636,46 @@ async function runPermutation(t, roles) {
         evidence.screenshots.push(path.relative(ROOT, sidebarShot));
 
         // Jordan watches the case from the board; nothing here reloads it.
-        await findOnBoard(jordan, reference);
+        // It waits for a preparer, and Jordan's role can prepare too.
+        const caseNumber = await clientNumberOf(caseId);
+        await findWaiting(jordan, caseId, caseNumber);
         await jordan.evaluate(() => {
           window.__staffPhaseNoReload = true;
         });
         const jordanRow = (wanted) =>
           waitFor(
             jordan,
-            `Jordan's board row for ${reference} to show ${wanted}`,
-            ([ref, what]) => {
+            `Jordan's board row for the case to show ${wanted}`,
+            ([id, what]) => {
               const row = [...document.querySelectorAll("tr.board-row")].find((tr) =>
-                tr.querySelector("button.board-reference")?.dataset.reference === ref,
+                tr.querySelector(`[data-case-id="${id}"]`),
               );
               if (!row) return false;
               return what === "claim-review"
                 ? Boolean(row.querySelector('[data-case-action="CLAIM_REVIEW"]'))
                 : row.textContent.includes(what);
             },
-            [reference, wanted],
+            [caseId, wanted],
             ARRIVAL_MS,
           );
 
-        // Riley claims and hands the case to review, as Riley.
-        await openCaseByReference(riley, reference);
+        // Riley claims it from the row and hands it to review, as Riley.
+        await claimFromList(riley, "CLAIM_PREPARATION", { id: caseId, reference });
         // The side menu says who is signed in; the case header doesn't repeat it.
         assert.equal(await readSignedInAs(riley), "Riley Park");
         assert.equal(await riley.locator(".staff-header").getByText("Signed in as").count(), 0);
-        await act(riley, "CLAIM_PREPARATION", { detail: { label: "Preparer", value: "You" } }, { caseId });
         assert.equal((await caseById(fixture, caseId)).preparer_id, rileyAccount.personId);
-        // Live updates: the claim reaches Jordan's board without a reload.
-        await jordanRow("Riley Park");
+        // Live updates: the claim takes the case off Jordan's board without a
+        // reload, because it is Riley's now.
+        await waitFor(
+          jordan,
+          "the claimed case to leave Jordan's board",
+          () => Boolean(document.querySelector(".staff-board")) && !document.querySelector("tr.board-row"),
+          undefined,
+          ARRIVAL_MS,
+        );
+        await findNothingOnBoard(jordan, reference);
+        await findNothingOnBoard(jordan, String(caseNumber));
 
         // The shaded section, as a staff account (#103): its tools once did
         // nothing for one in the old demonstration runs. A field is as tall
@@ -8592,7 +8736,10 @@ async function runPermutation(t, roles) {
           { badge: "Pending review" },
           { caseId },
         );
+        // Handed over, it comes back to Jordan's board, as a review to claim
+        // that names who prepared it.
         await jordanRow("claim-review");
+        await jordanRow("Riley Park");
         assert.equal(
           await jordan.evaluate(() => window.__staffPhaseNoReload === true),
           true,
@@ -8627,20 +8774,7 @@ async function runPermutation(t, roles) {
         );
 
         // Another reviewer can claim it: Jordan, from the board row.
-        record(
-          "CLAIM_REVIEW",
-          await pressUntilEffect(jordan, {
-            press: async () => {
-              await waitForQuiet(jordan);
-              await rowFor(jordan, reference).locator('[data-case-action="CLAIM_REVIEW"]').click({ timeout: CLICK_MS });
-            },
-            ready: HAS_DETAIL,
-            arg: { label: "Reviewer", value: "You" },
-            what: "Jordan's claimed review, in its own case workspace",
-            safeToRepeat: await unmovedSince(caseId),
-          }),
-        );
-        await waitForCaseWorkspace(jordan, reference);
+        await pressRowClaim(jordan, "CLAIM_REVIEW", { id: caseId, reference });
         await actQuestionnaire(
           jordan,
           "APPROVE_REVIEW",
@@ -8740,10 +8874,12 @@ async function runPermutation(t, roles) {
     });
 
     // Case labels (OpenSpec change add-case-labels): the case's preparer adds
-    // and removes a label while the office's board shows it live; an admin
-    // creates and renames one; a volunteer who works on the case does not; the
-    // pool's Label filter narrows and clears.
-    await phase("case labels: a preparer labels a case, the office creates and renames one, a bystander reads, the pool filters", async () => {
+    // and removes a label while a work board shows it live; an admin creates
+    // and renames one; the pool's Label filter narrows and clears. The watching
+    // board is the coordinator's, who sees every case and works on this one no
+    // more than any bystander; a volunteer bystander can't find it at all
+    // (limit-case-visibility).
+    await phase("case labels: a preparer labels a case, the office creates and renames one, a bystander can't, the pool filters", async () => {
       const within = async (what, promise, ms = ARRIVAL_MS * 3) => {
         let timer = null;
         try {
@@ -8794,6 +8930,7 @@ async function runPermutation(t, roles) {
       const prep = prepWin.page;
       const office = officeWin.page;
       const by = byWin.page;
+      const reader = roleWins.coordinator.page;
       // The chips the case header shows, by chip name (the remove button's
       // "×" is not part of it).
       const waitHeader = (page, who, wanted) =>
@@ -8846,13 +8983,14 @@ async function runPermutation(t, roles) {
         await watchAlerts(office);
         await watchAlerts(by);
 
-        // Noel watches the case from the volunteer work board; nothing here
-        // reloads it.
-        await findOnBoard(by, reference);
-        await by.evaluate(() => {
+        // The coordinator watches the case from the volunteer work board;
+        // nothing here reloads it.
+        await openBoard(reader, WORK_BOARD_HEADING);
+        await findOnBoard(reader, reference);
+        await reader.evaluate(() => {
           window.__labelPhaseNoReload = true;
         });
-        await waitBoard(by, reference, []);
+        await waitBoard(reader, reference, []);
 
         // 1. The preparer opens the case and adds Multi-state from the menu.
         await openCaseByReference(prep, reference);
@@ -8860,9 +8998,9 @@ async function runPermutation(t, roles) {
         await toggleRow(prep, "Multi-state");
         await waitHeader(prep, "Kai", ["Multi-state"]);
         assert.deepEqual(await activeLabels(), ["Multi-state"]);
-        await waitBoard(by, reference, ["Multi-state"]);
+        await waitBoard(reader, reference, ["Multi-state"]);
         assert.equal(
-          await by.evaluate(() => window.__labelPhaseNoReload === true),
+          await reader.evaluate(() => window.__labelPhaseNoReload === true),
           true,
           "the second staff window reloaded to see the label",
         );
@@ -8874,7 +9012,7 @@ async function runPermutation(t, roles) {
         });
         await waitHeader(prep, "Kai", []);
         assert.deepEqual(await activeLabels(), []);
-        await waitBoard(by, reference, []);
+        await waitBoard(reader, reference, []);
 
         // 3. The site coordinator types a new name and creates it in green;
         // it lands on the case.
@@ -8926,7 +9064,7 @@ async function runPermutation(t, roles) {
         await waitHeader(prep, "Kai", ["Amended return"]);
         assert.deepEqual(await activeLabels(), ["Amended return"]);
         // The volunteer work board in the other staff window follows the rename.
-        await waitBoard(by, reference, ["Amended return"]);
+        await waitBoard(reader, reference, ["Amended return"]);
         await clickAction(office, "close-label-menu");
 
         // Escape closes the menu and returns the keyboard to + Add a label.
@@ -8939,13 +9077,16 @@ async function runPermutation(t, roles) {
           "Escape did not return focus to + Add a label",
         );
 
-        // 5. A volunteer who is neither the preparer nor the reviewer reads
-        // the case's chips and has no way to change them.
-        await openCaseByReference(by, reference);
-        await waitHeader(by, "Noel", ["Amended return"]);
-        assert.equal(await by.locator('[data-action="open-label-menu"]').count(), 0, "a bystander is offered + Add a label");
-        assert.equal(await by.locator(".case-label-remove").count(), 0, "a bystander is offered a remove button");
-        assert.ok(!(await by.locator("#app").innerText()).includes("+ Add a label"));
+        // 5. Somebody who sees the case and works on neither side of it, the
+        // coordinator, reads its chips and has no way to change them.
+        await openCaseByReference(reader, reference);
+        await waitHeader(reader, "the coordinator", ["Amended return"]);
+        assert.equal(await reader.locator('[data-action="open-label-menu"]').count(), 0, "a bystander is offered + Add a label");
+        assert.equal(await reader.locator(".case-label-remove").count(), 0, "a bystander is offered a remove button");
+        assert.ok(!(await reader.locator("#app").innerText()).includes("+ Add a label"));
+        // Noel, a volunteer who doesn't work on it, has no way to the case.
+        await findNothingOnBoard(by, reference);
+        await findNothingOnBoard(by, String(await clientNumberOf(caseId)));
 
         // 6. All cases: City Tax narrows the list; Clear restores it.
         const cityTaxId = await labelId("City Tax");
@@ -9026,7 +9167,7 @@ async function runPermutation(t, roles) {
         assertConsoleQuiet(officeWin, { name: "Lena's staff window", allow: REFUSAL_LINES });
         assertConsoleQuiet(byWin, { name: "Noel's staff window", allow: REFUSAL_LINES });
         evidence.story.caseLabels =
-          "Kai (preparer) added and removed Multi-state and Noel's work board followed live with no reload; Lena (admin) created Amended in green from the menu's search and renamed it Amended return (Kai's window followed); Noel (a volunteer on neither side) saw the chip and no Add or remove control; All cases' Label filter narrowed to City Tax and Clear restored it";
+          "Kai (preparer) added and removed Multi-state and the coordinator's work board followed live with no reload; Lena (admin) created Amended in green from the menu's search and renamed it Amended return (Kai's window followed); the coordinator, on neither side, saw the chip and no Add or remove control; Noel, a volunteer on neither side, found no such case; All cases' Label filter narrowed to City Tax and Clear restored it";
       } finally {
         await prepWin.context.close();
         await officeWin.context.close();
@@ -12591,6 +12732,601 @@ test(
   },
 );
 
+// Who sees which case (OpenSpec change limit-case-visibility) has its own
+// test, outside the story and its time limit: it adds no phase to either
+// order. Chrome only, on a fixture of its own. Taylor and Blake both prepare;
+// Rowan is an Intaker; Sunny is a Greeter; Avery is the admin in the other
+// window. It walks what each of them is shown, and what leaves their screen,
+// without a reload, when a case stops being theirs. Beside the six points it
+// measures what only a real browser can: the narrow layouts, where the
+// keyboard is, and what happens to half-typed text. Fictional people only.
+test(
+  "case visibility: volunteers work on their own cases, and chase documents without opening one",
+  { timeout: 300_000 },
+  async (t) => {
+    const fixture = await createBrowserFixture();
+    const db = fixture.database;
+    const marks = [];
+    const measured = {};
+    const started = Date.now();
+    const step = (name) => marks.push(`${name} ${Date.now() - started}ms`);
+    const LOST_NOTE = "Half a fictional note on a case that is about to go";
+    const PANEL_NOTE = "Half a fictional note about a document on its way";
+    const answersOf = (first, last, seed) => ({
+      ...makeSampleAnswers({ seed }),
+      tp_first_name: first,
+      tp_last_name: last,
+      vc_tp_signature: `${first} ${last}`,
+    });
+    // A client's own case, and one the office took in: both checked, and
+    // waiting for a preparer.
+    const clientCase = async (...who) => {
+      const { caseId } = await db.draftCase(db.applicantA, { answers: answersOf(...who) });
+      await db.act(db.applicantA, caseId, "SUBMIT", { confirmed: true });
+      await db.act(db.siteCoordinator, caseId, "START_SCREENING", {});
+      await db.act(db.siteCoordinator, caseId, "VERIFY_INTAKE", { checks: await db.checksFor(caseId) });
+      return caseId;
+    };
+    const walkInCase = async (...who) => {
+      const { caseId } = await db.draftCase(db.siteCoordinator, { mode: "assisted", answers: answersOf(...who) });
+      await db.act(db.siteCoordinator, caseId, "SUBMIT", { confirmed: true });
+      await db.act(db.siteCoordinator, caseId, "VERIFY_INTAKE", { checks: await db.checksFor(caseId) });
+      return caseId;
+    };
+    // The page at the two evidence widths, and at the width people work at.
+    const shoot = async (page, name) => {
+      await waitForQuiet(page);
+      const shot = await capture(page, SHOTS, `case-visibility-${name}`);
+      assert.equal(shot.overflow.scrollWidth, shot.overflow.clientWidth, `${name}: the page scrolls sideways at ${MOBILE_WIDTH}px`);
+      await waitForQuiet(page);
+      await page.screenshot({ path: path.join(SHOTS, `case-visibility-${name}-${DESKTOP.width}.png`), fullPage: true });
+    };
+    // One part of the page at some widths: it ends inside the window, nothing
+    // in it is cut off, the page doesn't scroll sideways, and every button is
+    // a 44 px target.
+    const partFits = async (page, selector, widths, what) => {
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        await waitForQuiet(page);
+        const seen = await page.evaluate((wanted) => {
+          const part = document.querySelector(wanted);
+          if (!part) return null;
+          const name = (node) => `${node.tagName.toLowerCase()}.${node.className} ${JSON.stringify(node.textContent.trim().slice(0, 40))}`;
+          const shown = [part, ...part.querySelectorAll("*")].filter((node) => {
+            // Words for a screen reader, a masked number and drawings are not text on screen.
+            if (node.closest(".sr-only, .phone-full, svg")) return false;
+            const box = node.getBoundingClientRect();
+            return box.width > 1 && box.height > 1;
+          });
+          return {
+            page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            outside: shown.filter((node) => {
+              const box = node.getBoundingClientRect();
+              return box.left < -0.5 || box.right > document.documentElement.clientWidth + 0.5;
+            }).map(name),
+            cut: shown.filter((node) => getComputedStyle(node).overflowX !== "visible" && node.scrollWidth > node.clientWidth + 1).map(name),
+            low: shown.filter((node) => node.matches("button") && Math.round(node.getBoundingClientRect().height) < 44).map(name),
+          };
+        }, selector);
+        assert.deepEqual(seen, { page: 0, outside: [], cut: [], low: [] }, `${what} at ${width}px`);
+      }
+      await page.setViewportSize(DESKTOP);
+      await waitForQuiet(page);
+    };
+    // The board's three tabs in a box of some width, with counts of so many
+    // digits: how many lines they take, and how far they run over.
+    const tabsIn = (page, { box = null, digits = 0 }) =>
+      page.evaluate(
+        ({ box, digits }) => {
+          const holder = document.querySelector(".staff-board .board-tabs-box");
+          const tabs = holder.querySelector(".board-tabs");
+          const kept = [holder.getAttribute("style"), ...[...tabs.querySelectorAll(".tab-count")].map((node) => node.innerHTML)];
+          if (box) holder.style.cssText = `flex: 0 0 ${box}px; width: ${box}px`;
+          if (digits) for (const node of tabs.querySelectorAll(".tab-count")) node.innerHTML = node.innerHTML.replace(/\d+/, "8".repeat(digits));
+          const buttons = [...tabs.querySelectorAll(".btn")];
+          const seen = {
+            box: Math.round(holder.getBoundingClientRect().width),
+            lines: new Set(buttons.map((node) => Math.round(node.getBoundingClientRect().top))).size,
+            over: Math.max(
+              tabs.scrollWidth - tabs.clientWidth,
+              Math.ceil(buttons.at(-1).getBoundingClientRect().right - holder.getBoundingClientRect().right),
+              ...buttons.map((node) => node.scrollWidth - node.clientWidth),
+            ),
+          };
+          if (kept[0] === null) holder.removeAttribute("style");
+          else holder.setAttribute("style", kept[0]);
+          [...tabs.querySelectorAll(".tab-count")].forEach((node, index) => {
+            node.innerHTML = kept[index + 1];
+          });
+          return seen;
+        },
+        { box, digits },
+      );
+    const toastSeen = (page, text, from = 0) =>
+      waitFor(
+        page,
+        `the toast ${JSON.stringify(text)}`,
+        ([wanted, since]) =>
+          (window.__vitallyAlerts ?? []).slice(since).some((line) => line.startsWith("toast: ") && line.includes(wanted)),
+        [text, from],
+        ARRIVAL_MS,
+      );
+    const said = async (page) => ((await readAlerts(page)) ?? []).length;
+    const alertShown = (page, text) =>
+      waitFor(
+        page,
+        `the notice ${JSON.stringify(text)}`,
+        (wanted) => [...document.querySelectorAll('[role="alert"]')].some((node) => node.innerText.includes(wanted)),
+        text,
+        ARRIVAL_MS,
+      );
+    const markDocument = (page) =>
+      page.evaluate(() => {
+        window.__caseVisibilityNoReload = true;
+      });
+    const assertNotReloaded = async (page, whose) =>
+      assert.equal(await page.evaluate(() => window.__caseVisibilityNoReload === true), true, `${whose} window reloaded`);
+    // What a revealed phone shows: the number itself, on screen.
+    const revealPhone = async (page, id) => {
+      await waitForQuiet(page);
+      await page.locator(`[id="${id}"]`).click({ timeout: CLICK_MS });
+      return page.evaluate((wanted) => {
+        const full = document.getElementById(wanted)?.querySelector(".phone-full");
+        return (full?.getBoundingClientRect().width ?? 0) > 4 ? full.textContent.trim() : null;
+      }, id);
+    };
+    const typing = (page) =>
+      page.evaluate(() => {
+        const box = document.activeElement;
+        return { id: box?.id ?? null, value: box?.value ?? null, caret: box?.selectionStart ?? null };
+      });
+    const contactIdOf = async (caseId) =>
+      (await one(fixture, "select id from public.contact_log where case_id=$1 order by logged_at desc limit 1", [caseId]))?.id ?? null;
+    const outcomeOf = async (id) => (await one(fixture, "select outcome from public.contact_log where id=$1", [id])).outcome;
+    const signIn = async (page, key, account, heading) => {
+      await guardToast(page);
+      await loginTestUser({ page, actor: account ? { key, email: account.email, userId: account.userId } : fixture.actor(key), fixture, heading });
+      await watchAlerts(page);
+    };
+    // The admin reassigns a case's preparer from the Workload.
+    const reassign = async (admin, caseId, fromPersonId, toPersonId) => {
+      const row = `[data-action="toggle-workload-row"][data-row-id="${fromPersonId}"]`;
+      await admin.locator(row).waitFor({ timeout: ARRIVAL_MS });
+      if ((await admin.locator(row).getAttribute("aria-expanded")) !== "true")
+        await clickAction(admin, "toggle-workload-row", { attributes: `[data-row-id="${fromPersonId}"]` });
+      const open = `[data-case-id="${caseId}"][data-slot="preparer"]`;
+      await admin.locator(`[data-action="open-assign"]${open}`).waitFor({ timeout: ARRIVAL_MS });
+      await clickAction(admin, "open-assign", { attributes: open });
+      await clickAction(admin, "assign-case", { attributes: `[data-person-id="${toPersonId}"]` });
+      await waitFor(admin, "the Reassign drawer to close", () => !document.querySelector(".modal"), undefined, ARRIVAL_MS);
+      assert.equal((await caseById(fixture, caseId)).preparer_id, toPersonId, "the case was not reassigned");
+    };
+
+    try {
+      const blake = await db.staff({ key: "cv_preparer", name: "Blake Ortega", capabilities: ["prepare"] });
+      const sunny = await db.staff({ key: "cv_greeter", name: "Sunny Vale", capabilities: [] });
+      // One case waits for a preparer; Taylor holds two others.
+      const unclaimed = await clientCase("Nora", "Kingsley", 11);
+      const held = await clientCase("Victor", "Almond", 12);
+      await db.act(db.preparer, held, "CLAIM_PREPARATION", {});
+      // Two clients at Waiting for documents, one with an account of her own.
+      const withAccount = await clientCase("Paula", "Winters", 13);
+      await askFor(db, withAccount, ["Photo ID"]);
+      const walkIn = await walkInCase("Otis", "Bramble", 14);
+      await askFor(db, walkIn, ["W-2 from the bakery"]);
+      // A walk-in whose preparer asked for one paper: found by name only.
+      const quiet = await walkInCase("Josefina", "Marlow", 15);
+      await db.act(db.preparer, quiet, "CLAIM_PREPARATION", {});
+      await db.act(db.preparer, quiet, "REQUEST_DOCUMENT", db.sampleRequest);
+      // And a help request nobody has taken.
+      const { caseId: helped } = await db.draftCase(db.applicantA, { answers: answersOf("Helen", "Frost", 16) });
+      await db.act(db.applicantA, helped, "SUBMIT", { confirmed: true });
+      const helpId = await helpItem(db, helped, "Help reading a letter");
+      const heldCase = await caseById(fixture, held);
+      const heldNumber = String(
+        (await one(fixture, "select client_number from public.cases where id=$1", [held])).client_number,
+      );
+      const unclaimedNumber = String(
+        (await one(fixture, "select client_number from public.cases where id=$1", [unclaimed])).client_number,
+      );
+      const helpedCase = await caseById(fixture, helped);
+      step("0 built");
+
+      const engine = await fixture.launch("chrome");
+      const taylorWin = await engine.newPage({ viewport: DESKTOP });
+      const blakeWin = await engine.newPage({ viewport: DESKTOP });
+      const adminWin = await engine.newPage({ viewport: DESKTOP });
+      const rowanWin = await engine.newPage({ viewport: DESKTOP });
+      const sunnyWin = await engine.newPage({ viewport: DESKTOP });
+      const [taylor, blakePage, admin, rowan, sunnyPage] = [taylorWin, blakeWin, adminWin, rowanWin, sunnyWin].map((win) => win.page);
+      await signIn(taylor, "preparer", null, WORK_BOARD_HEADING);
+      await signIn(blakePage, "cv_preparer", blake, WORK_BOARD_HEADING);
+      await signIn(admin, "siteCoordinator", null, OFFICE_BOARD_HEADING);
+      await signIn(rowan, "intaker", null, OFFICE_BOARD_HEADING);
+      await signIn(sunnyPage, "cv_greeter", sunny, WORK_BOARD_HEADING);
+      step("0 signed in");
+
+      // 1. Two Preparers look at Unclaimed, and one claims: the row leaves the
+      //    other's window without a reload.
+      for (const page of [taylor, blakePage]) await waitingRow(page, unclaimed).waitFor({ timeout: ARRIVAL_MS });
+      await markDocument(blakePage);
+      await partFits(blakePage, ".staff-board tr.board-row", [360, 390, 720, 1024], "a volunteer's waiting row");
+      // The tabs, on a phone and on both sides of the width where they shrink.
+      for (const width of [320, 360]) {
+        await blakePage.setViewportSize({ width, height: 900 });
+        await waitForQuiet(blakePage);
+        for (const digits of [0, 2, 3]) measured[`${width}px window, ${digits || "real"} digits`] = await tabsIn(blakePage, { digits });
+      }
+      await blakePage.setViewportSize(DESKTOP);
+      await waitForQuiet(blakePage);
+      for (const box of [459, 460])
+        for (const digits of [0, 2, 3]) measured[`${box}px box, ${digits || "real"} digits`] = await tabsIn(blakePage, { box, digits });
+      for (const [where, seen] of Object.entries(measured)) {
+        // Three digits in every tab, and two on a 320 px phone, are measured
+        // and said in the diagnostics.
+        if (where.includes("3 digits") || where === "320px window, 2 digits") continue;
+        assert.equal(seen.lines, 1, `the work board's tabs take ${seen.lines} lines: ${where}`);
+        assert.ok(seen.over <= 0, `the work board's tabs run over by ${seen.over}px: ${where}`);
+      }
+      await shoot(blakePage, "1-unclaimed-before");
+      await waitForQuiet(taylor);
+      await waitingRow(taylor, unclaimed).locator('[data-case-action="CLAIM_PREPARATION"]').click({ timeout: CLICK_MS });
+      await waitFor(taylor, "Taylor as the preparer", HAS_DETAIL, { label: "Preparer", value: "You" }, ARRIVAL_MS);
+      await waitFor(
+        blakePage,
+        "the claimed case to leave Blake's Unclaimed tab",
+        () => Boolean(document.querySelector(".staff-board")) && !document.querySelector("tr.board-row"),
+        undefined,
+        ARRIVAL_MS,
+      );
+      await assertNotReloaded(blakePage, "Blake's");
+      await shoot(blakePage, "1-unclaimed-after");
+      await findNothingOnBoard(blakePage, unclaimedNumber);
+      step("1 claimed");
+
+      // 2. Taylor has a case open, found by the client's name, with half a
+      //    contact typed when the admin reassigns it: Taylor is on the Work
+      //    board and told so, and nothing of the client is left on the page,
+      //    the search box included. The case comes to Blake's board by itself.
+      await openBoard(taylor, WORK_BOARD_HEADING);
+      await waitForQuiet(taylor);
+      await taylor.locator("#field-board-search").fill("Almond", { timeout: CLICK_MS });
+      await taylor.keyboard.press("Enter");
+      const searching = (page) => page.locator(".staff-board h2").filter({ hasText: "Search results" });
+      await searching(taylor).waitFor({ timeout: ARRIVAL_MS });
+      const heldLink = `button.board-reference[data-reference="${heldCase.reference}"]`;
+      await pressControl(taylor, taylor.locator(heldLink).first(), { selector: heldLink, what: "the case found by name" });
+      await waitForCaseWorkspace(taylor, heldCase.reference);
+      await openCaseTab(taylor, "contacts");
+      const lostNote = taylor.locator('[id="field-contact-new-note"]');
+      await lostNote.click({ timeout: CLICK_MS });
+      await lostNote.pressSequentially(LOST_NOTE, { timeout: CLICK_MS });
+      await markDocument(taylor);
+      const heldPhone = SAMPLE_PHONE.exec(await taylor.evaluate(() => document.querySelector("#app").textContent))?.[0] ?? null;
+      assert.ok(heldPhone, "the open case shows its preparer no phone");
+      const leftOf = (page) =>
+        page.evaluate(
+          ([name, phone, note]) => {
+            const markup = document.documentElement.outerHTML;
+            const typed = [...document.querySelectorAll("input, textarea")].map((field) => field.value).join("\n");
+            const stored = JSON.stringify([{ ...sessionStorage }, { ...localStorage }]);
+            return {
+              name: markup.includes(name) || typed.includes(name) || stored.includes(name),
+              phone: [phone, phone.replace(/\D/g, "")].some((form) => markup.includes(form) || stored.includes(form)),
+              note: markup.includes(note) || typed.includes(note) || stored.includes(note),
+            };
+          },
+          ["Almond", heldPhone, LOST_NOTE],
+        );
+      assert.deepEqual(
+        { name: (await leftOf(taylor)).name, phone: (await leftOf(taylor)).phone, note: (await leftOf(taylor)).note },
+        { name: true, phone: true, note: true },
+        "the open case does not show what the loss should take",
+      );
+      await clickAction(admin, "open-volunteers");
+      await clickAction(admin, "volunteer-tab", { attributes: '[data-tab="workload"]' });
+      await showBoardTab(blakePage, "preparation");
+      assert.equal(await rowFor(blakePage, heldCase.reference).count(), 0, "Blake is shown a case before it is his");
+      await reassign(admin, held, db.preparerId, blake.personId);
+      await rowFor(blakePage, heldCase.reference).waitFor({ timeout: ARRIVAL_MS });
+      await assertNotReloaded(blakePage, "Blake's");
+      await alertShown(taylor, CASE_LOST);
+      await waitForHeading(taylor, WORK_BOARD_HEADING, ARRIVAL_MS);
+      assert.equal(await taylor.locator("#case-reference").count(), 0, "the lost case's page is still there");
+      assert.deepEqual(await leftOf(taylor), { name: false, phone: false, note: false }, "the lost case left something in Taylor's window");
+      assert.equal(await taylor.locator("#field-board-search").inputValue(), "", "the search box still holds a search");
+      assert.equal(await searching(taylor).count(), 0, "the board is still under the old search");
+      await assertNotReloaded(taylor, "Taylor's");
+      await shoot(taylor, "2-case-lost");
+      await findNothingOnBoard(taylor, heldNumber);
+      step("2 lost while open");
+
+      // 2b. Text typed on another screen stays. Blake, who has the case now,
+      //     goes back to the board and types half a search; the case goes back
+      //     to Taylor behind it.
+      await openBoard(blakePage, WORK_BOARD_HEADING);
+      await showBoardTab(blakePage, "preparation");
+      await openCaseByReference(blakePage, heldCase.reference);
+      await openBoard(blakePage, WORK_BOARD_HEADING);
+      await showBoardTab(blakePage, "preparation");
+      await rowFor(blakePage, heldCase.reference).waitFor({ timeout: ARRIVAL_MS });
+      await waitForQuiet(blakePage);
+      await blakePage.locator("#field-board-search").focus();
+      await blakePage.keyboard.press("ControlOrMeta+A");
+      await blakePage.keyboard.press("Backspace");
+      await blakePage.keyboard.type("Fros");
+      await blakePage.keyboard.press("ArrowLeft");
+      const half = await typing(blakePage);
+      assert.deepEqual(half, { id: "field-board-search", value: "Fros", caret: 3 });
+      await reassign(admin, held, blake.personId, db.preparerId);
+      await rowFor(blakePage, heldCase.reference).waitFor({ state: "detached", timeout: ARRIVAL_MS });
+      await waitForQuiet(blakePage);
+      assert.deepEqual(await typing(blakePage), half, "losing a case took the text typed on the board, or the caret in it");
+      step("2b lost while elsewhere");
+
+      // 3. Rowan, an Intaker, chases two clients. The one with an account and
+      //    the walk-in are both rows with a phone and no way into the case.
+      const chased = (id) => rowan.locator('tr.queue-row[data-kind="documents"]').filter({ has: rowan.locator(`[id="contact-client-${id}"]`) });
+      for (const id of [withAccount, walkIn]) await chased(id).waitFor({ timeout: ARRIVAL_MS });
+      assert.equal(await rowan.locator('tr.queue-row[data-kind="documents"]').count(), 2, "the Intaker is shown other clients than the two");
+      const casesReachable = () => rowan.locator('[data-reference], [data-action="open-case"]').count();
+      assert.equal(await casesReachable(), 0, "the Intaker has a way into a case that isn't theirs");
+      await markDocument(rowan);
+      await partFits(rowan, 'tr.queue-row[data-kind="documents"]', [360, 1280], "a documents row");
+      assert.match(await revealPhone(rowan, `followups-phone-${walkIn}`), SAMPLE_PHONE, "the phone in the row was not revealed");
+      await shoot(rowan, "3-two-clients");
+
+      // Log contact opens the panel with the keyboard in the form's first field.
+      const chaseField = (name) => `[id="field-chase-${walkIn}-contact-new-${name}"]`;
+      const openPanel = async () => {
+        await waitForQuiet(rowan);
+        await rowan.locator(`[id="contact-client-${walkIn}"]`).click({ timeout: CLICK_MS });
+        await rowan.locator(".modal " + chaseField("direction")).waitFor({ timeout: RENDER_MS });
+        await waitFor(
+          rowan,
+          "the keyboard in the contact form's first field",
+          (id) => document.activeElement?.id === id,
+          `field-chase-${walkIn}-contact-new-direction`,
+          RENDER_MS,
+        );
+      };
+      const closePanel = async () => {
+        await waitForQuiet(rowan);
+        await rowan.locator(".modal .close-btn").click({ timeout: CLICK_MS });
+        await waitFor(rowan, "the client's panel to close", () => !document.querySelector(".modal"), undefined, RENDER_MS);
+      };
+      await openPanel();
+      const chaseScope = `chase-${walkIn}-contact-new`;
+      await chooseContact(rowan, chaseScope, "withWhom", "client");
+      await chooseContact(rowan, chaseScope, "purpose", "request_documents");
+      await chooseContact(rowan, chaseScope, "outcomeVoice", "no_answer");
+      await waitForQuiet(rowan);
+      await rowan.locator(chaseField("submit")).click({ timeout: CLICK_MS });
+      await toastSeen(rowan, "The contact is logged.");
+      const contactId = await contactIdOf(walkIn);
+      assert.equal(await outcomeOf(contactId), "no_answer");
+      await rowan.locator(`[id="contact-${contactId}"]`).waitFor({ timeout: ARRIVAL_MS });
+      await shoot(rowan, "3-contact-logged");
+      // It was a voicemail after all.
+      await clickAction(rowan, "toggle-contact-edit", { attributes: `[data-contact-id="${contactId}"]` });
+      const editScope = `chase-${walkIn}-contact-edit-${contactId}`;
+      await rowan.locator(`[id="field-${editScope}-submit"]`).waitFor({ timeout: RENDER_MS });
+      await chooseContact(rowan, editScope, "outcomeVoice", "left_voicemail");
+      await waitForQuiet(rowan);
+      await rowan.locator(`[id="field-${editScope}-submit"]`).click({ timeout: CLICK_MS });
+      await toastSeen(rowan, "The contact is updated.");
+      assert.equal(await outcomeOf(contactId), "left_voicemail");
+      await closePanel();
+      await waitFor(
+        rowan,
+        "the row to show the corrected contact",
+        (id) =>
+          /Last contact: .+, phone, left voicemail, Rowan P\./.test(
+            document.getElementById(id)?.closest("tr")?.querySelector(".queue-needed")?.textContent ?? "",
+          ),
+        `contact-client-${walkIn}`,
+        ARRIVAL_MS,
+      );
+      // With the last contact in the row, as wide as it gets: each word of a
+      // name on one line, and nothing to scroll sideways inside the table.
+      assert.deepEqual(
+        await rowan.evaluate(() => {
+          const wrap = document.querySelector(".office-queue .board-table-wrap");
+          const split = [];
+          for (const name of document.querySelectorAll(".office-queue .board-client-name")) {
+            const text = name.firstChild;
+            for (const word of text.data.matchAll(/\S+/g)) {
+              const range = document.createRange();
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              if (range.getClientRects().length > 1) split.push(word[0]);
+            }
+          }
+          return { split, sideways: wrap.scrollWidth - wrap.clientWidth };
+        }),
+        { split: [], sideways: 0 },
+        "the queue's table at the desktop width",
+      );
+      await shoot(rowan, "3-row-corrected");
+      step("3 contact corrected");
+
+      // The panel is open on the client, phone revealed and half a note
+      // typed, when the admin takes in the last paper in the other window:
+      // the panel, the phone, the note and the row go without a reload, and
+      // the keyboard is on the queue's heading.
+      await openPanel();
+      assert.match(await revealPhone(rowan, `chase-phone-${walkIn}`), SAMPLE_PHONE, "the phone in the panel was not revealed");
+      await rowan.locator(chaseField("note")).focus();
+      await rowan.keyboard.type(PANEL_NOTE);
+      const walkInReference = (await caseById(fixture, walkIn)).reference;
+      await openBoard(admin, OFFICE_BOARD_HEADING);
+      await openCaseByReference(admin, walkInReference);
+      const beforeReceipt = Number((await caseById(fixture, walkIn)).revision);
+      await clickCaseActionUntil(admin, "RECORD_DOCUMENT_RESPONSE", {
+        ready: HAS_BADGE,
+        arg: "Received, not verified yet",
+        what: "the paper the admin took in",
+        safeToRepeat: async () => Number((await caseById(fixture, walkIn)).revision) === beforeReceipt,
+      });
+      await alertShown(rowan, CHASE_LOST);
+      await waitFor(
+        rowan,
+        "the client's panel and row to go",
+        (id) => !document.querySelector(".modal") && !document.getElementById(id) && Boolean(document.querySelector("#office-queue-title")),
+        `contact-client-${walkIn}`,
+        ARRIVAL_MS,
+      );
+      const afterLoss = await rowan.evaluate((note) => {
+        const typed = [...document.querySelectorAll("input, textarea")].map((field) => field.value).join("\n");
+        return {
+          name: document.documentElement.outerHTML.includes("Bramble"),
+          note: typed.includes(note) || document.documentElement.outerHTML.includes(note),
+          focus: { tag: document.activeElement?.tagName ?? null, id: document.activeElement?.id ?? null },
+        };
+      }, PANEL_NOTE);
+      assert.deepEqual(
+        afterLoss,
+        { name: false, note: false, focus: { tag: "H2", id: "office-queue-title" } },
+        "what the client's panel left behind, or where it left the keyboard",
+      );
+      await chased(withAccount).waitFor({ timeout: RENDER_MS });
+      await assertNotReloaded(rowan, "Rowan's");
+      await shoot(rowan, "3-client-left");
+      step("3 client left");
+
+      // 4. A walk-in who is not on the list is found by part of the name. The
+      //    caret stays where it is while the answers arrive.
+      const box = rowan.locator("#field-find-client");
+      const oneMatch = () =>
+        waitFor(
+          rowan,
+          "the one client who matches",
+          (id) =>
+            Boolean(document.getElementById(id)) &&
+            document.querySelectorAll(".find-client-results li").length === 1 &&
+            (document.querySelector(".find-client")?.textContent ?? "").includes("1 client matches."),
+          `found-${quiet}`,
+          ARRIVAL_MS,
+        );
+      await box.focus();
+      await rowan.keyboard.type("arl");
+      await rowan.keyboard.press("Home");
+      await rowan.keyboard.type("M");
+      await oneMatch();
+      await waitForQuiet(rowan);
+      assert.deepEqual(await typing(rowan), { id: "field-find-client", value: "Marl", caret: 1 }, "the results moved the caret");
+      await rowan.keyboard.press("End");
+      await rowan.keyboard.type("ow");
+      await waitForQuiet(rowan);
+      await oneMatch();
+      assert.deepEqual(await typing(rowan), { id: "field-find-client", value: "Marlow", caret: 6 }, "the results moved the caret");
+      await partFits(rowan, ".find-client", [360, 1280], "Find a client");
+      await shoot(rowan, "4-found");
+      await waitForQuiet(rowan);
+      await rowan.locator(`[id="found-${quiet}"]`).click({ timeout: CLICK_MS });
+      const record = rowan.locator('.modal [data-action="record-client-document"]');
+      await record.waitFor({ timeout: ARRIVAL_MS });
+      assert.equal(await casesReachable(), 0, "Find a client gives a way into the case");
+      await waitForQuiet(rowan);
+      await record.click({ timeout: CLICK_MS });
+      await toastSeen(rowan, "Recorded as staff-recorded, awaiting preparer verification.");
+      await waitFor(
+        rowan,
+        "the recorded paper under Documents received",
+        (title) =>
+          (document.querySelector('.modal [aria-labelledby="documents-received-title"]')?.textContent ?? "").includes(`For ${title}`) &&
+          !document.querySelector('.modal [data-action="record-client-document"]'),
+        db.sampleRequest.title,
+        ARRIVAL_MS,
+      );
+      assert.deepEqual(
+        await one(fixture, "select source,filename from public.documents where case_id=$1", [quiet]),
+        { source: "staff_recorded", filename: "Received by PCDC office" },
+      );
+      assert.equal(await casesReachable(), 0, "recording a document gives a way into the case");
+      await shoot(rowan, "4-recorded");
+      await closePanel();
+      step("4 found and recorded");
+
+      // 5. Rowan takes the help request, which brings its case along; reads
+      //    it, logs a contact and corrects it, and resolves the request.
+      const helpRow = rowan.locator('tr.queue-row[data-kind="help"]');
+      await helpRow.waitFor({ timeout: ARRIVAL_MS });
+      assert.equal(await helpRow.locator("[data-reference]").count(), 0, "an open request links to its case");
+      await waitForQuiet(rowan);
+      await helpRow.locator(`[data-assistance-action="CLAIM"][data-item-id="${helpId}"]`).click({ timeout: CLICK_MS });
+      await toastSeen(rowan, "This request is yours.");
+      await helpRow.locator(`[data-reference="${helpedCase.reference}"]`).waitFor({ timeout: ARRIVAL_MS });
+      await openCaseByReference(rowan, helpedCase.reference);
+      await openCaseTab(rowan, "contacts");
+      await rowan.locator('[id="field-contact-new-submit"]').waitFor({ timeout: RENDER_MS });
+      await chooseContact(rowan, "contact-new", "withWhom", "client");
+      await chooseContact(rowan, "contact-new", "purpose", "ask_question");
+      await chooseContact(rowan, "contact-new", "outcomeVoice", "no_answer");
+      await waitForQuiet(rowan);
+      let from = await said(rowan);
+      await rowan.locator('[id="field-contact-new-submit"]').click({ timeout: CLICK_MS });
+      await toastSeen(rowan, "The contact is logged.", from);
+      const helpContact = await contactIdOf(helped);
+      await clickAction(rowan, "toggle-contact-edit", { attributes: `[data-contact-id="${helpContact}"]` });
+      const helpEdit = `contact-edit-${helpContact}`;
+      await rowan.locator(`[id="field-${helpEdit}-submit"]`).waitFor({ timeout: RENDER_MS });
+      await chooseContact(rowan, helpEdit, "outcomeVoice", "reached");
+      await waitForQuiet(rowan);
+      from = await said(rowan);
+      await rowan.locator(`[id="field-${helpEdit}-submit"]`).click({ timeout: CLICK_MS });
+      await toastSeen(rowan, "The contact is updated.", from);
+      assert.equal(await outcomeOf(helpContact), "reached");
+      await shoot(rowan, "5-helped-case");
+      await openBoard(rowan, OFFICE_BOARD_HEADING);
+      await clickAction(rowan, "open-resolve-help", { attributes: `[data-item-id="${helpId}"]` });
+      await rowan.locator(`[id="field-assist-${helpId}-note"]`).fill(HELP_NOTE, { timeout: CLICK_MS });
+      await waitForQuiet(rowan);
+      from = await said(rowan);
+      await rowan.locator('.modal [data-assistance-action="RESOLVE"]').click({ timeout: CLICK_MS });
+      await toastSeen(rowan, "The request is recorded as resolved.", from);
+      await helpRow.waitFor({ state: "detached", timeout: ARRIVAL_MS });
+      await rowan.screenshot({ path: path.join(SHOTS, `case-visibility-5-resolved-${DESKTOP.width}.png`), fullPage: true });
+      await waitForQuiet(rowan);
+      assert.equal(await rowan.locator(".modal").count(), 0, "the Resolve drawer is still open");
+      assert.equal(await rowan.locator("#office-queue-title").count(), 1, "resolving left Follow-ups");
+      assert.deepEqual(
+        ((await readAlerts(rowan)) ?? []).slice(from).filter((line) => !line.startsWith("toast: ")),
+        [],
+        "resolving the request showed an error",
+      );
+      assert.equal(await rowan.locator('[role="alert"]').count(), 0, "Follow-ups shows a problem after the request was resolved");
+      assert.equal(await casesReachable(), 0, "the helped case can still be opened after its request was resolved");
+      await assertNotReloaded(rowan, "Rowan's");
+      await shoot(rowan, "5-resolved");
+      step("5 helped");
+
+      // 6. Sunny, a Greeter, works on no case, and is told so.
+      await waitForText(
+        sunnyPage,
+        "You don't work on client cases in ViTally, so none are listed here. Your schedule and updates are in the menu.",
+        RENDER_MS,
+      );
+      assert.equal(await sunnyPage.locator(".staff-board, tr.board-row, #field-board-search").count(), 0, "a Greeter has a board");
+      await shoot(sunnyPage, "6-greeter");
+      step("6 greeter");
+
+      for (const [win, name] of [
+        [taylorWin, "Taylor's window"],
+        [blakeWin, "Blake's window"],
+        [adminWin, "the admin's window"],
+        [rowanWin, "Rowan's window"],
+        [sunnyWin, "Sunny's window"],
+      ])
+        assertConsoleQuiet(win, { name, allow: REFUSAL_LINES });
+    } finally {
+      t.diagnostic(`case-visibility steps ${JSON.stringify(marks)}`);
+      t.diagnostic(`case-visibility tabs ${JSON.stringify(measured)}`);
+      await fixture.close();
+    }
+  },
+);
+
 // One person switches between Office and Cases (change add-workspace-switch,
 // #104) has its own test, outside the story and its time limit: it adds no
 // phase to either order. Chrome only, on a fixture of its own. Rowan, an Admin
@@ -12781,7 +13517,8 @@ test(
 // case to open. One case's read is held, or refused, so that each step sees
 // the page before the answer. While a read is held, the steps press and wait on
 // the page itself: waitForQuiet, and every helper that uses it, would wait for
-// the held read. Fictional people only.
+// the held read. Step 11 claims a case from its own page, which only somebody
+// who sees every case can do. Fictional people only.
 test(
   "a case page asks before dropping a half-typed note",
   { timeout: 300_000 },
@@ -12920,7 +13657,7 @@ test(
       const { reference, stage, preparer_id: preparerId } = await caseById(fixture, caseId);
       assert.equal(stage, "review_ready", "the case Mara opens");
       assert.notEqual(preparerId, mara.personId, "Mara prepared the case");
-      // Two cases nobody has claimed, for steps 6 to 10.
+      // Two cases nobody has claimed, for steps 6 to 11.
       const firstId = await db.readyCase();
       const secondId = await db.readyCase();
       const { reference: firstRef } = await caseById(fixture, firstId);
@@ -13228,6 +13965,23 @@ test(
       assert.equal(untouched.stage, "preparation_ready", "the opened case's stage");
       await claim.unroute();
       step("10 claimed the row's case");
+
+      // 11. Claim preparation on the open case's own page, for somebody who
+      //     sees every case: the case is Mara's and the page stays on it.
+      const pageClaim = page.locator('[data-case-action="CLAIM_PREPARATION"]:not([data-case-id])');
+      assert.equal((await pageClaim.innerText({ timeout: RENDER_MS })).trim(), "Claim preparation", "the case page's claim");
+      await clickCaseAction(page, "CLAIM_PREPARATION", { attributes: ":not([data-case-id])" });
+      await waitFor(page, "Mara as the preparer", HAS_DETAIL, { label: "Preparer", value: "You" }, ARRIVAL_MS);
+      await waitForQuiet(page);
+      assert.equal(await shownReference(page), secondRef, "the case on the page after its own claim");
+      assert.equal(await pageClaim.count(), 0, "the claimed case's page still offers the claim");
+      const own = await caseById(fixture, secondId);
+      assert.deepEqual(
+        { stage: own.stage, preparer: own.preparer_id },
+        { stage: "preparing", preparer: mara.personId },
+        "the case after the claim on its page",
+      );
+      step("11 claimed on the case page");
 
       // The page threw nothing. The console may hold refused or failed
       // requests, as step 9's reads are, and nothing else.

@@ -1766,6 +1766,11 @@ const dialogState = (key, capabilities) => {
     assistance: [
       { id: "h1", title: "Help reading a letter", status: "assigned", assigneeId: "p-lee", language: "English", contactPreference: "Phone" },
     ],
+    clientDocuments: {
+      caseId: "c1",
+      status: "ready",
+      documents: { caseId: "c1", revision: 1, clientNumber: 7, firstName: "Lena", lastName: "Ortiz", stage: "awaiting_documents", hasAccount: false, requests: [{ id: "r1", title: "W-2", message: null }], received: [] },
+    },
     dialogContext: { caseId: "c1", itemId: "h1", slot: "preparer" },
     busy: false,
     error: null,

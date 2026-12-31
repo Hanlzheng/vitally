@@ -15,6 +15,7 @@ import {
 } from "./support/database-fixture.mjs";
 import { SUBSCRIBED_TABLES } from "../src/supabase-store.mjs";
 import { initializeWorkspace } from "../tools/admin/workspace-setup.mjs";
+import { holdHelp } from "./support/case-visibility.mjs";
 
 // OpenSpec change add-staff-identity (design D2-D6): a `staff` membership is
 // linked to one person, so the database, not the browser, decides who is
@@ -29,9 +30,11 @@ const FORBIDDEN = "VT001";
 // `update_deletions` are left out: their rows are audience-scoped (drafts and
 // other roles' updates are hidden, and a delete record is readable only for a
 // short time), and database-posted-updates.mjs covers who reads them.
+// `case_access_signals` is left out too: a signal for one person is readable
+// only by that person, and database-case-visibility.mjs covers who reads them.
 const STAFF_READ_TABLES = [
   ...new Set([
-    ...SUBSCRIBED_TABLES.staff.filter((table) => !["posted_updates", "update_deletions"].includes(table)),
+    ...SUBSCRIBED_TABLES.staff.filter((table) => !["posted_updates", "update_deletions", "case_access_signals"].includes(table)),
     "filing_attempts",
     "filing_returns",
     "filing_notes",
@@ -365,6 +368,9 @@ test("staff identity against real Supabase", async (t) => {
 
     await t.test("a staff member's contact log entry: only its logger or an admin edits it", async () => {
       const logCase = await f.readyCase();
+      await f.act(riley.client, logCase, "CLAIM_PREPARATION", {});
+      // Jordan reads the case too, through its help request (078).
+      await holdHelp(f, logCase, jordan.personId);
       const { contactId } = await f.logContact(riley.client, logCase, SAMPLE_CONTACT());
       const versions = async () =>
         (
@@ -513,8 +519,9 @@ test("staff identity against real Supabase", async (t) => {
       assert.equal((await caseRow(f, caseId)).reviewer_id, jordan.personId);
     });
 
-    // Every staff table's rows are exactly what a privileged read of the
-    // workspace returns, minus the rows of a private client draft.
+    // Every staff table's rows, for someone who sees every case (078), are
+    // exactly what a privileged read of the workspace returns, minus the rows
+    // of a private client draft.
     await t.test("staff rows equal a privileged read minus private drafts", async () => {
       // Some rows in every part of the case: a prepared case with a request,
       // and a client's private draft that staff may not read.
@@ -568,7 +575,7 @@ test("staff identity against real Supabase", async (t) => {
       const workspaceOf = (table, row) => (table === "workspaces" ? row.id : row.workspace_id);
       for (const table of STAFF_READ_TABLES) {
         const expected = asJson(await privileged(table));
-        const staffRows = await read(riley.client, table);
+        const staffRows = await read(casey.client, table);
         assert.deepEqual(asJson(staffRows), expected, `${table} rows`);
         if (["cases", "case_events", "people", "document_requests", "contact_log"].includes(table))
           assert.ok(expected.length > 0, `${table} has rows to compare`);
@@ -580,15 +587,17 @@ test("staff identity against real Supabase", async (t) => {
         for (const row of staffRows)
           assert.equal(workspaceOf(table, row), f.workspaceId, `${table} shows another workspace's row`);
       }
-      const { data } = await riley.client.from("cases").select("id").eq("id", draft.caseId);
-      assert.deepEqual(data, []);
+      for (const client of [casey.client, riley.client]) {
+        const { data } = await client.from("cases").select("id").eq("id", draft.caseId);
+        assert.deepEqual(data, []);
+      }
     });
 
     await t.test("a staff channel receives a case update live", async () => {
       const caseId = await f.readyCase();
-      await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
+      await f.act(riley.client, caseId, "CLAIM_PREPARATION", {});
       const seen = await updateReaches(riley.client, async () => {
-        const receipt = await f.act(f.preparer, caseId, "REQUEST_DOCUMENT", {
+        const receipt = await f.act(riley.client, caseId, "REQUEST_DOCUMENT", {
           title: "Mileage record",
           message: `Marker-${randomUUID()}`,
         });

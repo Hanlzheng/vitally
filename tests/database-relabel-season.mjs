@@ -41,7 +41,10 @@ test("relabel-season renames the current season against real Supabase", async (t
   const f = await createDatabaseFixture();
   const client = await openDatabase({ kind: "test" });
   try {
-    const caseId = await submittedCase(f);
+    // Claimed, so that a volunteer reads it: their access needs the case's
+    // season to be the workspace's (078).
+    const caseId = await f.readyCase();
+    await f.act(f.preparer, caseId, "CLAIM_PREPARATION", {});
     const before = await snapshot(f);
     const from = before.season;
     const to = from + 1;
@@ -76,9 +79,11 @@ test("relabel-season renames the current season against real Supabase", async (t
     });
 
     await t.test("cleared staff still read the case, and the next number follows on", async () => {
-      const seen = await f.preparer.from("cases").select("id").eq("id", caseId);
-      assert.equal(seen.error, null);
-      assert.equal(seen.data.length, 1);
+      for (const reader of [f.siteCoordinator, f.preparer]) {
+        const seen = await reader.from("cases").select("id").eq("id", caseId);
+        assert.equal(seen.error, null);
+        assert.equal(seen.data.length, 1);
+      }
       const highest = Math.max(...before.cases.map((c) => c.client_number));
       const next = await submittedCase(f);
       const row = (await f.sql("select season,client_number from public.cases where id=$1", [next])).rows[0];
