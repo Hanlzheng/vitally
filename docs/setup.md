@@ -487,7 +487,7 @@ check failed. Check, in this order:
 
 ## 4. Migrations
 
-Seventy-six migrations (001 to 076), applied in order. 020, the version-2 switch-over, was added after 021 and 022: a stack that already has them applies it last, and a new one applies it in number order. Both give the same result. Re-running the migrator on an already-migrated stack is safe,
+Seventy-nine migrations (001 to 079), applied in order. 020, the version-2 switch-over, was added after 021 and 022: a stack that already has them applies it last, and a new one applies it in number order. Both give the same result. Re-running the migrator on an already-migrated stack is safe,
 but not because the files themselves are re-runnable — `001` and `002` create their tables with a
 plain `create table`, which fails the second time. What makes it safe is the ledger
 `tools/admin/migrate.mjs` keeps: `vitally_private.schema_migrations`, one row per file with a
@@ -972,10 +972,8 @@ privileged test cleanup against the classroom project.**
    `VITALLY_ADMIN_DATABASE_URL` is that same Session pooler URL with its password and
    `?sslmode=verify-full`; the transaction pooler (port 6543) is refused.
 2. **Apply the migrations.** Before you run this on a site that is already live, run the
-   query below. It lists the migrations already applied. If 077 or 078 is not in the list, do not run
-   this command yet: it applies every migration not yet applied, 078 included, and the old site can't
-   work with 078. Follow "Migrations 077 and 078" below instead, from step 2 when
-   077 is already applied.
+   query below. It lists the migrations already applied. The command applies every migration that is
+   not in the list, so if 077, 078 or 079 is missing, read "Migrations 077 to 079" below first.
 
    ```sh
    NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
@@ -987,28 +985,36 @@ privileged test cleanup against the classroom project.**
    `select name from vitally_private.schema_migrations order by name;` in the SQL editor
    (`supabase migration list` does not show them).
 
-   **Migrations 077 and 078: the site goes out between them.** 077 adds the reads the new site uses;
-   078 narrows what volunteers read, which the old site can't work with. Do it outside site hours, in
-   this order:
-   1. Before the merge, from a checkout of the change's branch (`main` does not have the files yet),
-      apply up to 077. The old site does not use what it adds:
+   **Migrations 077 to 079: the database goes first.** The site needs 079: it reads the client folder
+   link with every case staff open, so without 079 no staff member can open a case. Apply it before the
+   merge and the deploy, from a checkout of the change's branch (`main` does not have the file yet).
+   What to do depends on the last migration in the list:
+   - **078:** run the command above. It applies 079, which only adds, so the site already live keeps
+     working. Then merge and deploy the site.
+   - **Before 078:** do it outside site hours. 078 narrows what volunteers read, and the site already
+     live can't work with that. Run the command above, which applies everything pending, then merge and
+     deploy the site straight after. There is no point in between where either site works. A page loaded
+     before this shows only its person's own cases and an empty Unclaimed tab until it is reloaded.
 
-      ```sh
-      NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
-        "$VITALLY_NODE" --env-file=.env.admin tools/admin/migrate.mjs --target classroom \
-        --through 077_case_visibility_reads.sql
-      ```
+   After the deploy, check with a Preparer, an Intaker and a Greeter account: own cases, waiting list,
+   client search, empty board. Open a case with a staff account too.
 
-      `--through` applies the pending files up to and including the one named, and refuses a name that
-      does not exist or comes before one already applied.
-   2. Merge and deploy the site. It works, and the database still allows the old reads.
-   3. Run the command without `--through`. It applies 078, and reads narrow from this moment. A page
-      loaded before this shows only its person's own cases and an empty Unclaimed tab until it is reloaded.
-   4. Check with a Preparer, an Intaker and a Greeter account: own cases, waiting list, client search,
-      empty board.
+   To go back when only 079 was applied, redeploy the earlier site and leave 079 in place. If 078 was
+   applied as well, the earlier site can't work with it: first add a migration that restores the earlier
+   policies and functions. The new site keeps working against them, as long as 079 stays. None of this
+   changes saved data.
 
-   To go back before step 3, redeploy the old site. After it, add a migration that restores the earlier
-   policies and functions; the new site keeps working against them. No data changes in either direction.
+   **To stop at one migration,** when a later release needs the site to go out between two, add
+   `--through` with the file's name:
+
+   ```sh
+   NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
+     "$VITALLY_NODE" --env-file=.env.admin tools/admin/migrate.mjs --target classroom \
+     --through 079_client_folder_link.sql
+   ```
+
+   It applies the pending files up to and including the one named, and refuses a name that does not
+   exist or comes before one already applied.
 
    **The database certificate.** The admin tools verify the database's TLS certificate, and the
    Supabase database certificate is signed by Supabase's own root certificate, which Node does not
