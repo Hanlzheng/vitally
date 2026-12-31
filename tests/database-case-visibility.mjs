@@ -4,8 +4,8 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createDatabaseFixture, PREPARER, REVIEWER, SAMPLE_CONTACT } from "./support/database-fixture.mjs";
 import {
-  asUser, askFor, assign, CASE_TABLES, helpItem, lockCaseFirst, lockedCaseId, officeCase, officeWaiting, requestId,
-  rowsOfCase,
+  asUser, askFor, assign, CASE_TABLES, helpItem, lockCaseFirst, lockedCaseId, NO_DIRECT_READ_CASE_TABLES, officeCase,
+  officeWaiting, requestId, rowsOfCase,
 } from "./support/case-visibility.mjs";
 import { openDatabase } from "../tools/admin/database.mjs";
 import { nameMatches } from "../src/case-names.mjs";
@@ -716,6 +716,7 @@ async function wholeCase(f) {
   await prepare("UPDATE_CONTACT", { bestContactNote: "After 6 pm." });
   await f.logContact(f.preparer, caseId, SAMPLE_CONTACT());
   await ok(f.setCaseLabel(f.siteCoordinator, caseId, await starterLabel(f), true));
+  await ok(f.setClientFolder(f.siteCoordinator, caseId, "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12"));
   await prepare("SUBMIT_REVIEW", { questionnaire: PREPARER });
   await f.act(f.reviewer, caseId, "CLAIM_REVIEW", {});
   await f.act(f.reviewer, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER });
@@ -829,6 +830,18 @@ test("case visibility: who reads a case's rows, over its whole life", async (t) 
       }
       await move("closed", { closing_reason: "other" });
       await check("closed", ["preparer2", "reviewer"]);
+    });
+
+    await t.test("the tables nobody reads directly refuse everyone", async () => {
+      for (const table of NO_DIRECT_READ_CASE_TABLES) {
+        assert.equal((await rowsOfCase(f, null, caseId, [table]))[table], 1, `the case has a row in ${table}`);
+        for (const [name, userId] of Object.entries({ ...people, client: f.applicantAUserId }))
+          await assert.rejects(
+            rowsOfCase(f, userId, caseId, [table]),
+            (error) => (error.cause ?? error).code === "42501",
+            `${name} reads ${table}`,
+          );
+      }
     });
 
     await t.test("a help request with no case: its holder and the office", async () => {
