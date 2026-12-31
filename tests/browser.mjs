@@ -13456,7 +13456,7 @@ test(
       await errorIs(admin, "Paste a OneDrive or SharePoint folder link that starts with https://.");
       const refused = await typing(admin);
       assert.deepEqual([refused.id, refused.value], [FIELD.slice(1), "http://example.com/x"], "the refused address, or the keyboard");
-      assert.equal(await stored(first), undefined, "a refused address was stored");
+      assert.equal(await stored(first), null, "a refused address was stored");
       await fits(admin, "the refusal");
       await shoot(admin, "office-refused");
       await typeLink(admin, FIRST);
