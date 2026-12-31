@@ -1,9 +1,9 @@
 ## 1. The migration
 
-- [ ] 1.1 Confirm that 079 is still the next free number on `main`
-- [ ] 1.2 Write the failing database tests: who gets the link at each stage, the writes, the accepted addresses, the search for the address
-- [ ] 1.3 Add the table and the three functions to the catalog, clearance, visibility, past-season, pause and signature tests
-- [ ] 1.4 Write migration 079
+- [x] 1.1 Confirm that 079 is still the next free number on `main`
+- [x] 1.2 Write the failing database tests: who gets the link at each stage, the writes, the accepted addresses, the search for the address
+- [x] 1.3 Add the table and the three functions to the catalog, clearance, visibility, past-season, pause and signature tests
+- [x] 1.4 Write migration 079
 
 ## 2. The site's reads and writes
 
