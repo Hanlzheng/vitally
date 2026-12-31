@@ -699,6 +699,10 @@ export function createController({
   // The same for the open case's client folder link: the link's own revision,
   // not the case's.
   let folderBaseRevision = null;
+  // Which visit to a case page the link's form is on: another one starts each
+  // time the page is left or opened, also for the case already held, which
+  // `opening` doesn't tell apart.
+  let folderVisit = 0;
   // The open case's client folder writes whose answer never came: key (which
   // holds the address) -> the request. Window memory only.
   const pendingFolderWrites = new Map();
@@ -7195,6 +7199,7 @@ export function createController({
   }
 
   function forgetFolderEdit() {
+    folderVisit += 1;
     folderBaseRevision = null;
     state.clientFolderError = null;
   }
@@ -7216,9 +7221,10 @@ export function createController({
     if (state.busy || !record?.clientFolder) return null;
     const caseId = record.id;
     const generation = signOuts;
-    const asked = opening;
-    // The form that sent it may be gone: another case, or another page.
-    const onForm = () => opening === asked && state.screen === "staff-case";
+    const visit = folderVisit;
+    // The form that sent it may be gone: another case, another page, or a later
+    // visit to this case, whose own edit this answer is not about.
+    const onForm = () => folderVisit === visit && state.screen === "staff-case";
     const expectedRevision = folderBaseRevision ?? Number(record.clientFolder.revision ?? 0);
     const key = JSON.stringify([caseId, action, expectedRevision, value]);
     const request = pendingFolderWrites.get(key) ?? { actionId: newActionId(), caseId, expectedRevision, ...value };
@@ -7232,19 +7238,19 @@ export function createController({
       await write(request);
     } catch (error) {
       if (signOuts !== generation) return null;
-      state.busy = false;
-      if (opening === asked) {
+      if (folderVisit === visit) {
         if (UNKNOWN_OUTCOME.includes(error?.code)) pendingFolderWrites.set(key, request);
         else pendingFolderWrites.clear();
       }
       let said = null;
       if (error?.code === "VALIDATION" && error.cause?.details === "CLIENT_FOLDER_LINK") said = STAFF_CLIENT_FOLDER_LINK_MESSAGE;
-      if (error?.code === "CONFLICT" && opening === asked) {
+      if (error?.code === "CONFLICT" && folderVisit === visit) {
         // Said once the newest link is on screen, and only if it is.
         if (await loadSelected().catch(() => false)) said = STAFF_CLIENT_FOLDER_CONFLICT_MESSAGE;
         if (signOuts !== generation) return null;
-        if (opening === asked) folderBaseRevision = null;
+        if (folderVisit === visit) folderBaseRevision = null;
       }
+      state.busy = false;
       if (said && onForm()) {
         state.clientFolderError = said;
         // Said, so the page's safety net adds nothing to it.
@@ -7263,8 +7269,7 @@ export function createController({
       throw error;
     }
     if (signOuts !== generation) return null;
-    state.busy = false;
-    if (opening === asked) pendingFolderWrites.clear();
+    if (folderVisit === visit) pendingFolderWrites.clear();
     noteConnected();
     try {
       // Another case's error stays: this write says nothing about it.
@@ -7273,7 +7278,10 @@ export function createController({
       noteRereadFailure(error);
     }
     if (signOuts !== generation) return null;
-    if (opening === asked) folderBaseRevision = null;
+    // Only now: a press before the new revision is here would be refused as
+    // somebody else's change.
+    state.busy = false;
+    if (folderVisit === visit) folderBaseRevision = null;
     show();
     void startScreeningIfDue();
     return true;
@@ -8270,6 +8278,7 @@ export function createController({
     setLabelSearch,
     toggleCaseLabel,
     beginClientFolderEdit,
+    clientFolderVisit: () => folderVisit,
     saveClientFolder,
     showClientFolder,
     startLabelEdit,
