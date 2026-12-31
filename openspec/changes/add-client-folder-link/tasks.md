@@ -24,7 +24,7 @@
 
 ## 5. Checks
 
-- [ ] 5.1 `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`
-- [ ] 5.2 Recheck the migration number against `main` and the open PRs
-- [ ] 5.3 A full CI run on the final commit: `checks`, `database`, `sign-in` and both `story` legs
-- [ ] 5.4 Look at the story's screenshots from the run
+- [x] 5.1 `npm test`, `npm run build:hant -- --check`, `npx openspec validate --all`
+- [x] 5.2 Recheck the migration number against `main` and the open PRs
+- [x] 5.3 A full CI run on the final commit: `checks`, `database`, `sign-in` and both `story` legs
+- [x] 5.4 Look at the story's screenshots from the run
