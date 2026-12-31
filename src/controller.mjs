@@ -696,9 +696,6 @@ export function createController({
   // so a focus or live re-read between the first change and Save cannot move
   // what Save sends and let a stale save overwrite.
   let linksBaseRevision = null;
-  // The same for the open case's client folder link: the link's own revision,
-  // not the case's.
-  let folderBaseRevision = null;
   // Which visit to a case page the link's form is on: another one starts each
   // time the page is left or opened, also for the case already held, which
   // `opening` doesn't tell apart.
@@ -7189,34 +7186,27 @@ export function createController({
 
   // The open case's client folder link (change add-client-folder-link, design
   // D3 and D7). The link has a revision of its own.
-  //
-  // The person's first change to the link since the last save, CONFLICT or page
-  // open: what they send is judged against the revision on screen now, however
-  // often the case is read again while they type.
-  function beginClientFolderEdit() {
-    if (folderBaseRevision !== null || !state.savedCase?.clientFolder) return;
-    folderBaseRevision = Number(state.savedCase.clientFolder.revision ?? 0);
-  }
-
+  // What is typed, and the revision it began at, are the form's
+  // (client-folder.mjs).
   function forgetFolderEdit() {
     folderVisit += 1;
-    folderBaseRevision = null;
     state.clientFolderError = null;
   }
 
-  // Sets or changes the link; a blank address clears it.
-  const saveClientFolder = (url) =>
-    writeClientFolder("set", { url: String(url ?? "") }, (request) => store.setClientFolder(request));
+  // Sets or changes the link; a blank address clears it. `revision` is the one
+  // the person saw, or the one on record without it.
+  const saveClientFolder = (url, revision) =>
+    writeClientFolder("set", { url: String(url ?? "") }, revision, (request) => store.setClientFolder(request));
   // Shows a finished case's link to its preparer and reviewer again, or stops.
-  const showClientFolder = (shown) =>
-    writeClientFolder("show", { shown: shown === true }, (request) => store.showClientFolder(request));
+  const showClientFolder = (shown, revision) =>
+    writeClientFolder("show", { shown: shown === true }, revision, (request) => store.showClientFolder(request));
 
-  // One write, shaped like `runLabelWrite`: true once it landed, and a refusal
+  // One write, shaped like `runLabelWrite`: the receipt once it landed, and a refusal
   // is shown and thrown. A refused address and a CONFLICT are said in the form
   // (`clientFolderError`), anything else as the page's error. A write whose
   // answer never came is sent again unchanged by the same press. Null when
   // nothing was sent, or the person signed out meanwhile.
-  async function writeClientFolder(action, value, write) {
+  async function writeClientFolder(action, value, revision, write) {
     const record = state.savedCase;
     if (state.busy || !record?.clientFolder) return null;
     const caseId = record.id;
@@ -7225,7 +7215,7 @@ export function createController({
     // The form that sent it may be gone: another case, another page, or a later
     // visit to this case, whose own edit this answer is not about.
     const onForm = () => folderVisit === visit && state.screen === "staff-case";
-    const expectedRevision = folderBaseRevision ?? Number(record.clientFolder.revision ?? 0);
+    const expectedRevision = Number(revision ?? record.clientFolder.revision ?? 0);
     const key = JSON.stringify([caseId, action, expectedRevision, value]);
     const request = pendingFolderWrites.get(key) ?? { actionId: newActionId(), caseId, expectedRevision, ...value };
     state.busy = true;
@@ -7234,8 +7224,9 @@ export function createController({
     dropLocalRetry();
     dropRowRetry();
     show();
+    let receipt;
     try {
-      await write(request);
+      receipt = await write(request);
     } catch (error) {
       if (signOuts !== generation) return null;
       if (folderVisit === visit) {
@@ -7248,7 +7239,6 @@ export function createController({
         // Said once the newest link is on screen, and only if it is.
         if (await loadSelected().catch(() => false)) said = STAFF_CLIENT_FOLDER_CONFLICT_MESSAGE;
         if (signOuts !== generation) return null;
-        if (folderVisit === visit) folderBaseRevision = null;
       }
       state.busy = false;
       if (said && onForm()) {
@@ -7281,10 +7271,9 @@ export function createController({
     // Only now: a press before the new revision is here would be refused as
     // somebody else's change.
     state.busy = false;
-    if (folderVisit === visit) folderBaseRevision = null;
     show();
     void startScreeningIfDue();
-    return true;
+    return receipt;
   }
 
   function setLabelFormError(message) {
@@ -8277,7 +8266,6 @@ export function createController({
     setOpenMenu,
     setLabelSearch,
     toggleCaseLabel,
-    beginClientFolderEdit,
     clientFolderVisit: () => folderVisit,
     saveClientFolder,
     showClientFolder,

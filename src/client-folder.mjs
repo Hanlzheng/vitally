@@ -8,7 +8,7 @@ import { savedValueDraft } from "./form-values.mjs";
 const FIELD_NAME = "client-folder-url";
 export const CLIENT_FOLDER_FIELD = fieldId(FIELD_NAME);
 
-const FINISHED_STAGES = Object.freeze(["accepted", "closed"]);
+const finished = (record) => record.stage === "accepted" || record.stage === "closed";
 
 /**
  * The panel, or "" for someone who gets none. `record.clientFolder` is the
@@ -29,33 +29,39 @@ export function clientFolderPanel(record, { office = false, busy = false, error 
         ? ""
         : '<p class="muted">No client folder link yet. Ask the office.</p>';
   return `<section class="panel client-folder" aria-labelledby="client-folder-title"><div class="section-head"><h2 id="client-folder-title" tabindex="-1">Client folder</h2></div>${open}${
-    edits ? `${folderForm(folder, busy, error)}${shownAgain(record, busy)}` : ""
+    edits ? `${folderForm(record, busy, error)}${shownAgain(record, busy)}` : ""
   }</section>`;
 }
 
 // No `maxlength`: a long address would be cut short in silence. The browser
 // must not remember the address (`autocomplete`) or send it off to be checked.
-function folderForm(folder, busy, error) {
+function folderForm(record, busy, error) {
+  const folder = record.clientFolder;
+  const revision = Number(folder.revision ?? 0);
+  // On a finished case the line under the form says who can see the link.
+  const note = finished(record)
+    ? ""
+    : '<p class="field-note" id="client-folder-note">The case\'s preparer and reviewer can open this link.</p>';
   const off = busy ? "disabled" : "";
-  const described = `client-folder-note${error ? " client-folder-error" : ""}`;
-  return `<form id="client-folder-form" class="staff-form" novalidate>${input(
+  const described = [note && "client-folder-note", error && "client-folder-error"].filter(Boolean).join(" ");
+  return `<form id="client-folder-form" class="staff-form" data-revision="${revision}" novalidate>${input(
     "OneDrive folder link",
     FIELD_NAME,
     folder.url ?? "",
     "text",
-    `inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="${described}"${error ? ' aria-invalid="true"' : ""}`,
+    `inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…"${described ? ` aria-describedby="${described}"` : ""}${error ? ' aria-invalid="true"' : ""}`,
   )}${
     error ? `<p class="field-error" id="client-folder-error" role="alert">${esc(error)}</p>` : ""
-  }<p class="field-note" id="client-folder-note">The case's preparer and reviewer can open this link.</p><div class="client-folder-actions"><button type="submit" class="btn primary" id="client-folder-save" ${off}>Save link</button>${
-    folder.url ? button("Clear link", "clear-client-folder", "secondary", off) : ""
+  }${note}<div class="client-folder-actions"><button type="submit" class="btn primary" id="client-folder-save" ${off}>Save link</button>${
+    folder.url ? button("Clear link", "clear-client-folder", "secondary", `data-revision="${revision}" ${off}`) : ""
   }</div></form>`;
 }
 
 // A finished case's link is hidden from its preparer and reviewer until an
 // Admin shows it to them again.
 function shownAgain(record, busy) {
-  const { url, shownWhenFinished: shown } = record.clientFolder;
-  if (!url || !FINISHED_STAGES.includes(record.stage)) return "";
+  const { url, revision, shownWhenFinished: shown } = record.clientFolder;
+  if (!url || !finished(record)) return "";
   const line = shown
     ? "The preparer and reviewer can see this link again."
     : "The preparer and reviewer can't see this link any more.";
@@ -63,71 +69,90 @@ function shownAgain(record, busy) {
     shown ? "Stop showing it" : "Show it to them again",
     "show-client-folder",
     "secondary",
-    `data-shown="${!shown}" ${busy ? "disabled" : ""}`,
+    `data-shown="${!shown}" data-revision="${Number(revision ?? 0)}" ${busy ? "disabled" : ""}`,
   )}</div>`;
 }
 
 /**
- * The form's typed text and its presses. What is typed belongs to one visit to
- * the case page, as the controller's pinned revision does.
+ * The form's typed text and its presses. The text is kept with the revision it
+ * began at (`{ value, revision }`), so the two live and go together: a press
+ * sends that revision, or, with nothing typed, the one it was drawn with
+ * (`drawn`). It all belongs to one visit to the case page.
  */
 export function createClientFolderForm({ formDrafts, controller, render, notify, focusField, keepKeyboard }) {
   let visitSeen = null;
+  const typedNow = () => formDrafts.get(CLIENT_FOLDER_FIELD);
+  const dropTyped = () => formDrafts.delete(CLIENT_FOLDER_FIELD);
 
-  // One press: the typed text goes once it landed, and on a CONFLICT, when the
-  // newest link is on screen. An answer that comes on a later visit leaves what
-  // is typed there alone. Null from the controller: nothing was sent.
-  async function press(send, said, by) {
+  // One press. `uses`: once it landed, the text there was at the press is done
+  // with. Text that stays goes on from the revision that landed, not from one
+  // another Admin may have made since. An answer that comes on a later visit
+  // leaves what is typed there alone. Null from the controller: nothing was sent.
+  async function press(send, drawn, said, by, { uses }) {
     const visit = controller.clientFolderVisit();
     const here = () => controller.clientFolderVisit() === visit;
-    const dropTyped = () => {
-      if (!here()) return;
-      formDrafts.delete(CLIENT_FOLDER_FIELD);
-      render();
-      keepKeyboard();
-    };
+    const before = typedNow();
+    let landed;
     try {
-      if (!(await send())) return;
+      landed = await send(before?.revision ?? drawn);
     } catch (error) {
-      if (error?.code === "CONFLICT") dropTyped();
-      else if (here()) {
-        if (error?.code === "VALIDATION" && controller.getState().clientFolderError) focusField();
-        else keepKeyboard();
+      if (here()) {
+        const { clientFolderError } = controller.getState();
+        if (clientFolderError && error?.code === "VALIDATION") focusField();
+        else {
+          // Said in the form: the newest link is on screen.
+          if (clientFolderError && error?.code === "CONFLICT") {
+            dropTyped();
+            render();
+          }
+          keepKeyboard();
+        }
       }
       throw error;
     }
-    dropTyped();
+    if (!landed) return;
+    if (here()) {
+      const now = typedNow();
+      if (uses && now?.value === before?.value) dropTyped();
+      else if (now) formDrafts.set(CLIENT_FOLDER_FIELD, { ...now, revision: landed.revision });
+      render();
+      keepKeyboard();
+    }
     notify("success", said, by);
   }
 
-  const clear = (by) => press(() => controller.saveClientFolder(""), "The client folder link is cleared.", by);
+  const clear = (drawn, by) =>
+    press((revision) => controller.saveClientFolder("", revision), drawn, "The client folder link is cleared.", by, { uses: true });
 
   return Object.freeze({
-    // On every redraw, before typed text is put back.
+    // On every redraw, before typed text is put back. Text that is the saved
+    // link is no unsaved input.
     sync() {
       const visit = controller.clientFolderVisit();
-      const access = controller.getState().savedCase?.clientFolder?.access;
-      if (visit !== visitSeen || access !== "manage") formDrafts.delete(CLIENT_FOLDER_FIELD);
+      const folder = controller.getState().savedCase?.clientFolder;
+      if (visit !== visitSeen || folder?.access !== "manage" || typedNow()?.value === (folder.url ?? "")) dropTyped();
       visitSeen = visit;
     },
     typed(field) {
       const draft = savedValueDraft(field);
-      if (draft === null) formDrafts.delete(CLIENT_FOLDER_FIELD);
-      else formDrafts.set(CLIENT_FOLDER_FIELD, draft);
-      controller.beginClientFolderEdit();
+      if (draft) formDrafts.set(CLIENT_FOLDER_FIELD, { ...draft, revision: typedNow()?.revision ?? Number(field.form.dataset.revision) });
+      else dropTyped();
     },
     // A blank field clears the link there is.
-    async save(value, by) {
+    async save(value, drawn, by) {
       const url = value.trim();
-      if (url) return press(() => controller.saveClientFolder(url), "The client folder link is saved.", by);
-      if (controller.getState().savedCase?.clientFolder?.url) return clear(by);
+      if (url)
+        return press((revision) => controller.saveClientFolder(url, revision), drawn, "The client folder link is saved.", by, { uses: true });
+      if (controller.getState().savedCase?.clientFolder?.url) return clear(drawn, by);
     },
     clear,
-    show: (shown, by) =>
+    show: (shown, drawn, by) =>
       press(
-        () => controller.showClientFolder(shown),
+        (revision) => controller.showClientFolder(shown, revision),
+        drawn,
         shown ? "The preparer and reviewer can see the link again." : "The preparer and reviewer can't see the link any more.",
         by,
+        { uses: false },
       ),
   });
 }

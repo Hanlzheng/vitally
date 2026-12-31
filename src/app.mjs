@@ -3055,10 +3055,10 @@ if (!config?.configured) {
         break;
       }
       case "clear-client-folder":
-        await folderForm.clear(by);
+        await folderForm.clear(Number(target.dataset.revision), by);
         break;
       case "show-client-folder":
-        await folderForm.show(target.dataset.shown === "true", by);
+        await folderForm.show(target.dataset.shown === "true", Number(target.dataset.revision), by);
         break;
       case "set-workspace-side":
         // The pressed side is already where the person is: nothing happens.
@@ -3822,6 +3822,9 @@ if (!config?.configured) {
       // The Add drawer's returning-volunteer search filters as it is typed,
       // like the Roster's box.
       keepTyping(field, "#returning-search", () => controller.setReturningSearch(field.value));
+    } else if (field.id === CLIENT_FOLDER_FIELD) {
+      // Its text is kept with the revision it began at.
+      folderForm.typed(field);
     } else if (field.closest(".staff-form") && field.id) {
       // Held in the wiring layer, not in the controller: this text is not part
       // of any record until the action that carries it is sent.
@@ -3839,8 +3842,6 @@ if (!config?.configured) {
       if (field.closest("#site-hours-form")) controller.beginSiteHoursEdit(Number(field.form.dataset.revision));
       // So does the links card's (#263).
       if (field.closest("#season-settings-form")) controller.beginSettingsLinksEdit();
-      // The client folder form keeps its own draft and revision.
-      if (field.id === CLIENT_FOLDER_FIELD) folderForm.typed(field);
     } else if (field.name === "volunteerSearch") {
       // The Roster filters as it is typed; the redraw replaces the box, so
       // the keyboard and the caret go back into it. Mid-composition the
@@ -4003,7 +4004,7 @@ if (!config?.configured) {
       } else if (form.id === "update-form") {
         await submitUpdate(form, event.submitter, by);
       } else if (form.id === "client-folder-form") {
-        await folderForm.save(String(values.get("client-folder-url") ?? ""), by);
+        await folderForm.save(String(values.get("client-folder-url") ?? ""), Number(form.dataset.revision), by);
       } else if (form.id === "season-settings-form") {
         await submitSeasonSettings(form, by);
       } else if (form.id === "site-hours-form") {

@@ -20720,7 +20720,8 @@ async function onFolderCase(options = {}) {
     if (!receipts.has(request.actionId)) {
       if (store.records.get(request.caseId).clientFolder.revision !== request.expectedRevision) throw refusedAs("CONFLICT");
       change(request.caseId, patch(request));
-      receipts.set(request.actionId, { actionId: request.actionId, caseId: request.caseId });
+      const { revision } = store.records.get(request.caseId).clientFolder;
+      receipts.set(request.actionId, { actionId: request.actionId, caseId: request.caseId, revision });
     }
     if (store.loseReply) {
       store.loseReply = false;
@@ -20749,27 +20750,34 @@ function holdFolderWrite(store, method = "setClientFolder") {
   return out;
 }
 
-test("a client folder save sends the revision its edit began at, after a newer one arrived", async () => {
-  const { controller, sent, elsewhere, folderNow } = await onFolderCase();
-  controller.beginClientFolderEdit();
+test("a client folder write sends the revision it is given, after a newer one arrived", async () => {
+  const { controller, store, sent, elsewhere, folderNow } = await onFolderCase();
   await elsewhere({ url: OTHER_LINK });
   assert.equal(folderNow().revision, 4);
-  // Later keystrokes don't move it.
-  controller.beginClientFolderEdit();
-  await assert.rejects(controller.saveClientFolder("https://1drv.ms/f/s!Ab12"), { code: "CONFLICT" });
+  await assert.rejects(controller.saveClientFolder("https://1drv.ms/f/s!Ab12", 3), { code: "CONFLICT" });
   assert.deepEqual(sent, [
     { name: "set", actionId: "action-1", caseId: "case-a", expectedRevision: 3, url: "https://1drv.ms/f/s!Ab12" },
   ]);
+  await assert.rejects(controller.showClientFolder(true, 3), { code: "CONFLICT" });
+  assert.equal(sent.at(-1).expectedRevision, 3);
+  // The caller gets the revision that landed, not the one a re-read brings.
+  const { getCase } = store;
+  store.getCase = async (id) => {
+    const record = await getCase(id);
+    return { ...record, clientFolder: { ...record.clientFolder, revision: 6 } };
+  };
+  assert.equal((await controller.showClientFolder(true, 4)).revision, 5);
+  assert.equal(folderNow().revision, 6);
   controller.stop();
 });
 
 test("Clear, Show and Stop send the client folder's revision on screen", async () => {
   const { controller, sent, elsewhere, folderNow } = await onFolderCase();
   await elsewhere({ url: OTHER_LINK });
-  assert.equal(await controller.showClientFolder(true), true);
+  assert.ok(await controller.showClientFolder(true));
   assert.equal(folderNow().shownWhenFinished, true);
-  assert.equal(await controller.showClientFolder(false), true);
-  assert.equal(await controller.saveClientFolder(""), true);
+  assert.ok(await controller.showClientFolder(false));
+  assert.ok(await controller.saveClientFolder(""));
   assert.equal(folderNow().url, null);
   assert.deepEqual(
     sent.map(({ name, expectedRevision, url, shown }) => [name, expectedRevision, url ?? shown]),
@@ -20779,8 +20787,7 @@ test("Clear, Show and Stop send the client folder's revision on screen", async (
 });
 
 test("a refused client folder address is said beside the field, with no page error", async () => {
-  const { controller, store, sent, elsewhere } = await onFolderCase();
-  controller.beginClientFolderEdit();
+  const { controller, store } = await onFolderCase();
   store.failNext = linkRefused();
   const { errorCount } = controller.getState();
   await assert.rejects(controller.saveClientFolder("http://example.com/x"), { code: "VALIDATION" });
@@ -20789,10 +20796,6 @@ test("a refused client folder address is said beside the field, with no page err
   assert.equal(state.error, null);
   assert.equal(state.busy, false);
   assert.equal(state.errorCount, errorCount + 1, "the page's safety net knows it was said");
-  // The edit goes on: it still sends the revision it began at.
-  await elsewhere({ url: OTHER_LINK });
-  await assert.rejects(controller.saveClientFolder(FOLDER_LINK), { code: "CONFLICT" });
-  assert.equal(sent.at(-1).expectedRevision, 3);
   controller.stop();
 });
 
@@ -20805,9 +20808,8 @@ test("another VALIDATION on the client folder is the page's error", async () => 
   controller.stop();
 });
 
-test("a client folder changed meanwhile is read again before it is said, and the pin goes", async () => {
+test("a client folder changed meanwhile is read again before it is said", async () => {
   const { controller, store, sent, folderNow } = await onFolderCase();
-  controller.beginClientFolderEdit();
   // The other admin's change has not reached this window yet.
   const record = store.records.get("case-a");
   store.records.set("case-a", { ...record, clientFolder: { ...record.clientFolder, url: OTHER_LINK, revision: 4 } });
@@ -20824,7 +20826,7 @@ test("a client folder changed meanwhile is read again before it is said, and the
   assert.equal(folderNow().url, OTHER_LINK);
   assert.equal(controller.getState().clientFolderError, FOLDER_CHANGED);
   assert.equal(controller.getState().error, null);
-  assert.equal(await controller.saveClientFolder("https://1drv.ms/f/s!Ab12"), true);
+  assert.ok(await controller.saveClientFolder("https://1drv.ms/f/s!Ab12"));
   assert.equal(sent.at(-1).expectedRevision, 4);
   assert.equal(controller.getState().clientFolderError, null);
   controller.stop();
@@ -20846,7 +20848,7 @@ test("a client folder write whose reply was lost is sent again unchanged by the 
     store.loseReply = true;
     await assert.rejects(press(controller), { code: "OFFLINE" });
     assert.equal(controller.getState().error.code, "OFFLINE");
-    assert.equal(await press(controller), true);
+    assert.ok(await press(controller));
     assert.equal(sent.length, 2);
     assert.deepEqual(sent[1], sent[0]);
     assert.equal(controller.getState().error, null);
@@ -20856,31 +20858,28 @@ test("a client folder write whose reply was lost is sent again unchanged by the 
 
 test("a lost client folder save is the same save after its own change reached the page, and another value isn't", async () => {
   const { controller, store, sent, folderNow } = await onFolderCase();
-  controller.beginClientFolderEdit();
   store.loseReply = true;
   await assert.rejects(controller.saveClientFolder(OTHER_LINK), { code: "OFFLINE" });
   await store.handlers.onChange(FOLDER_EVENT);
   assert.equal(folderNow().revision, 4);
-  assert.equal(await controller.saveClientFolder(OTHER_LINK), true);
+  assert.ok(await controller.saveClientFolder(OTHER_LINK, 3));
   assert.equal(sent[1].actionId, sent[0].actionId);
   assert.equal(folderNow().revision, 4, "saved once");
   // Answered: the same words are a new save.
-  assert.equal(await controller.saveClientFolder(FOLDER_LINK), true);
-  assert.equal(await controller.saveClientFolder(OTHER_LINK), true);
+  assert.ok(await controller.saveClientFolder(FOLDER_LINK));
+  assert.ok(await controller.saveClientFolder(OTHER_LINK));
   assert.equal(new Set(sent.map((request) => request.actionId)).size, 3);
   controller.stop();
 });
 
 test("a landed client folder save reads the case again, and a failed re-read is only a stale view", async () => {
   const { controller, store, folderNow, sent } = await onFolderCase();
-  controller.beginClientFolderEdit();
-  assert.equal(await controller.saveClientFolder(OTHER_LINK), true);
+  assert.ok(await controller.saveClientFolder(OTHER_LINK));
   assert.equal(folderNow().url, OTHER_LINK);
   assert.equal(controller.getState().busy, false);
-  // The pin went with it.
   const { getCase } = store;
   store.getCase = async () => { throw refusedAs("OFFLINE"); };
-  assert.equal(await controller.saveClientFolder(FOLDER_LINK), true);
+  assert.ok(await controller.saveClientFolder(FOLDER_LINK));
   assert.equal(sent.at(-1).expectedRevision, 4);
   assert.equal(folderNow().url, OTHER_LINK);
   assert.equal(controller.getState().error.code, "OFFLINE");
@@ -20914,9 +20913,8 @@ test("a refused client folder write on a case that is gone, or by someone who ma
   volunteer.controller.stop();
 });
 
-test("opening another case forgets the client folder's pin, error and kept request", async () => {
+test("opening another case forgets the client folder's error and kept request", async () => {
   const { controller, store, sent, elsewhere } = await onFolderCase();
-  controller.beginClientFolderEdit();
   store.loseReply = true;
   await assert.rejects(controller.saveClientFolder(OTHER_LINK), { code: "OFFLINE" });
   store.failNext = linkRefused();
@@ -20925,12 +20923,12 @@ test("opening another case forgets the client folder's pin, error and kept reque
   await assert.rejects(controller.saveClientFolder(FOLDER_LINK), { code: "OFFLINE" });
   await controller.selectCase("case-b");
   assert.equal(controller.getState().clientFolderError, null);
-  assert.equal(await controller.saveClientFolder(FOLDER_LINK), true);
+  assert.ok(await controller.saveClientFolder(FOLDER_LINK));
   assert.deepEqual([sent.at(-1).caseId, sent.at(-1).expectedRevision], ["case-b", 8]);
   // Back on A, it starts from what is on screen, as a new save.
   await controller.selectCase("case-a");
   await elsewhere({});
-  assert.equal(await controller.saveClientFolder(FOLDER_LINK), true);
+  assert.ok(await controller.saveClientFolder(FOLDER_LINK));
   assert.equal(sent.at(-1).expectedRevision, 5);
   assert.equal(new Set(sent.map((request) => request.actionId)).size, sent.length);
   controller.stop();
@@ -20942,13 +20940,12 @@ test("leaving the case page, or opening it again, ends a client folder edit", as
     async () => { controller.navigate("office-cases"); await controller.selectCase("case-a"); },
     () => controller.selectCase("case-a"),
   ]) {
-    controller.beginClientFolderEdit();
     store.failNext = linkRefused();
     await assert.rejects(controller.saveClientFolder("x"), { code: "VALIDATION" });
     await elsewhere({ url: null });
     await leave();
     assert.equal(controller.getState().clientFolderError, null);
-    assert.equal(await controller.saveClientFolder(OTHER_LINK), true);
+    assert.ok(await controller.saveClientFolder(OTHER_LINK));
     assert.notEqual(sent.at(-1).expectedRevision, sent.at(-2).expectedRevision);
   }
   controller.stop();
@@ -20962,37 +20959,26 @@ test("a client folder write answered after another case was opened touches nothi
     ["a lost reply", (out) => out.reject(refusedAs("OFFLINE")), "OFFLINE"],
   ]) {
     const { controller, store } = await onFolderCase();
-    controller.beginClientFolderEdit();
     const out = holdFolderWrite(store);
     const saving = controller.saveClientFolder(OTHER_LINK);
     await controller.selectCase("case-b");
-    controller.beginClientFolderEdit();
     const reads = store.calls.length;
     answer(out);
     if (error) await assert.rejects(saving, { code: error });
-    else assert.equal(await saving, true);
+    else assert.ok(await saving);
     assert.equal(controller.getState().savedCase.id, "case-b", name);
     assert.equal(controller.getState().clientFolderError, null, name);
     assert.equal(store.calls.length, reads, `${name}: B is not read again`);
     // The message says whose link it was.
     if (error) assert.match(controller.getState().error.message, /^#?1044 Lena Ortiz: /, name);
     else assert.equal(controller.getState().error, null);
-    // B's pin is still B's own.
-    const record = store.records.get("case-b");
-    store.records.set("case-b", { ...record, clientFolder: { ...record.clientFolder, revision: 9 } });
-    await store.handlers.onChange({ table: "case_events", caseId: "case-b" });
-    const next = holdFolderWrite(store);
-    const second = controller.saveClientFolder(OTHER_LINK);
-    assert.equal(next.request.expectedRevision, 8, name);
-    next.resolve({});
-    await second;
     controller.stop();
   }
 });
 
 // Left with a write out and come back to: the page is a new visit, and the old
-// answer is not about what is typed there now.
-test("a client folder write answered on a later visit to the same case touches nothing typed there", async () => {
+// answer is not about it. What is typed there is tests/client-folder.test.mjs's.
+test("a client folder write answered on a later visit to the same case touches nothing of that visit", async () => {
   const again = async (controller) => { controller.navigate("office-cases"); await controller.selectCase("case-a"); };
   const reopened = (controller) => controller.selectCase("case-a");
   for (const back of [again, reopened])
@@ -21002,27 +20988,18 @@ test("a client folder write answered on a later visit to the same case touches n
       ["a conflict", (out) => out.reject(refusedAs("CONFLICT")), "CONFLICT"],
       ["a lost reply", (out) => out.reject(refusedAs("OFFLINE")), "OFFLINE"],
     ]) {
-      const { controller, store, elsewhere } = await onFolderCase();
-      controller.beginClientFolderEdit();
+      const { controller, store } = await onFolderCase();
       const out = holdFolderWrite(store);
       const saving = controller.saveClientFolder(OTHER_LINK);
       const first = controller.clientFolderVisit();
       await back(controller);
       assert.notEqual(controller.clientFolderVisit(), first, name);
-      controller.beginClientFolderEdit();
       answer(out);
       if (error) await assert.rejects(saving, { code: error });
-      else assert.equal(await saving, true);
+      else assert.ok(await saving);
       assert.equal(controller.getState().clientFolderError, null, name);
       // The message says whose link it was.
       if (error) assert.match(controller.getState().error.message, /^#?1044 Lena Ortiz: /, name);
-      // The new visit's pin stands: somebody else's change is not written over.
-      await elsewhere({ url: null });
-      const next = holdFolderWrite(store);
-      const second = controller.saveClientFolder(OTHER_LINK);
-      assert.equal(next.request.expectedRevision, 3, name);
-      next.resolve({});
-      await second;
       controller.stop();
     }
 });
@@ -21040,7 +21017,7 @@ test("the window stays busy until a landed client folder write has been read aga
     assert.equal(controller.getState().busy, true);
     assert.equal(await controller.saveClientFolder(FOLDER_LINK), null, "nothing is sent at the old revision");
     answer();
-    assert.equal(await saving, true);
+    assert.ok(await saving);
     assert.equal(controller.getState().busy, false);
     assert.equal(folderNow().revision, fails ? 3 : 4);
     controller.stop();
@@ -21083,7 +21060,6 @@ test("a client folder write refused while another case couldn't open leaves that
 test("signing out forgets the client folder's edit, and a late answer says nothing", async () => {
   for (const answer of [(out) => out.resolve({}), (out) => out.reject(refusedAs("CONFLICT")), (out) => out.reject(refusedAs("OFFLINE"))]) {
     const { controller, store } = await onFolderCase();
-    controller.beginClientFolderEdit();
     store.failNext = linkRefused();
     await assert.rejects(controller.saveClientFolder("x"), { code: "VALIDATION" });
     const out = holdFolderWrite(store);
@@ -21107,7 +21083,7 @@ test("a second client folder press while one is out sends nothing", async () => 
   assert.equal(await controller.saveClientFolder(OTHER_LINK), null);
   assert.equal(out.request, first);
   out.resolve({});
-  assert.equal(await saving, true);
+  assert.ok(await saving);
   controller.stop();
 });
 
@@ -21137,11 +21113,10 @@ test("the client folder's address is never written to the browser's storage", as
     return storage;
   };
   const { controller, store } = await onFolderCase({ sessionStorage: watched(), localStorage: watched() });
-  controller.beginClientFolderEdit();
   store.loseReply = true;
   await assert.rejects(controller.saveClientFolder(OTHER_LINK), { code: "OFFLINE" });
   controller.setCaseTab("documents");
-  assert.equal(await controller.saveClientFolder(OTHER_LINK), true);
+  assert.ok(await controller.saveClientFolder(OTHER_LINK));
   controller.navigate("office-cases");
   await controller.selectCase("case-a");
   assert.ok(written.length > 0);

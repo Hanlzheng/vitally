@@ -2585,10 +2585,10 @@ test("Follow-ups and All cases have no card layout left: the three lists share o
 test("app.mjs wires the client folder form to its module", () => {
   const app = appSource();
   // tests/client-folder.test.mjs drives the presses; this pins what reaches them.
-  assert.match(app, /if \(field\.id === CLIENT_FOLDER_FIELD\) folderForm\.typed\(field\);/);
-  assert.match(app, /form\.id === "client-folder-form"\) \{\s+await folderForm\.save\(String\(values\.get\("client-folder-url"\) \?\? ""\), by\);/);
-  assert.match(app, /case "clear-client-folder":\s+await folderForm\.clear\(by\);\s+break;/);
-  assert.match(app, /case "show-client-folder":\s+await folderForm\.show\(target\.dataset\.shown === "true", by\);\s+break;/);
+  assert.match(app, /else if \(field\.id === CLIENT_FOLDER_FIELD\) \{\s+(?:\/\/[^\n]*\s+)*folderForm\.typed\(field\);\s+\} else if \(field\.closest\("\.staff-form"\)/);
+  assert.match(app, /form\.id === "client-folder-form"\) \{\s+await folderForm\.save\(String\(values\.get\("client-folder-url"\) \?\? ""\), Number\(form\.dataset\.revision\), by\);/);
+  assert.match(app, /case "clear-client-folder":\s+await folderForm\.clear\(Number\(target\.dataset\.revision\), by\);\s+break;/);
+  assert.match(app, /case "show-client-folder":\s+await folderForm\.show\(target\.dataset\.shown === "true", Number\(target\.dataset\.revision\), by\);\s+break;/);
   const restore = app.slice(app.indexOf("function restoreFormDrafts("));
   assert.ok(restore.indexOf("folderForm.sync();") < restore.indexOf("of formDrafts)"), "a draft of another visit goes before any is put back");
 });

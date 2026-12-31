@@ -74,6 +74,11 @@ test("an Admin on the office page gets the form", () => {
   assert.match(empty, />Save link</);
   assert.doesNotMatch(empty, /clear-client-folder|No client folder link yet/);
 
+  // Each press sends the revision it was drawn with.
+  assert.match(html, /<form id="client-folder-form"[^>]* data-revision="3"/);
+  assert.match(html, /<button [^>]*data-action="clear-client-folder"[^>]* data-revision="3"/);
+  assert.match(empty, /<form id="client-folder-form"[^>]* data-revision="0"/);
+
   const viewer = clientFolderPanel(record("view", { url: LINK, shown: false }), { office: true });
   assert.equal(anchors(viewer).length, 1);
   assert.doesNotMatch(viewer, /<form|<button/);
@@ -85,6 +90,13 @@ test("showing a finished case's link again is offered only on a finished case wi
     assert.ok(words(off).includes(HIDDEN));
     assert.match(off, /data-action="show-client-folder" data-shown="true"[^>]*>Show it to them again<\/button>/);
     assert.ok(!off.includes(SHOWN));
+    assert.match(off, /<button [^>]*data-action="show-client-folder"[^>]* data-revision="3"/);
+    // Nobody but the office can open it here: the line below says who can.
+    for (const html of [off, clientFolderPanel(managed({ stage, url: null }), { office: true, error: "No." })]) {
+      assert.doesNotMatch(html, /can open this link|client-folder-note/);
+      for (const id of (field(html).match(/aria-describedby="([^"]*)"/)?.[1] ?? "").split(" ").filter(Boolean))
+        assert.ok(html.includes(`id="${id}"`), id);
+    }
     const on = clientFolderPanel(managed({ stage, shown: true }), { office: true });
     assert.ok(on.includes(SHOWN));
     assert.match(on, /data-action="show-client-folder" data-shown="false"[^>]*>Stop showing it<\/button>/);
@@ -130,18 +142,20 @@ test("an address is escaped, and only an https one becomes a link", () => {
 const FIELD = "field-client-folder-url";
 const TYPED = "https://1drv.ms/f/s!Ab12";
 
-function wired(answer = async () => true) {
+// The page as drawn at revision 3, with a link typed on it.
+const box = (value, over = {}) => ({ value, defaultValue: LINK, form: { dataset: { revision: "3" } }, ...over });
+const landedAt = (revision) => async () => ({ revision });
+
+function wired(answer = landedAt(4), typed = TYPED) {
   const log = [];
-  const state = { savedCase: managed(), clientFolderError: null };
-  const page = { visit: 1, state, log, formDrafts: new Map([["field-other", "half a note"]]) };
+  const page = { visit: 1, state: { savedCase: managed(), clientFolderError: null }, log, formDrafts: new Map([["field-other", "half a note"]]) };
   page.form = createClientFolderForm({
     formDrafts: page.formDrafts,
     controller: {
       getState: () => page.state,
       clientFolderVisit: () => page.visit,
-      beginClientFolderEdit: () => log.push("begin"),
-      saveClientFolder: (url) => { log.push(["save", url]); return answer(page); },
-      showClientFolder: (shown) => { log.push(["show", shown]); return answer(page); },
+      saveClientFolder: (url, revision) => { log.push(["save", url, revision]); return answer(page); },
+      showClientFolder: (shown, revision) => { log.push(["show", shown, revision]); return answer(page); },
     },
     render: () => log.push("render"),
     notify: (...said) => log.push(["toast", ...said]),
@@ -149,69 +163,128 @@ function wired(answer = async () => true) {
     keepKeyboard: () => log.push("keep keyboard"),
   });
   page.form.sync();
-  page.form.typed({ value: TYPED, defaultValue: LINK });
-  log.length = 0;
+  if (typed !== null) page.form.typed(box(typed));
+  page.draft = () => page.formDrafts.get(FIELD);
   return page;
 }
 const refused = (code) => Object.assign(new Error(code), { code });
+// The link as another Admin left it, on screen.
+const redraw = (page, over) => {
+  page.state.savedCase = managed(over);
+  page.form.sync();
+};
 
-test("typing keeps the text and the revision it began at", () => {
+test("typed text keeps the revision it began at, and loses it with the text", () => {
   const page = wired();
-  page.form.typed({ value: `${TYPED}3`, defaultValue: LINK });
-  assert.deepEqual(page.log, ["begin"]);
-  assert.deepEqual(page.formDrafts.get(FIELD), { value: `${TYPED}3` });
-  page.form.typed({ value: LINK, defaultValue: LINK });
-  assert.equal(page.formDrafts.has(FIELD), false);
+  assert.deepEqual(page.draft(), { value: TYPED, revision: 3 });
+  // A newer link is drawn meanwhile: the text goes on from where it began.
+  redraw(page, { url: "https://1drv.ms/f/new", revision: 4 });
+  const later = { defaultValue: "https://1drv.ms/f/new", form: { dataset: { revision: "4" } } };
+  page.form.typed(box(`${TYPED}3`, later));
+  assert.deepEqual(page.draft(), { value: `${TYPED}3`, revision: 3 });
+  // Undone, and typed again: a new edit.
+  page.form.typed(box("https://1drv.ms/f/new", later));
+  assert.equal(page.draft(), undefined);
+  page.form.typed(box(TYPED, later));
+  assert.deepEqual(page.draft(), { value: TYPED, revision: 4 });
 });
 
-test("each landed press drops the typed link, and only that, and says what it did", async () => {
-  for (const [press, sent, toast] of [
-    [(form) => form.save(TYPED, "u1"), ["save", TYPED], "The client folder link is saved."],
-    [(form) => form.save("  ", "u1"), ["save", ""], "The client folder link is cleared."],
-    [(form) => form.clear("u1"), ["save", ""], "The client folder link is cleared."],
-    [(form) => form.show(true, "u1"), ["show", true], "The preparer and reviewer can see the link again."],
-    [(form) => form.show(false, "u1"), ["show", false], "The preparer and reviewer can't see the link any more."],
+test("text that equals the saved link is not unsaved", () => {
+  const same = wired();
+  redraw(same, { url: TYPED, revision: 4 });
+  assert.deepEqual([...same.formDrafts.keys()], ["field-other"]);
+  const emptied = wired(undefined, "");
+  assert.deepEqual(emptied.draft(), { value: "", revision: 3 });
+  redraw(emptied, { url: null, revision: 4 });
+  assert.equal(emptied.draft(), undefined);
+});
+
+test("each landed press says what it did, and Save and Clear drop the link typed before them", async () => {
+  for (const [typed, press, sent, toast] of [
+    [TYPED, (form) => form.save(` ${TYPED} `, 9, "u1"), ["save", TYPED, 3], "The client folder link is saved."],
+    ["  ", (form) => form.save("  ", 9, "u1"), ["save", "", 3], "The client folder link is cleared."],
+    [TYPED, (form) => form.clear(9, "u1"), ["save", "", 3], "The client folder link is cleared."],
   ]) {
-    const page = wired();
+    const page = wired(undefined, typed);
     await press(page.form);
     assert.deepEqual(page.log, [sent, "render", "keep keyboard", ["toast", "success", toast, "u1"]]);
     assert.deepEqual([...page.formDrafts.keys()], ["field-other"]);
   }
 });
 
+test("showing or hiding the link keeps an unsent one, at the revision that landed", async () => {
+  for (const [shown, toast] of [
+    [true, "The preparer and reviewer can see the link again."],
+    [false, "The preparer and reviewer can't see the link any more."],
+  ]) {
+    // Another Admin changed the link before the re-read: it is on screen at 5.
+    const page = wired(async (now) => {
+      redraw(now, { url: "https://1drv.ms/f/new", revision: 5 });
+      return { revision: 4 };
+    });
+    await page.form.show(shown, 9, "u1");
+    assert.deepEqual(page.log, [["show", shown, 3], "render", "keep keyboard", ["toast", "success", toast, "u1"]]);
+    assert.deepEqual(page.draft(), { value: TYPED, revision: 4 });
+  }
+});
+
+test("with nothing typed, a press sends the revision it was drawn with", async () => {
+  for (const [press, sent] of [
+    [(form) => form.save(LINK, 2, "u1"), ["save", LINK, 2]],
+    [(form) => form.clear(2, "u1"), ["save", "", 2]],
+    [(form) => form.show(true, 2, "u1"), ["show", true, 2]],
+  ]) {
+    const page = wired(undefined, null);
+    await press(page.form);
+    assert.deepEqual(page.log[0], sent);
+    assert.equal(page.draft(), undefined);
+  }
+});
+
+test("a link typed while a press is out stays, at the revision that landed", async () => {
+  for (const press of [(form) => form.save(TYPED, 3, "u1"), (form) => form.clear(3, "u1"), (form) => form.show(true, 3, "u1")])
+    for (const before of [TYPED, null]) {
+      const page = wired(async (now) => {
+        now.form.typed(box(`${TYPED}4`));
+        return { revision: 4 };
+      }, before);
+      await press(page.form);
+      assert.deepEqual(page.draft(), { value: `${TYPED}4`, revision: 4 });
+    }
+});
+
 test("a blank field with no link sends nothing", async () => {
-  const page = wired();
+  const page = wired(undefined, null);
   page.state.savedCase = managed({ url: null });
-  await page.form.save("  ", "u1");
+  await page.form.save("  ", 3, "u1");
   assert.deepEqual(page.log, []);
 });
 
 test("a press that was not sent keeps the typed link and says nothing", async () => {
   const page = wired(async () => null);
-  await page.form.save(TYPED, "u1");
-  assert.deepEqual(page.log, [["save", TYPED]]);
-  assert.ok(page.formDrafts.has(FIELD));
+  await page.form.save(TYPED, 3, "u1");
+  assert.deepEqual(page.log, [["save", TYPED, 3]]);
+  assert.deepEqual(page.draft(), { value: TYPED, revision: 3 });
 });
 
-test("a refused address keeps the typed link and takes the keyboard; a conflict drops it", async () => {
+test("a refused press keeps the typed link and its revision, until a conflict has shown the newest one", async () => {
   const refusal = (code, error) => async (page) => {
     page.state.clientFolderError = error;
     throw refused(code);
   };
-  const address = wired(refusal("VALIDATION", "Paste a link."));
-  await assert.rejects(address.form.save(TYPED, "u1"), { code: "VALIDATION" });
-  assert.deepEqual(address.log, [["save", TYPED], "focus field"]);
-  assert.ok(address.formDrafts.has(FIELD));
-
-  const conflict = wired(refusal("CONFLICT", "Someone else changed this link."));
-  await assert.rejects(conflict.form.save(TYPED, "u1"), { code: "CONFLICT" });
-  assert.deepEqual(conflict.log, [["save", TYPED], "render", "keep keyboard"]);
-  assert.equal(conflict.formDrafts.has(FIELD), false);
-
-  const offline = wired(refusal("OFFLINE", null));
-  await assert.rejects(offline.form.save(TYPED, "u1"), { code: "OFFLINE" });
-  assert.deepEqual(offline.log, [["save", TYPED], "keep keyboard"]);
-  assert.ok(offline.formDrafts.has(FIELD));
+  for (const [code, error, then, kept] of [
+    ["VALIDATION", "Paste a link.", ["focus field"], true],
+    ["CONFLICT", "Someone else changed this link.", ["render", "keep keyboard"], false],
+    // Its re-read failed: the old link is still on screen.
+    ["CONFLICT", null, ["keep keyboard"], true],
+    ["OFFLINE", null, ["keep keyboard"], true],
+  ])
+    for (const press of [(form) => form.save(TYPED, 9, "u1"), (form) => form.show(true, 9, "u1")]) {
+      const page = wired(refusal(code, error));
+      await assert.rejects(press(page.form), { code });
+      assert.deepEqual(page.log.slice(1), then, code);
+      assert.deepEqual(page.draft(), kept ? { value: TYPED, revision: 3 } : undefined);
+    }
 });
 
 test("an answer on a later visit leaves what is typed there", async () => {
@@ -219,14 +292,14 @@ test("an answer on a later visit leaves what is typed there", async () => {
     const page = wired(async (now) => {
       now.visit += 1;
       now.form.sync();
-      now.form.typed({ value: "typed on the new visit", defaultValue: LINK });
+      now.form.typed(box("typed on the new visit"));
       if (code) throw refused(code);
-      return true;
+      return { revision: 4 };
     });
-    const press = page.form.save(TYPED, "u1");
+    const press = page.form.save(TYPED, 3, "u1");
     if (code) await assert.rejects(press, { code });
     else await press;
-    assert.deepEqual(page.formDrafts.get(FIELD), { value: "typed on the new visit" });
+    assert.deepEqual(page.draft(), { value: "typed on the new visit", revision: 3 });
     assert.ok(!page.log.some((entry) => ["render", "focus field", "keep keyboard"].includes(entry)));
   }
 });
