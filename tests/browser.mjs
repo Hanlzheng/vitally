@@ -13357,7 +13357,12 @@ test(
     const marks = [];
     const started = Date.now();
     const step = (name) => marks.push(`${name} ${Date.now() - started}ms`);
-    const shoot = (page, name) => shootAt(page, `client-folder-${name}`);
+    // From the top, with no toast over the panel.
+    const shoot = async (page, name) => {
+      await clearToast(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await shootAt(page, `client-folder-${name}`);
+    };
     const fits = (page, what) =>
       partFits(page, PANEL, [360], what, { targets: "button, a.btn, input", scrolls: "input" });
     const linkIs = (page, url) =>
@@ -13555,7 +13560,8 @@ test(
       // 7. The case is Accepted: the link leaves the preparer's open page. The
       //    admin shows it to them again, and stops.
       assert.deepEqual(await holdsAddress(taylor), { page: true, kept: false });
-      await db.act(db.siteCoordinator, first, "RECORD_DOCUMENT_RESPONSE", {});
+      await db.setClientDocumentsLink();
+      await db.act(db.applicantA, first, "RESPOND_DOCUMENT", {});
       await db.act(db.preparer, first, "VERIFY_DOCUMENT", {});
       await db.act(db.preparer, first, "SUBMIT_REVIEW", { questionnaire: PREPARER });
       await db.act(db.reviewer, first, "CLAIM_REVIEW", {});
