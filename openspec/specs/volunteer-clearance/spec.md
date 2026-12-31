@@ -117,7 +117,7 @@ Every SELECT policy that gives a `staff` member access to case data SHALL requir
 - filing_attempts, filing_notes, filing_returns;
 - preparation_participants, preparer_questionnaires, preparer_shaded_fields, return_to_signing_exit_forms, reviewer_questionnaires, reviews.
 
-The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used as an uncorrelated subquery so it is evaluated once per statement. Which of those rows a cleared staff member then reads is set by capability `case-visibility`. A client's access through the same policies SHALL NOT change. `people` SHALL NOT be gated, so an uncleared staff member still reads their own row and the other staff names. `posted_updates` holds no case data and SHALL NOT be gated by clearance: its audience policy (capability `posted-updates`) lets an uncleared staff member read the updates addressed to them. The same holds for `update_deletions`, the short record of a deleted update.
+The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used as an uncorrelated subquery so it is evaluated once per statement. Which of those rows a cleared staff member then reads is set by capability `case-visibility`. `case_client_folders` also holds case data. It SHALL have no policy and no grant, so nobody reads it directly, cleared or not. A client's access through the same policies SHALL NOT change. `people` SHALL NOT be gated, so an uncleared staff member still reads their own row and the other staff names. `posted_updates` holds no case data and SHALL NOT be gated by clearance: its audience policy (capability `posted-updates`) lets an uncleared staff member read the updates addressed to them. The same holds for `update_deletions`, the short record of a deleted update.
 
 #### Scenario: An uncleared staff member reads nothing
 - **WHEN** a staff member who is not cleared reads each of the 24 tables
@@ -147,11 +147,15 @@ The check SHALL be the no-argument `vitally_policy.cleared_workspace_id()`, used
 - **WHEN** a cleared staff member reads many rows of `cases` in one statement
 - **THEN** the plan evaluates `vitally_policy.cleared_workspace_id()` once, as an InitPlan, not per row
 
+#### Scenario: The table nobody reads directly
+- **WHEN** a cleared admin, an uncleared staff member, a client and an anonymous caller each read `case_client_folders`
+- **THEN** each is refused, and no row is returned
+
 ### Requirement: The case RPCs refuse an uncleared staff member first
-`vitally_apply_action`, `vitally_assistance_action`, `vitally_close_unsigned`, `vitally_create_case`, `vitally_log_contact`, `vitally_edit_contact`, `vitally_set_case_label` and `vitally_save_label` SHALL refuse a `staff` caller who is not cleared with `NOT_CLEARED` (SQLSTATE VT009). The refusal SHALL come after the caller is resolved and before any case, item, contact, label or receipt is read. Nothing SHALL be written, and no receipt SHALL be stored. A client caller SHALL NOT be checked. `vitally_save_volunteer` SHALL NOT be checked.
+`vitally_apply_action`, `vitally_assistance_action`, `vitally_close_unsigned`, `vitally_create_case`, `vitally_log_contact`, `vitally_edit_contact`, `vitally_set_case_label`, `vitally_save_label`, `vitally_client_folder`, `vitally_set_client_folder` and `vitally_show_client_folder` SHALL refuse a `staff` caller who is not cleared with `NOT_CLEARED` (SQLSTATE VT009). The refusal SHALL come after the caller is resolved and before any case, item, contact, label or receipt is read. Nothing SHALL be written, and no receipt SHALL be stored. A client caller SHALL NOT be checked. `vitally_save_volunteer` SHALL NOT be checked.
 
 #### Scenario: Each case RPC
-- **WHEN** an uncleared staff member calls each of the eight RPCs
+- **WHEN** an uncleared staff member calls each of the eleven RPCs
 - **THEN** each is refused with `NOT_CLEARED`, and nothing changes
 
 #### Scenario: An unknown id
