@@ -1243,7 +1243,8 @@ Documents tab of both case pages, from `record.clientFolder.access` alone.
   draws nothing.
 - **Only Admins enter, change and clear the link,** and only on the office's case page: the field with
   **Save link** and **Clear link**, and on a finished case **Show it to them again** or **Stop showing
-  it**. An Admin on the Cases side gets the link alone.
+  it**. Showing it stays on while the link is cleared; the panel then says that the two will see a link
+  saved there, and keeps **Stop showing it**. An Admin on the Cases side gets the link alone.
 - **Hiding the link in ViTally doesn't revoke a copied OneDrive link.** PCDC stops sharing the folder to
   do that.
 - **The pinned revision.** `createClientFolderForm` keeps typed text in the form's drafts with the
@@ -1254,7 +1255,8 @@ Documents tab of both case pages, from `record.clientFolder.access` alone.
   the page asks first; it ends with the visit (`controller.clientFolderVisit()`).
 - **Writes.** `controller.saveClientFolder` and `showClientFolder` say a refused address and a conflict
   beside the field (`clientFolderError`). The browser has no list of hosts: it shows the database's
-  refusal. A write whose answer never came is sent again unchanged by the same press.
+  refusal. **Save link** on an empty field with no saved link gets the same sentence from the controller,
+  and nothing is sent. A write whose answer never came is sent again unchanged by the same press.
 - **The address is never kept** in browser storage, a toast or an error.
 
 ## The contact log

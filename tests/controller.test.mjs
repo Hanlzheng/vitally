@@ -20799,6 +20799,22 @@ test("a refused client folder address is said beside the field, with no page err
   controller.stop();
 });
 
+test("a blank client folder address with no link to clear is refused beside the field, and not sent", async () => {
+  const { controller, sent } = await onFolderCase();
+  await controller.selectCase("case-b");
+  const { errorCount } = controller.getState();
+  for (const blank of ["", "  "]) await assert.rejects(controller.saveClientFolder(blank), { code: "VALIDATION" });
+  assert.deepEqual(sent, []);
+  const state = controller.getState();
+  assert.equal(state.clientFolderError, FOLDER_REFUSED);
+  assert.equal(state.error, null);
+  assert.equal(state.busy, false);
+  assert.equal(state.errorCount, errorCount + 2, "the page's safety net knows it was said");
+  assert.ok(await controller.saveClientFolder(OTHER_LINK));
+  assert.equal(controller.getState().clientFolderError, null);
+  controller.stop();
+});
+
 test("another VALIDATION on the client folder is the page's error", async () => {
   const { controller, store } = await onFolderCase();
   store.failNext = settingsRefusal("VALIDATION");

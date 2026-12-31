@@ -105,7 +105,9 @@ The Documents tab SHALL start with a "Client folder" panel on both case pages, f
 - With none: "No client folder link yet. Ask the office." For an Admin on the office page, the empty form instead.
 - On a finished case, for its preparer and reviewer: "This case is finished, so the client folder link isn't shown any more. Ask the office if you need it."
 
-On the office case page only, an Admin SHALL also get the field "OneDrive folder link" with **Save link**, and **Clear link** when there is one. On a finished case with a link they SHALL also get "The preparer and reviewer can't see this link any more." with **Show it to them again**, or "The preparer and reviewer can see this link again." with **Stop showing it**.
+On the office case page only, an Admin SHALL also get the field "OneDrive folder link" with **Save link**, and **Clear link** when there is one. On a finished case with a link they SHALL also get "The preparer and reviewer can't see this link any more." with **Show it to them again**, or "The preparer and reviewer can see this link again." with **Stop showing it**. On a finished case whose link was shown again and then cleared, they SHALL get "The preparer and reviewer will see a link you save here." with **Stop showing it**. With no link and nothing shown again, they SHALL get neither line.
+
+**Save link** with an empty field SHALL clear the saved link. With no saved link it SHALL send nothing, and the page SHALL say "Paste a OneDrive or SharePoint folder link that starts with https://." beside the field, with the keyboard in the field.
 
 A link typed and not sent SHALL count as unsaved input on the case page.
 
@@ -116,6 +118,14 @@ A link typed and not sent SHALL count as unsaved input on the case page.
 #### Scenario: Nothing set
 - **WHEN** a reviewer opens the Documents tab of a case with no link
 - **THEN** it reads "No client folder link yet. Ask the office."
+
+#### Scenario: Shown again, then cleared
+- **WHEN** an Admin shows an Accepted case's link again and then clears it
+- **THEN** the panel reads "The preparer and reviewer will see a link you save here.", and **Stop showing it** turns the exception off
+
+#### Scenario: Save link with nothing to save
+- **WHEN** an Admin presses Save link with an empty field on a case with no link
+- **THEN** the page says "Paste a OneDrive or SharePoint folder link that starts with https://." beside the field, and nothing is sent
 
 #### Scenario: An Admin on the Cases side
 - **WHEN** an Admin who is also a Preparer opens the case on the Cases side

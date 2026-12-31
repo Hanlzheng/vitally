@@ -58,13 +58,16 @@ function folderForm(record, busy, error) {
 }
 
 // A finished case's link is hidden from its preparer and reviewer until an
-// Admin shows it to them again.
+// Admin shows it to them again. That stays on while the link is cleared, so the
+// page says it then too: a link saved later reaches them at once.
 function shownAgain(record, busy) {
   const { url, revision, shownWhenFinished: shown } = record.clientFolder;
-  if (!url || !finished(record)) return "";
-  const line = shown
-    ? "The preparer and reviewer can see this link again."
-    : "The preparer and reviewer can't see this link any more.";
+  if (!finished(record) || (!url && !shown)) return "";
+  const line = !url
+    ? "The preparer and reviewer will see a link you save here."
+    : shown
+      ? "The preparer and reviewer can see this link again."
+      : "The preparer and reviewer can't see this link any more.";
   return `<div class="client-folder-shown"><p>${line}</p>${button(
     shown ? "Stop showing it" : "Show it to them again",
     "show-client-folder",
@@ -138,12 +141,11 @@ export function createClientFolderForm({ formDrafts, controller, render, notify,
       if (draft) formDrafts.set(CLIENT_FOLDER_FIELD, { ...draft, revision: typedNow()?.revision ?? Number(field.form.dataset.revision) });
       else dropTyped();
     },
-    // A blank field clears the link there is.
-    async save(value, drawn, by) {
+    // A blank field clears the link there is. With none, the controller refuses it.
+    save(value, drawn, by) {
       const url = value.trim();
-      if (url)
-        return press((revision) => controller.saveClientFolder(url, revision), drawn, "The client folder link is saved.", by, { uses: true });
-      if (controller.getState().savedCase?.clientFolder?.url) return clear(drawn, by);
+      if (!url) return clear(drawn, by);
+      return press((revision) => controller.saveClientFolder(url, revision), drawn, "The client folder link is saved.", by, { uses: true });
     },
     clear,
     show: (shown, drawn, by) =>

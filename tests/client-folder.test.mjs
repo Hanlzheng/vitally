@@ -9,6 +9,7 @@ const NONE_YET = "No client folder link yet. Ask the office.";
 const FINISHED = "This case is finished, so the client folder link isn't shown any more. Ask the office if you need it.";
 const HIDDEN = "The preparer and reviewer can't see this link any more.";
 const SHOWN = "The preparer and reviewer can see this link again.";
+const WILL_SEE = "The preparer and reviewer will see a link you save here.";
 
 const record = (access, { url = null, stage = "preparing", shown = null, revision = null } = {}) => ({
   id: "case-a",
@@ -84,7 +85,7 @@ test("an Admin on the office page gets the form", () => {
   assert.doesNotMatch(viewer, /<form|<button/);
 });
 
-test("showing a finished case's link again is offered only on a finished case with a link", () => {
+test("showing a finished case's link again is offered only on a finished case with a link, and stopping it without one too", () => {
   for (const stage of ["accepted", "closed"]) {
     const off = clientFolderPanel(managed({ stage }), { office: true });
     assert.ok(words(off).includes(HIDDEN));
@@ -101,10 +102,19 @@ test("showing a finished case's link again is offered only on a finished case wi
     assert.ok(on.includes(SHOWN));
     assert.match(on, /data-action="show-client-folder" data-shown="false"[^>]*>Stop showing it<\/button>/);
     assert.ok(!words(on).includes(HIDDEN));
-    assert.doesNotMatch(clientFolderPanel(managed({ stage, url: null, shown: true }), { office: true }), /show-client-folder/);
+    assert.ok(!on.includes(WILL_SEE));
+    // Cleared while it was shown: a link saved later reaches the two at once,
+    // so the page says so and can stop it.
+    const cleared = clientFolderPanel(managed({ stage, url: null, shown: true }), { office: true });
+    assert.ok(cleared.includes(WILL_SEE));
+    assert.match(cleared, /<button [^>]*data-action="show-client-folder" data-shown="false" data-revision="3"[^>]*>Stop showing it<\/button>/);
+    assert.ok(!cleared.includes(SHOWN));
+    assert.doesNotMatch(cleared, /Show it to them again/);
+    assert.doesNotMatch(clientFolderPanel(managed({ stage, url: null }), { office: true }), /client-folder-shown|show-client-folder/);
   }
   for (const stage of ["review", "efiled", "on_hold"])
-    assert.doesNotMatch(clientFolderPanel(managed({ stage, shown: true }), { office: true }), /show-client-folder/, stage);
+    for (const url of [LINK, null])
+      assert.doesNotMatch(clientFolderPanel(managed({ stage, url, shown: true }), { office: true }), /show-client-folder/, stage);
 });
 
 test("an error stands beside the field, and busy turns the buttons off", () => {
@@ -253,11 +263,15 @@ test("a link typed while a press is out stays, at the revision that landed", asy
     }
 });
 
-test("a blank field with no link sends nothing", async () => {
-  const page = wired(undefined, null);
+test("a blank field with no link is refused as a wrong address is, with the keyboard in the field", async () => {
+  // The controller says it and sends nothing (controller.test.mjs).
+  const page = wired(async (now) => {
+    now.state.clientFolderError = "Paste a link.";
+    throw refused("VALIDATION");
+  }, null);
   page.state.savedCase = managed({ url: null });
-  await page.form.save("  ", 3, "u1");
-  assert.deepEqual(page.log, []);
+  await assert.rejects(page.form.save("  ", 3, "u1"), { code: "VALIDATION" });
+  assert.deepEqual(page.log, [["save", "", 3], "focus field"]);
 });
 
 test("a press that was not sent keeps the typed link and says nothing", async () => {

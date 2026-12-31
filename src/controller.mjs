@@ -7194,9 +7194,14 @@ export function createController({
   }
 
   // Sets or changes the link; a blank address clears it. `revision` is the one
-  // the person saw, or the one on record without it.
+  // the person saw, or the one on record without it. A blank one with no link to
+  // clear is refused here, as the database refuses a wrong address: nothing is sent.
   const saveClientFolder = (url, revision) =>
-    writeClientFolder("set", { url: String(url ?? "") }, revision, (request) => store.setClientFolder(request));
+    writeClientFolder("set", { url: String(url ?? "") }, revision, (request) => {
+      if (!request.url.trim() && !state.savedCase.clientFolder.url)
+        throw controllerError("VALIDATION", STAFF_CLIENT_FOLDER_LINK_MESSAGE, { details: "CLIENT_FOLDER_LINK" });
+      return store.setClientFolder(request);
+    });
   // Shows a finished case's link to its preparer and reviewer again, or stops.
   const showClientFolder = (shown, revision) =>
     writeClientFolder("show", { shown: shown === true }, revision, (request) => store.showClientFolder(request));
