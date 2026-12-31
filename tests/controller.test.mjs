@@ -20976,6 +20976,16 @@ test("a client folder write answered after another case was opened touches nothi
   }
 });
 
+test("opening another case is a new client folder visit, and a change to the open case isn't", async () => {
+  const { controller, elsewhere } = await onFolderCase();
+  const first = controller.clientFolderVisit();
+  await elsewhere({ url: OTHER_LINK });
+  assert.equal(controller.clientFolderVisit(), first);
+  await controller.selectCase("case-b");
+  assert.notEqual(controller.clientFolderVisit(), first);
+  controller.stop();
+});
+
 // Left with a write out and come back to: the page is a new visit, and the old
 // answer is not about it. What is typed there is tests/client-folder.test.mjs's.
 test("a client folder write answered on a later visit to the same case touches nothing of that visit", async () => {

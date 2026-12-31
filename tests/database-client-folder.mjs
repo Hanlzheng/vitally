@@ -130,6 +130,27 @@ test("client folder: who gets the link", async (t) => {
       }
     });
 
+    // Not finished yet: between the approval and Accepted the two still work on it.
+    await t.test("from the approval to a rejected return", async () => {
+      const caseId = await reviewingCase(f);
+      await holdHelp(f, caseId, f.intakerId);
+      await ok(f.setClientFolder(admin.client, caseId, URL_A));
+      const office = (type, payload) => f.act(f.siteCoordinator, caseId, type, payload);
+      const { day } = await one(f, "select (now() at time zone 'America/New_York')::date::text as day");
+      for (const [stage, move] of [
+        ["review_approved", () => f.act(f.reviewer, caseId, "APPROVE_REVIEW", { questionnaire: REVIEWER })],
+        ["ready_to_efile", () => office("MARK_READY_TO_EFILE", { confirmed: true })],
+        ["efiled", () => office("MARK_EFILED", { confirmed: true, methods: { federal: "efile", state: "efile" } })],
+        ["rejected", () => office("RECORD_FILING_RESULT", {
+          confirmed: true, results: { federal: { result: "rejected", date: day, code: "C1" } },
+        })],
+      ]) {
+        await move();
+        assert.equal((await one(f, "select stage from public.cases where id=$1", [caseId])).stage, stage);
+        await check(stage, caseId, { preparer: "work", preparer2: "NOT_FOUND", reviewer: "work" });
+      }
+    });
+
     await t.test("a closed case", async () => {
       const caseId = await reviewingCase(f);
       await holdHelp(f, caseId, f.intakerId);
@@ -461,6 +482,8 @@ test("client folder: which addresses are accepted, and where one is kept", async
         "https://a.sharepoint.com/x y",
         "https://a.sharepoint.com/x\ny",
         "https://a.sharepoint.com/<x",
+        "https://a.sharepoint.com/x\\y",
+        'https://a.sharepoint.com/x"y',
       ]) {
         const actionId = randomUUID();
         const failure = await refused(set(caseId, url, { actionId }), BAD_LINK, url);
