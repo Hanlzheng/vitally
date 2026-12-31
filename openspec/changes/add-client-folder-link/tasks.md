@@ -13,9 +13,9 @@
 
 ## 3. The case pages
 
-- [ ] 3.1 Draw the Client folder panel on both case pages
-- [ ] 3.2 Wire the form, the buttons and the messages
-- [ ] 3.3 Add the five history sentences
+- [x] 3.1 Draw the Client folder panel on both case pages
+- [x] 3.2 Wire the form, the buttons and the messages
+- [x] 3.3 Add the five history sentences
 
 ## 4. Browser test and documentation
 
