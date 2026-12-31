@@ -2974,3 +2974,67 @@ test("a refused list function is mapped like any other call", async () => {
   for (const ask of [() => store.listWaiting(), () => store.listDocumentsWaiting(), () => store.listOpenHelp()])
     await assert.rejects(ask, { code: "FORBIDDEN" });
 });
+
+// ---------------------------------------------------------------------------
+// The client folder link (change add-client-folder-link, #343).
+// ---------------------------------------------------------------------------
+const FOLDER = Object.freeze({
+  access: "manage",
+  url: "https://pcdc-example.sharepoint.com/:f:/s/clients/Ab12",
+  revision: 3,
+  shownWhenFinished: false,
+});
+
+test("a staff getCase reads the client folder link once, for its case", async () => {
+  const client = fakeClient({ rpc: async () => ({ data: { ...FOLDER }, error: null }) });
+  const found = await createStore(client).getCase("case-1", EVERYONE);
+  assert.deepEqual(found.clientFolder, FOLDER);
+  assert.deepEqual(client.rpcCalls, [{ name: "vitally_client_folder", args: { p_case_id: "case-1" } }]);
+});
+
+test("a client's getCase never asks for the client folder link", async () => {
+  const client = fakeClient({ access: "applicant" });
+  const found = await createStore(client).getCase("case-1");
+  assert.deepEqual(client.rpcCalls, []);
+  assert.ok(!("clientFolder" in found));
+});
+
+test("the client folder link is read beside the other sections, after the case check", async () => {
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  const client = fakeClient({ onRead: (table) => (table === "reviews" ? held : undefined), rpc: async () => ({ data: { ...FOLDER }, error: null }) });
+  const opening = createStore(client).getCase("case-1", EVERYONE);
+  for (let turn = 0; turn < 10; turn++) await tick();
+  assert.equal(client.rpcCalls.length, 1, "asked while another section is still out");
+  answer();
+  await opening;
+  // A case that isn't this person's, or isn't there, asks for no link.
+  for (const rows of [{ cases: [] }, seasonRows(2026)]) {
+    const refused = fakeClient({ rows });
+    await assert.rejects(() => createStore(refused).getCase("case-1", EVERYONE), { code: "NOT_FOUND" });
+    await tick();
+    assert.deepEqual(refused.rpcCalls, []);
+  }
+});
+
+test("a client folder link that can't be read is getCase's failure", async () => {
+  for (const [sqlstate, code] of [["VT002", "NOT_FOUND"], [undefined, "OFFLINE"]]) {
+    const store = createStore(fakeClient({ rpc: async () => ({ data: null, error: { code: sqlstate, message: "refused" } }) }));
+    await assert.rejects(() => store.getCase("case-1", EVERYONE), { code });
+  }
+});
+
+test("setClientFolder and showClientFolder call their RPCs", async () => {
+  const client = fakeClient();
+  const store = createStore(client);
+  await store.setClientFolder({ actionId: "a1", caseId: "c1", expectedRevision: 0, url: FOLDER.url });
+  await store.setClientFolder({ actionId: "a2", caseId: "c1", expectedRevision: 1, url: "" });
+  await store.showClientFolder({ actionId: "a3", caseId: "c1", expectedRevision: 2, shown: true });
+  await store.showClientFolder({ actionId: "a4", caseId: "c1", expectedRevision: 3, shown: false });
+  assert.deepEqual(client.rpcCalls, [
+    { name: "vitally_set_client_folder", args: { p_action_id: "a1", p_case_id: "c1", p_expected_revision: 0, p_url: FOLDER.url } },
+    { name: "vitally_set_client_folder", args: { p_action_id: "a2", p_case_id: "c1", p_expected_revision: 1, p_url: "" } },
+    { name: "vitally_show_client_folder", args: { p_action_id: "a3", p_case_id: "c1", p_expected_revision: 2, p_shown: true } },
+    { name: "vitally_show_client_folder", args: { p_action_id: "a4", p_case_id: "c1", p_expected_revision: 3, p_shown: false } },
+  ]);
+});
