@@ -372,9 +372,9 @@ test("practice cases against real Supabase", async (t) => {
 
   // The connection, failing once at one step: before it runs, or after it
   // committed, as when the answer is lost on the way back.
-  const failingAt = (copy, step, { committed = false } = {}) => {
+  const failingAt = (copy, step, { committed = false, code = "XX000" } = {}) => {
     const id = stepId(copy, step);
-    const broken = () => Object.assign(new Error(`lost ${staff.office.email}`), { code: "XX000" });
+    const broken = () => Object.assign(new Error(`lost ${staff.office.email}`), { code });
     let reached = false;
     return {
       query: async (text, values) => {
@@ -390,18 +390,47 @@ test("practice cases against real Supabase", async (t) => {
       },
     };
   };
-  const stoppedAt = (copy, step) => (error) => {
+  // The connection, with `meanwhile` run between a step's check and its call.
+  const interruptedAt = (copy, step, meanwhile) => ({
+    query: async (text, values) => {
+      if (Array.isArray(values) && values.includes(stepId(copy, step))) await meanwhile();
+      return client.query(text, values);
+    },
+  });
+  const ASK = /Stop here and ask the developer\.$/;
+  const RETRY = /Run the same command again to finish it\.$/;
+  const stoppedAt = (copy, step, advice = ASK) => (error) => {
     assert.equal(error.code, "TRAINING_STEP_FAILED");
+    assert.match(error.message, advice);
     assert.ok(error.message.includes(copy.key) && error.message.includes(step), error.message);
     assert.doesNotMatch(error.message, /@|lost/);
     return true;
   };
 
+  // Every row of one case, and the lines a run prints for its copies.
+  const rowsOf = async (caseId) =>
+    Object.fromEntries(
+      Object.entries(await f.stateSnapshot()).map(([table, rows]) => [
+        table,
+        rows.filter((row) => [row.id, row.case_id, row.target_id].includes(caseId)),
+      ]),
+    );
+  const copyLines = (lines) => lines.filter((line) => line.startsWith("Scenario "));
+  const SET_ASIDE =
+    "Someone has already worked on this case, so it was left as it is. Ask an Admin to close it if it isn't needed.";
+
   try {
     const planned = [];
     await t.test("a dry run writes nothing", async () => {
       const before = await everythingIn();
-      const result = await run({ apply: false }, { log: (line) => planned.push(line) });
+      const lines = [];
+      const result = await run({ apply: false }, { log: (line) => lines.push(line) });
+      planned.push(...copyLines(lines));
+      assert.ok(lines.includes("Practice accounts: Practice Office will be created; Practice Preparer will be created."));
+      assert.equal(
+        lines.at(-1),
+        "Dry run, nothing written: 12 to add, 0 to finish, 0 already there. Run again with --apply to write it.",
+      );
       assert.equal(result.csvPath, null);
       assert.deepEqual(await everythingIn(), before);
       assert.deepEqual(before.authUsers, []);
@@ -465,9 +494,10 @@ test("practice cases against real Supabase", async (t) => {
       const lines = [];
       // Under the fixture's setup lock: this run adds the two people.
       const result = await f.withSetupLock(() => run({}, { log: (line) => lines.push(line) }));
-      assert.deepEqual(result, { created: 12, finished: 0, unchanged: 0, csvPath: csvPath("main") });
+      assert.deepEqual(result, { created: 12, finished: 0, unchanged: 0, setAside: 0, csvPath: csvPath("main") });
       const withoutState = (line) => line.slice(0, line.lastIndexOf(": "));
-      assert.deepEqual(lines.slice(0, 12).map(withoutState), planned.map(withoutState));
+      assert.deepEqual(copyLines(lines).map(withoutState), planned.map(withoutState));
+      assert.ok(lines.includes("12 added, 0 finished, 0 already there."));
       assert.equal((await waiting(f.preparer, "preparation")).length, 12);
       await f.act(f.preparer, await caseOf(copyOf("1", 1)), "CLAIM_PREPARATION");
     });
@@ -555,7 +585,7 @@ test("practice cases against real Supabase", async (t) => {
 
     await t.test("the same command twice changes nothing, claimed cases included", async () => {
       const before = await everythingIn();
-      assert.deepEqual(await run(), { created: 0, finished: 0, unchanged: 12, csvPath: csvPath("main") });
+      assert.deepEqual(await run(), { created: 0, finished: 0, unchanged: 12, setAside: 0, csvPath: csvPath("main") });
       assert.deepEqual(await everythingIn(), before);
     });
 
@@ -579,10 +609,12 @@ test("practice cases against real Supabase", async (t) => {
         const options = { seed: `stop-${i}`, only: ["3"], start };
         const [first, second] = plan(options);
         const before = await caseCount();
+        const stopped = [];
         await assert.rejects(
-          () => run(options, { client: failingAt(second, step(second)) }),
-          stoppedAt(second, step(second)),
+          () => run(options, { client: failingAt(second, step(second), { code: "ECONNRESET" }), log: (line) => stopped.push(line) }),
+          stoppedAt(second, step(second), RETRY),
         );
+        assert.ok(stopped.includes("Stopped: 1 added, 0 finished, 0 already there."), stopped.join("\n"));
         assert.deepEqual((await csvRows(options.seed)).map((row) => row.lastName), [first.client.lastName]);
         const unfinished = await caseOf(second);
         for (const [actor, queue] of [[f.preparer, "preparation"], [f.reviewer, "review"]])
@@ -590,8 +622,9 @@ test("practice cases against real Supabase", async (t) => {
 
         const lines = [];
         await run({ ...options, apply: false }, { log: (line) => lines.push(line) });
-        assert.match(lines[0], /: already there$/);
-        assert.match(lines[1], /: unfinished$/);
+        assert.ok(lines.includes("Practice accounts: both are ready."));
+        assert.match(copyLines(lines)[0], /: already there$/);
+        assert.match(copyLines(lines)[1], /: unfinished$/);
 
         const result = await run(options);
         assert.deepEqual([result.created, result.finished, result.unchanged], [0, 1, 1]);
@@ -615,6 +648,95 @@ test("practice cases against real Supabase", async (t) => {
       assert.equal((await run(options)).finished, 1);
       assert.equal(await caseCount(), before);
       assert.equal((await csvRows("answer")).length, 1);
+    });
+
+    await t.test("an unfinished copy someone has worked on is set aside, and the others are added", async () => {
+      const received = (copy) => `received:${copy.cards[1]}`;
+      const admin = f.siteCoordinator;
+      const situations = {
+        claimed: {
+          start: "waiting",
+          step: received,
+          acted: async (id, copy) => {
+            await f.act(admin, id, "VERIFY_INTAKE", { checks: await f.checksFor(id) });
+            await f.act(f.preparer, id, "CLAIM_PREPARATION");
+            await f.act(f.preparer, id, "SET_DOCUMENT_CARD", { slotId: copy.cards[0], status: "verified" });
+          },
+        },
+        closed: {
+          start: "waiting",
+          step: received,
+          acted: (id) => f.act(admin, id, "CLOSE_CASE", { confirmed: true, reason: "duplicate" }),
+        },
+        // Still at the stage the next step expects, with another preparer.
+        reassigned: {
+          start: "review",
+          step: (copy) => `verified:${copy.cards[1]}`,
+          acted: async (id, copy) =>
+            f.act(admin, id, "ASSIGN_CASE", {
+              slot: "preparer",
+              personId: f.roleAccounts.preparer.personId,
+              expectedHolderId: (await caseRow(copy)).preparer_id,
+            }),
+        },
+      };
+      for (const [name, { start, step, acted }] of Object.entries(situations)) {
+        const options = { seed: `aside-${name}`, only: ["3"], start };
+        const [first, second] = plan(options);
+        await assert.rejects(
+          () => run(options, { client: failingAt(first, step(first)) }),
+          stoppedAt(first, step(first)),
+        );
+        const id = await caseOf(first);
+        await acted(id, first);
+        const before = await rowsOf(id);
+        const ending = `: set aside (client number ${(await caseRow(first)).client_number}). ${SET_ASIDE}`;
+
+        const dry = [];
+        assert.equal((await run({ ...options, apply: false }, { log: (line) => dry.push(line) })).setAside, 1);
+        assert.ok(copyLines(dry)[0].endsWith(ending), dry[0]);
+        assert.match(dry.at(-1), /, 1 set aside\./);
+
+        const lines = [];
+        const result = await run(options, { log: (line) => lines.push(line) });
+        assert.deepEqual([result.created, result.finished, result.unchanged, result.setAside], [1, 0, 0, 1], name);
+        assert.ok(copyLines(lines)[0].endsWith(ending), lines[0]);
+        assert.ok(lines.includes("1 added, 0 finished, 0 already there, 1 set aside."));
+        assert.deepEqual(await rowsOf(id), before, name);
+        await caseOf(second);
+        assert.deepEqual((await csvRows(options.seed)).map((row) => row.lastName), [second.client.lastName]);
+      }
+    });
+
+    await t.test("a copy someone moves on during a step is set aside; any other conflict stops the run", async () => {
+      const options = { seed: "during", only: ["3"] };
+      const [first, second] = plan(options);
+      const step = `received:${first.cards[1]}`;
+      const contact = async () =>
+        f.act(f.siteCoordinator, await caseOf(first), "UPDATE_CONTACT", { bestContactNote: "A fictional note." });
+      await assert.rejects(
+        () => run(options, { client: interruptedAt(first, step, contact) }),
+        stoppedAt(first, step, RETRY),
+      );
+
+      let before;
+      const screen = async () => {
+        const id = await caseOf(first);
+        await f.act(f.siteCoordinator, id, "VERIFY_INTAKE", { checks: await f.checksFor(id) });
+        before = await rowsOf(id);
+      };
+      const result = await run(options, { client: interruptedAt(first, step, screen) });
+      assert.deepEqual([result.created, result.finished, result.setAside], [1, 0, 1]);
+      assert.deepEqual(await rowsOf(await caseOf(first)), before);
+      await caseOf(second);
+    });
+
+    await t.test("a spouse's phone is kept with the contact details, and the run can be repeated", async () => {
+      const changed = structuredClone(files);
+      changed.scenarios.find(({ id }) => id === "2").answers.sp_phone = "2155550199";
+      const options = { seed: "spouse-phone", only: ["2"], copies: 1 };
+      assert.equal((await run(options, { files: changed })).created, 1);
+      assert.equal((await run(options, { files: changed })).unchanged, 1);
     });
 
     await t.test("changed answers need a new seed", async () => {

@@ -404,7 +404,11 @@ test("the command refuses another project, and prints nothing private", async ()
     const broken = command(argv({ "--roster": "broken.json" }), settings);
     assert.equal(broken.status, 2);
     assert.match(broken.stderr, /TRAINING_USAGE.*roster file/);
-    for (const { stdout, stderr } of [other, broken]) assert.doesNotMatch(stdout + stderr, /@|secret|postgresql/);
+    await writeFile(path.join(dir, "no-workspace.json"), JSON.stringify({ staff: roster.staff }));
+    const incomplete = command(argv({ "--roster": "no-workspace.json" }), settings);
+    assert.equal(incomplete.status, 2);
+    assert.match(incomplete.stderr, /TRAINING_USAGE.*workspaceId/);
+    for (const { stdout, stderr } of [other, broken, incomplete]) assert.doesNotMatch(stdout + stderr, /@|secret|postgresql/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
