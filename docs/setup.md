@@ -1193,6 +1193,175 @@ additionally requires nonempty, distinct `VITALLY_TEST_PROJECT_REF` and
 `sslmode=verify-full`, TLS verification on) rather than the transaction pooler (port 6543) or an
 unverified direct connection.
 
+### Practice cases for training
+
+This command adds fictional practice cases to the training site, ready for volunteers to claim. There
+are six scenarios, such as a kitchen worker with overtime and a retired widow. Each copy of a scenario
+has a different client name.
+
+**Only the site lead runs it.** It writes to the live training site. It refuses every project but the
+training project, and every season but 2027. It sends no email and deletes nothing.
+
+**The cases are fictional. Nobody should enter real client information in them.**
+
+#### Before you start
+
+- Set up `.env.admin` and the database certificate as for the migrations
+  ([section 6](#6-classroom-and-hosted-setup-pending), steps 1 and 2). Migration 079 must be applied,
+  and ViTally must not be paused.
+- Check that the labels **City Tax** and **Multi-state** exist. Every workspace starts with them, but an
+  Admin can rename them. Scenario 1 uses City Tax, and scenario 4 uses both. If a label is missing, the
+  command stops and names it.
+- Find your site coordinator's person key: the `personKey` of their entry in the roster file, the one
+  with `"siteCoordinator": true`. The command sets up the two practice staff in that person's name.
+
+#### Add the cases
+
+1. **Do a dry run.** It writes nothing:
+
+   ```sh
+   NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
+     "$VITALLY_NODE" --env-file=.env.admin tools/admin/training-cases.mjs \
+     --roster .vitally-roster.classroom.json --site-coordinator <person key> \
+     --seed jan-3 --copies 5
+   ```
+
+   In Windows PowerShell, set `NODE_EXTRA_CA_CERTS` first and put the rest on one line, as in step 2 of
+   section 6.
+
+2. **Read the dry run.** It says whether the two practice accounts are ready, prints
+   one line for each case, then a total. A case's line looks like this:
+
+   ```
+   Scenario 1 set A, waiting, copy 1: Guilan Lin, 3146 Pocketwatch Street, Philadelphia, PA 19134; Pretend Dumpling Kitchen: new
+   ```
+
+3. **Correct the scenario facts now, if any are wrong.** They are in the `scenario-*.json` files in
+   [`tools/admin/training/`](../tools/admin/training/). Then do the dry run again. Changing an answer is
+   easy before the first `--apply` and hard after it ([below](#if-you-change-a-scenario-file-later)).
+
+4. **Add the cases.** Run the same command with `--apply` at the end:
+
+   ```sh
+   NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
+     "$VITALLY_NODE" --env-file=.env.admin tools/admin/training-cases.mjs \
+     --roster .vitally-roster.classroom.json --site-coordinator <person key> \
+     --seed jan-3 --copies 5 --apply
+   ```
+
+   This adds 30 cases: 5 copies of each of the six scenarios. They wait in **Unclaimed** for a preparer.
+
+5. **Add cases for reviewers, if you want them.** Add `--start review`. Do a dry run first, then use
+   `--apply`:
+
+   ```sh
+   NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
+     "$VITALLY_NODE" --env-file=.env.admin tools/admin/training-cases.mjs \
+     --roster .vitally-roster.classroom.json --site-coordinator <person key> \
+     --seed jan-3 --copies 5 --start review --apply
+   ```
+
+   These cases start at **Pending review**, already prepared. Scenario 6 has no Pending review copies, so
+   this adds 25 cases.
+
+To add only some scenarios, name them with `--scenario`:
+
+```sh
+NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
+  "$VITALLY_NODE" --env-file=.env.admin tools/admin/training-cases.mjs \
+  --roster .vitally-roster.classroom.json --site-coordinator <person key> \
+  --seed jan-3 --copies 5 --scenario 1,3 --apply
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--roster` | The roster file. The command reads only the workspace's id from it. |
+| `--site-coordinator` | The person key of an active site coordinator. |
+| `--seed` | A name for this group of cases: small letters, digits and hyphens, up to 40. The same seed and files always give the same cases. |
+| `--copies` | How many copies of each scenario the seed should have in total, from 1 to 20. Waiting and Pending review copies are counted separately. |
+| `--start` | `waiting` (the default) or `review`. |
+| `--scenario` | Scenario numbers with commas and no spaces. Without it, you get every scenario that has that start. |
+| `--apply` | Writes the cases. Without it, the command is a dry run. |
+
+#### Add more, or finish a run that stopped
+
+- **To add more cases,** use the same seed with a larger `--copies`. Going from 5 to 8 adds 3 more of
+  each scenario. Or use a new seed for a new group.
+- **If a run stopped,** read the message. If it says to ask the developer, stop and ask. Otherwise run the
+  same command again. It finishes the case it was working on and adds the rest. It never adds a case
+  twice.
+- **Cases that volunteers have worked on stay as they are.** The command doesn't touch a finished copy.
+  If someone worked on a copy before it was finished, the command sets it aside: it leaves the case as it
+  is, says so, and gives the client number if there is one. If you don't need that case, ask an Admin to
+  close it. It isn't in the CSV.
+
+#### If you change a scenario file later
+
+After `--apply`, what you do depends on what you changed:
+
+- **An answer, a name, a client address or an employer's name: use a new seed.** With the old seed, the
+  command refuses and says to run with a new one. The old cases stay on the site, so an Admin closes the
+  ones you don't want.
+- **Only the amounts in `sets`, such as a W-2 box: run the same command again with `--apply`.** The cases
+  don't hold these amounts, so only the CSV changes.
+
+The check covers every copy of the seed. If you change an answer in scenario 1, a run for scenario 3
+under that seed is refused too.
+
+#### The CSV for the papers
+
+After `--apply`, the command writes a CSV and prints its full path. In the folder where you ran the
+command, it is `.vitally-runs/training-cases/seed-<seed>.csv`, for example `seed-jan-3.csv`. It has one
+row for each finished case of that seed: client number, scenario, set, names, dates of birth, address,
+employers and amounts. Use it to make the W-2s and other papers.
+
+- It stays on that computer. Git ignores the folder.
+- It has no Social Security, employer ID, routing or account numbers. The person making the papers
+  decides what the papers show for those.
+- Each `--apply` with the same seed writes the file again. Make your own notes in a copy.
+- Close the file in Excel before you run the command. If the command can't write the file, the cases are
+  still added. Close the file and run the same command again.
+
+#### The answer-key notes
+
+Each scenario file has notes for the trainer under `answerKeyNotes`, at the end of the file. They say
+what a volunteer should notice, for example that scenario 6's 1099-G is missing and must be requested.
+The command doesn't put them on the case or in the CSV, so volunteers don't see them there. Give them to
+the person running training.
+
+#### For the person running training
+
+**Match each case to its papers.** The client's Additional notes name the packet and any employers, for
+example "Practice packet 1-B. Employer: Pretend Dumpling Kitchen." That means scenario 1, set B. In the
+CSV, find the row with the case's client number.
+
+**Ask the site lead for the answer-key notes** before the session.
+
+**Two practice staff are on the Roster: Practice Office and Practice Preparer.** They aren't real people,
+and nobody can sign in as them.
+
+- When a reviewer asks for corrections on a Pending review case, it goes back to Practice Preparer, who
+  can't sign in. An Admin reassigns it to a real preparer.
+- Practice Office and Practice Preparer count in the audience of every update to all volunteers, or to
+  their role. They never read or confirm it.
+- Don't assign cases to Practice Preparer.
+- Don't remove either one from the Roster or deactivate them. If someone does, the command refuses until
+  an Admin reactivates that account. To fix it, open the person on the Roster and press **Reactivate**.
+  If they were removed, add them back first: press **Add a volunteer**, search for their full address
+  (`practice-office@vitally.invalid` or `practice-preparer@vitally.invalid`), pick them and save. The
+  next run with `--apply` gives them back their roles and certificates.
+
+#### Next year
+
+- **Close the leftover practice cases first,** including unclaimed ones. Start next season is refused
+  while any case is open.
+- **The command stops working after Start next season.** It runs only in season 2027, and Start next
+  season deactivates both practice accounts.
+- **The scenario files are for tax year 2026 only.** To use the command again, a developer updates the
+  scenario files and the season in `tools/admin/training-target.mjs` together. The earliest hand-off date
+  must move to the new season with them; the code takes it from that season. An Admin also reactivates
+  both accounts.
+
 <a id="7-hosting-pending"></a>
 
 ## 7. Hosting
