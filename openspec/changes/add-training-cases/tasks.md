@@ -1,14 +1,14 @@
 ## 1. Shared helpers and the target check (plan.md Task 1)
 
-- [ ] 1.1 Move `actAs` and `callRpc` to `tools/admin/act-as.mjs`, add `callRpcsTogether`, and keep the exports of `seed-cases.mjs`
-- [ ] 1.2 Write the failing tests for the training target, then add `tools/admin/training-target.mjs`
+- [x] 1.1 Move `actAs` and `callRpc` to `tools/admin/act-as.mjs`, add `callRpcsTogether`, and keep the exports of `seed-cases.mjs`
+- [x] 1.2 Write the failing tests for the training target, then add `tools/admin/training-target.mjs`
 
 ## 2. Scenario files and the plan of copies (plan.md Task 2)
 
-- [ ] 2.1 Write the failing unit tests for the files, the choice of copies, the arguments and the CSV
-- [ ] 2.2 Add `lists.json` and the six scenario files
-- [ ] 2.3 Add `tools/admin/training-plan.mjs`
-- [ ] 2.4 Run `npm test`, and commit
+- [x] 2.1 Write the failing unit tests for the files, the choice of copies, the arguments and the CSV
+- [x] 2.2 Add `lists.json` and the six scenario files
+- [x] 2.3 Add `tools/admin/training-plan.mjs`
+- [x] 2.4 Run `npm test`, and commit
 
 ## 3. The practice staff (plan.md Task 3)
 

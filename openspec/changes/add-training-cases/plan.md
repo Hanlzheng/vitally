@@ -47,7 +47,7 @@
 
 **Corrected by Hailey on January 1, 2027. They are training content, not tax advice. The cases are meant to be simpler than the Basic exam.**
 
-All scenarios: `service` `drop_off`, an address in Philadelphia, PA, `work_states` `["pa"]` unless noted, direct deposit, payment from a bank account, `same_bank_account` `yes`, `vc_agree` `["yes"]`, `vc_review` `yes`, `vc_tp_date` `2027-01-02`. The signature is the client's full name. Every other yes/no question is `no`, and every other "who" question is `["none"]`, as in `makeSampleAnswers({ seed: 0, taxYear: 2026 })`. Write the answers out in full in each file, and do not import the sample.
+All scenarios: `service` `drop_off`, an address in Philadelphia, PA, `work_states` `["pa"]` unless noted, direct deposit, payment from a bank account, `same_bank_account` `yes`, `vc_agree` `["yes"]`, `vc_review` `yes`, `vc_tp_date` `2027-01-01`. The signature is the client's full name. Every other yes/no question is `no`, every other "who" question is `["none"]`, and `us_citizen` names the client and any spouse, as in `makeSampleAnswers({ seed: 0, taxYear: 2026 })`. Write the answers out in full in each file, and do not import the sample.
 
 | | 1 kitchen-worker | 2 married-two-children | 3 retired-widow | 4 works-in-new-jersey | 5 college-student | 6 missing-1099-g |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -58,12 +58,12 @@ All scenarios: `service` `drop_off`, an address in Philadelphia, PA, `work_state
 | `tp_dob` | 1988-04-17 | 1985-09-12 | 1952-08-30 | 1991-12-05 | 2005-10-21 | 1985-07-08 |
 | `tp_job_title` | Kitchen worker | Warehouse worker | Retired | Office assistant | Student and cashier | Retail worker |
 | Marital status | never_married | married | widowed, `spouse_death_year` 2019 | never_married | never_married | divorced, `divorce_date` 2022-05-16 |
-| Spouse | none | born 1987-01-25, Home health aide, signs 2027-01-02 | none | none | none | none |
+| Spouse | none | born 1987-01-25, Home health aide, signs 2027-01-01 | none | none | none | none |
 | Children | none | 2014-06-11, 2018-02-27 | none | none | none | 2016-11-03 |
 | Other answers | `inc_tips` no | `inc_wages_job_count` 2, `inc_interest_div` yes, `married_last_day` yes, `lived_apart_last_6mo` no | `inc_wages` no (no job count), `inc_retirement`, `inc_social_security`, `inc_interest_div` yes, `work_states` `["none"]` | `multi_state` no, `work_states` `["nj"]` | `claimed_by_other` not_sure, `fulltime_student` `["me"]`, `evt_education` yes | `inc_unemployment` yes |
 | Not received | none | none | none | none | none | `1099g_unemployment.household` |
-| Employers | one, `pa` | one each, `pa` | none | one, `nj` | one, `pa` | one, `pa` |
-| Answer key notes | W-2 box 12, code TT is the premium half of overtime pay, not all of it | none | The client signs on paper: the reviewer chooses In person at approval | The employer withheld Pennsylvania tax, no New Jersey tax and no Philadelphia tax, so check what the client owes Philadelphia | Ask whether a parent can claim them | The child lived with the parent all year. The client worked January through June, then was out of work. The 1099-G is missing: request it |
+| Employers | one, `restaurant` | client `warehouse`, spouse `homeCare` | none | one, `nj` | one, `shop` | one, `shop` |
+| Answer key notes | W-2 box 12, code TT is the premium half of overtime pay, not all of it | none | The client signs on paper: the reviewer chooses In person at approval | The employer withheld Pennsylvania tax, no New Jersey tax and no Philadelphia tax, so check what the client owes Philadelphia. `multi_state` No is correct: the 2026 question asks only about living in two or more states | Ask whether a parent can claim them. Pending review copies still say Not sure, so the reviewer should catch it | The child lived with the parent all year. The client worked January through June, then was out of work. The 1099-G is missing: request it |
 
 Every child lived with the client all year: `son_daughter`, `months_lived` 12, single, `us_citizen` and `resident_na` yes, `fulltime_student` yes, `disabled` and `ippin` no.
 
@@ -109,7 +109,7 @@ An amount's key is its label, one key per box, for example `W-2 box 4` and `W-2 
 
 **The volunteer section** (`volunteerFields`, Pending review copies only). All have `deductionStandard: true`.
 - 1: `incomeW2s`, `incomeW2sCount: 1`, `incomeQualifiedOvertime`, `incomeQualifiedOvertimeCount: 1`
-- 2: `incomeW2s`, `incomeW2sCount: 2`, `income1099Int`, `income1099IntCount: 1`; for `household1` and `household2`: `QualifyingChild` yes, `OwnSupport` no, `LowIncome` yes, `SupportProvided` yes, `CostOfHome` yes
+- 2: `incomeW2s`, `incomeW2sCount: 2`, `income1099Int`, `income1099IntCount: 1`; for `household1` and `household2`: `QualifyingChild` no (the form asks about "any **other** person"), `OwnSupport` no, `LowIncome` yes, `SupportProvided` yes, `CostOfHome` yes
 - 3: `incomeSsaRrb`, `incomeSsaRrbCount: 1`, `income1099R`, `income1099RCount: 1`, `income1099Int`, `income1099IntCount: 1`
 - 4: `incomeW2s`, `incomeW2sCount: 1`
 - 5: `incomeW2s`, `incomeW2sCount: 1`, `info1098T`
@@ -167,8 +167,8 @@ test("the training ref with another project's addresses is refused", async () =>
 - Test: `tests/training-cases.test.mjs`
 
 **Interfaces:**
-- Scenario file keys: `id`, `title`, `taxYear`, `starts`, `labels`, `names` (`{ last, first }`, keys into `lists.json`), `answers`, `spouse` (boolean), `household` (answers per child, without id or name), `employers` (`[{ for: "client" | "spouse", list: "pa" | "nj" }]`), `sets`, `volunteerFields`, `notReceived`, `answerKeyNotes`.
-- `lists.json` keys: `last` (`mandarin`, `cantonese`, `english`; 16 each), `first` (`mandarin`, `cantonese`, `english`, `englishWomen`; 15 each, `english` and `englishWomen` disjoint), `spouse` and `child` (12 each), `addresses` (24 of `{ street, city, state, zip }`, with invented street names), `employers` (`pa` 10 and `nj` 6 of `{ name, address }`, each name clearly invented, for example "Example Noodle House"). Scenario 3 uses `englishWomen`.
+- Scenario file keys: `id`, `title`, `taxYear`, `starts`, `labels`, `names` (`{ last, first }`, keys into `lists.json`), `answers`, `spouse` (boolean), `household` (answers per child, without id or name), `employers` (`[{ for: "client" | "spouse", list: "restaurant" | "warehouse" | "homeCare" | "shop" | "nj" }]`), `sets`, `volunteerFields`, `notReceived`, `answerKeyNotes`.
+- `lists.json` keys: `last` (`mandarin`, `cantonese`, `english`; 16 each), `first` (`mandarin`, `cantonese`, `english`, `englishWomen`; 15 each, `english` and `englishWomen` disjoint), `spouse` and `child` (12 each), `addresses` (24 of `{ street, city, state, zip }`, with invented street names), `employers` (`restaurant`, `warehouse`, `homeCare`, `shop` and `nj`, 6 each of `{ name, address }`, each name clearly invented, for example "Example Noodle House"). Scenario 3 uses `englishWomen`.
 - Produces, in `training-plan.mjs`:
   - `loadTrainingFiles(dir?): Promise<{ lists, scenarios }>`
   - `checkScenario(scenario, lists): void`, throwing `TRAINING_SCENARIO` with the file's id and the question or key
