@@ -12,9 +12,9 @@
 
 ## 3. The practice staff (plan.md Task 3)
 
-- [ ] 3.1 Write the failing database tests: setup, second run, ban, deactivated account, wrong site coordinator
-- [ ] 3.2 Add `tools/admin/training-staff.mjs`
-- [ ] 3.3 Run `database-quick.yml` until green
+- [x] 3.1 Write the failing database tests: setup, second run, ban, deactivated account, wrong site coordinator
+- [x] 3.2 Add `tools/admin/training-staff.mjs`
+- [x] 3.3 Run `database-quick.yml` until green
 
 ## 4. Building the cases and the command (plan.md Task 4)
 
