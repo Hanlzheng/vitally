@@ -99,7 +99,7 @@ The command SHALL create two staff members if they don't exist: Practice Office 
 - **THEN** the command is refused, and nothing is written
 
 ### Requirement: Running again never duplicates or deletes
-The command SHALL delete nothing. Running it again with the same seed SHALL create only copies that don't exist yet, and SHALL finish any copy an earlier run left unfinished. It SHALL leave a finished copy as it is, whatever volunteers have done with it. When a stored copy's answers differ from the files, the command SHALL be refused before writing and SHALL say to use a new seed.
+The command SHALL delete nothing. Running it again with the same seed SHALL create only copies that don't exist yet, and SHALL finish any copy an earlier run left unfinished. It SHALL leave a finished copy as it is, whatever volunteers have done with it. When someone else has moved an unfinished copy on, the command SHALL write nothing to it, SHALL report it with its client number, and SHALL go on with the other copies. When a stored copy's answers differ from the files, the command SHALL be refused before writing and SHALL say to use a new seed.
 
 #### Scenario: The same command twice
 - **WHEN** the same command with `--apply` runs twice
@@ -108,6 +108,10 @@ The command SHALL delete nothing. Running it again with the same seed SHALL crea
 #### Scenario: A run that stopped
 - **WHEN** a run stops part-way through a copy and the same command runs again
 - **THEN** that copy is finished, and no second case exists for it
+
+#### Scenario: Someone acted on an unfinished copy
+- **WHEN** a run stopped part-way through a copy, an Admin finished its screening and a volunteer claimed it, and the same command runs again
+- **THEN** that case is unchanged, the output names it and says what to do, and the other copies are added
 
 #### Scenario: More copies later
 - **WHEN** a seed was run with 2 copies, a volunteer has claimed one, and the seed runs again with 4 copies

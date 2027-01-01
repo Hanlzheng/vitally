@@ -37,6 +37,7 @@
 ### D4: Re-runs use the receipts
 - **Choice:** each step's action id is derived from the copy's identity and the step's name. Before a step, the command looks for a stored receipt with that id and skips the step if there is one. The last step's receipt marks a copy as finished.
 - **Why:** no duplicates, and a stopped run carries on, with no record kept outside the database.
+- **Someone acted on an unfinished copy:** before each step the command checks that the case is at the stage, and with the preparer, that the step expects. If not, it sets the copy aside: it writes nothing to it, names it in the output, leaves it out of the CSV and goes on.
 - **Changed answers:** before writing, stored answers of existing copies are compared with the files. If any differ, the run is refused and asks for a new seed. Amounts aren't stored on a case, so correcting them only changes the CSV.
 - **Rejected:** replaying the calls. A replay must match the first request exactly, and the revision and the hand-off date may differ on a later day.
 
