@@ -1336,7 +1336,7 @@ repository is public, so anyone who looks up the scenario files on GitHub can re
 
 **Match each case to its papers.** Each case has a note that names its packet and any employers, for
 example "Practice packet 1-B. Employer: Pretend Dumpling Kitchen." That means scenario 1, set B. To find
-it, open the case's **Intake answers**. Under **What the client told us**, open the last section,
+it, open the case's **Intake answers**. Under **What the client told us**, open the section
 **Anything else**. The note is the answer to "Anything else you'd like the volunteer to know?" Scenario 3
 uses the senior wording: "Is there anything else you want the volunteer to know?" In the CSV, find the
 row with the case's client number.
