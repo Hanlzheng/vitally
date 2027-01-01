@@ -71,6 +71,8 @@ test("the training ref with another project's addresses is refused", async () =>
   const setup = classroomSetup("productionref");
   setup.env.VITALLY_CLASSROOM_PROJECT_REF = TRAINING_PROJECT_REF;
   setup.env.VITALLY_ADMIN_CONFIRMED_PROJECT_REF = TRAINING_PROJECT_REF;
+  // The manifest names the training project too, so only the addresses are left to refuse it.
+  setup.manifest.classroom.projectRef = TRAINING_PROJECT_REF;
   await assert.rejects(assertTrainingTarget(setup), { code: "TARGET_REJECTED" });
 });
 
