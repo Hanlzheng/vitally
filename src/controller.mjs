@@ -6903,7 +6903,8 @@ export function createController({
         // it away.
         if (volunteerWindow()) await loadList();
         if (volunteerWindow() && caseId && state.selectedCaseId === caseId && !ownRecord(caseId)) await loadSelected();
-        clearReadError();
+        // Another case's error stays: this write says nothing about it.
+        if (caseId && state.selectedCaseId === caseId && state.openingCase === null) clearReadError();
       } catch (error) {
         // The action landed. A re-read that fails afterwards is a stale list,
         // never a failed claim.

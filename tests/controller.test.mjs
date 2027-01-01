@@ -17774,6 +17774,35 @@ for (const [name, press, land] of [
     controller.stop();
   });
 
+test("a help request that lands leaves a failed open on another case its error and Try again", async () => {
+  const { controller, store, calls, record } = await onAllCases({
+    held: "case-a",
+    assistance: [{ id: "help-1", caseId: "case-a", title: "Help with the forms", status: "open", revision: 1 }],
+  });
+  const act = store.actAssistance.bind(store);
+  let landed;
+  store.actAssistance = (request) => new Promise((resolve) => { landed = () => resolve(act(request)); });
+  const help = controller.runAssistanceAction("CLAIM", "help-1");
+  await until(() => landed);
+  const opened = controller.selectCase("case-b");
+  calls.at(-1).reject(offline());
+  await assert.rejects(opened, (error) => error.code === "OFFLINE");
+  landed();
+  await answerReads(calls, record, help);
+  let state = controller.getState();
+  assert.deepEqual(state.openingCase, { id: "case-b", status: "failed" });
+  assert.equal(state.error?.code, "OFFLINE", "the failed open still says why");
+  assert.equal(state.retryable, true, "Try again is still offered");
+  const again = controller.retryLast();
+  calls.at(-1).resolve(record("case-b"));
+  await again;
+  state = controller.getState();
+  assert.equal(state.savedCase.id, "case-b");
+  assert.equal(state.openingCase, null);
+  assert.equal(state.error, null);
+  controller.stop();
+});
+
 // ---- a row action after its page (second review of Task 3) ----------------
 
 // Whoever signs in next in this window.
