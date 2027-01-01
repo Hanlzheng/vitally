@@ -604,7 +604,7 @@ test("practice cases against real Supabase", async (t) => {
     });
 
     await t.test("a step whose answer was lost is not done twice", async () => {
-      const options = { seed: "lost", only: ["3"], copies: 1 };
+      const options = { seed: "answer", only: ["3"], copies: 1 };
       const [copy] = plan(options);
       for (const step of ["create", "submit"])
         await assert.rejects(
@@ -614,7 +614,7 @@ test("practice cases against real Supabase", async (t) => {
       const before = await caseCount();
       assert.equal((await run(options)).finished, 1);
       assert.equal(await caseCount(), before);
-      assert.equal((await csvRows("lost")).length, 1);
+      assert.equal((await csvRows("answer")).length, 1);
     });
 
     await t.test("changed answers need a new seed", async () => {
