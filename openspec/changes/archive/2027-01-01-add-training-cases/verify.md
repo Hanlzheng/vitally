@@ -46,7 +46,7 @@ Drift: none. The final review found a real test for every scenario. Three detail
 | Check | Result |
 |---|---|
 | `npm test`, locally on ba957254 | 3801 passed, 0 failed |
-| [Full CI run on ba957254](https://github.com/Hanlzheng/vitally/actions/runs/53099133211) | `checks`, `database`, `sign-in` and both `story` legs passed, with no re-run. It stands in for the local database suite. |
+| [Full CI run on ba957254](https://github.com/Hanlzheng/vitally/actions/runs/53099133211) | `checks`, `database`, `sign-in` and both `story` legs passed, with no re-run. It stands in for the local database suite: 1288 tests, 1286 passed, 0 failed, 2 skipped. The two are existing check-in tests (`tests/database-check-in.mjs`) that skip themselves early in the New York day. |
 | [Full CI run on 3b8d4e75](https://github.com/Hanlzheng/vitally/actions/runs/53097767567), before the last wording fixes | all jobs passed |
 
 - **Not needed:** the browser story and the sign-in suite, because nothing a browser shows or does has changed. They ran as part of CI and passed. The story's screenshots were not reviewed.
