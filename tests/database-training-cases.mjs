@@ -330,10 +330,11 @@ test("practice cases against real Supabase", async (t) => {
   const copyOf = (scenario, number, changes = {}) =>
     plan({ only: [scenario], copies: number, ...changes }).at(-1);
 
-  // The ids of the cases made for a copy: one, or none.
+  // The ids of the cases made for a copy: one, or none. On the fixture's own
+  // connection, so it can also be read while the command is in a transaction.
   const casesOf = async (copy) =>
     (
-      await client.query(
+      await f.sql(
         `select c.id from public.action_receipts r join public.cases c on c.id = r.target_id
           where r.workspace_id = $1 and r.action_id = $2`,
         [f.workspaceId, stepId(copy, "create")],
@@ -345,7 +346,7 @@ test("practice cases against real Supabase", async (t) => {
     return ids[0];
   };
   const caseRow = async (copy) =>
-    (await client.query("select * from public.cases where id = $1", [await caseOf(copy)])).rows[0];
+    (await f.sql("select * from public.cases where id = $1", [await caseOf(copy)])).rows[0];
   const caseCount = async () =>
     (await client.query("select count(*)::int as n from public.cases where workspace_id = $1", [f.workspaceId])).rows[0].n;
 
@@ -415,6 +416,14 @@ test("practice cases against real Supabase", async (t) => {
         rows.filter((row) => [row.id, row.case_id, row.target_id].includes(caseId)),
       ]),
     );
+  const reassign = async (copy) => {
+    const { id, preparer_id } = await caseRow(copy);
+    await f.act(f.siteCoordinator, id, "ASSIGN_CASE", {
+      slot: "preparer",
+      personId: f.roleAccounts.preparer.personId,
+      expectedHolderId: preparer_id,
+    });
+  };
   const copyLines = (lines) => lines.filter((line) => line.startsWith("Scenario "));
   const SET_ASIDE =
     "Someone has already worked on this case, so it was left as it is. Ask an Admin to close it if it isn't needed.";
@@ -669,16 +678,7 @@ test("practice cases against real Supabase", async (t) => {
           acted: (id) => f.act(admin, id, "CLOSE_CASE", { confirmed: true, reason: "duplicate" }),
         },
         // Still at the stage the next step expects, with another preparer.
-        reassigned: {
-          start: "review",
-          step: (copy) => `verified:${copy.cards[1]}`,
-          acted: async (id, copy) =>
-            f.act(admin, id, "ASSIGN_CASE", {
-              slot: "preparer",
-              personId: f.roleAccounts.preparer.personId,
-              expectedHolderId: (await caseRow(copy)).preparer_id,
-            }),
-        },
+        reassigned: { start: "review", step: (copy) => `verified:${copy.cards[1]}`, acted: (id, copy) => reassign(copy) },
       };
       for (const [name, { start, step, acted }] of Object.entries(situations)) {
         const options = { seed: `aside-${name}`, only: ["3"], start };
@@ -729,6 +729,11 @@ test("practice cases against real Supabase", async (t) => {
       assert.deepEqual([result.created, result.finished, result.setAside], [1, 0, 1]);
       assert.deepEqual(await rowsOf(await caseOf(first)), before);
       await caseOf(second);
+
+      const review = { ...options, start: "review", copies: 1 };
+      const [held] = plan(review);
+      const taken = interruptedAt(held, `verified:${held.cards[1]}`, () => reassign(held));
+      assert.equal((await run(review, { client: taken })).setAside, 1);
     });
 
     await t.test("a spouse's phone is kept with the contact details, and the run can be repeated", async () => {
