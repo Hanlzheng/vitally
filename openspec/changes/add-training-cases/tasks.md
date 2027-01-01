@@ -18,12 +18,12 @@
 
 ## 4. Building the cases and the command (plan.md Task 4)
 
-- [ ] 4.1 Write the failing database tests: dry run, both starts, claims, re-run, stop and resume, more copies, changed answers, refusals, CSV
-- [ ] 4.2 Add `tools/admin/training-cases.mjs` with its command line
-- [ ] 4.3 Run `database-quick.yml` until green
+- [x] 4.1 Write the failing database tests: dry run, both starts, claims, re-run, stop and resume, more copies, changed answers, refusals, CSV
+- [x] 4.2 Add `tools/admin/training-cases.mjs` with its command line
+- [x] 4.3 Run `database-quick.yml` until green
 
 ## 5. Documents and final checks (plan.md Task 5)
 
-- [ ] 5.1 Add "Practice cases for training" to `docs/setup.md`: commands, training instructions, next-year note
-- [ ] 5.2 Add the modules to `docs/developer/backend.md`
+- [x] 5.1 Add "Practice cases for training" to `docs/setup.md`: commands, training instructions, next-year note
+- [x] 5.2 Add the modules to `docs/developer/backend.md`
 - [ ] 5.3 Run the local checks, push, and get a green full CI run on the final commit
