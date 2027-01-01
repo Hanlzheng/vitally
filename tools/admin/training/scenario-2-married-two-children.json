@@ -175,5 +175,7 @@
     "deductionStandard": true
   },
   "notReceived": [],
-  "answerKeyNotes": []
+  "answerKeyNotes": [
+    "Qualifying child: No is correct. The form asks whether the child is the qualifying child or relative of any other person; the app's label is shorter."
+  ]
 }

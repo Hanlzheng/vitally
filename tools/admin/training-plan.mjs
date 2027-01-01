@@ -18,9 +18,9 @@ import { TRAINING_SEASON } from "./training-target.mjs";
 
 const TAX_YEAR = TRAINING_SEASON - 1;
 const SCENARIO_IDS = ["1", "2", "3", "4", "5", "6"];
-const STARTS = ["waiting", "review"];
+export const STARTS = ["waiting", "review"];
 const SLOTS = SCENARIO_IDS.length * STARTS.length;
-const MAX_COPIES = 20;
+export const MAX_COPIES = 20;
 const SEED = /^[a-z0-9-]{1,40}$/;
 const FILES_DIR = fileURLToPath(new URL("./training/", import.meta.url));
 const USAGE =

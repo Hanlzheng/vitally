@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,7 @@ import {
   planCopies,
   stepId,
 } from "../tools/admin/training-plan.mjs";
+import { parseCsv } from "./support/parse-csv.mjs";
 import { checkValue, findQuestion, missingToSubmit, visibleAnswers, withTaxYear } from "../src/intake-catalogue.mjs";
 
 // A complete classroom configuration for `ref` in which every setting agrees.
@@ -369,8 +371,41 @@ test("the CSV has a row per copy and every scenario's amounts", () => {
   assert.equal(second.employer2, two.employers[1].name);
 });
 
-// Cells of a toCsv file, without the BOM; a quoted cell may hold commas.
-function parseCsv(text) {
-  return text.replace(/^\uFEFF/, "").trimEnd().split("\r\n").map((line) =>
-    [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => m[1]?.replaceAll('""', '"') ?? m[2]));
+// The command itself, with only the environment given: nothing from this shell.
+function command(args, { env = {}, cwd }) {
+  const script = fileURLToPath(new URL("../tools/admin/training-cases.mjs", import.meta.url));
+  const { PATH, SystemRoot } = process.env;
+  return spawnSync(process.execPath, [script, ...args], { cwd, env: { PATH, SystemRoot, ...env }, encoding: "utf8", timeout: 60_000 });
 }
+test("the command refuses a mistyped option before anything else", () => {
+  const { status, stderr, stdout } = command([...argv(), "--aply"], { cwd: tmpdir() });
+  assert.equal(status, 2);
+  assert.match(stderr, /Usage: training-cases\.mjs/);
+  assert.equal(stdout, "");
+});
+test("the command refuses scenario 6 at Pending review before reading the roster file", () => {
+  const { status, stderr } = command(argv({ "--start": "review", "--scenario": "6" }), { cwd: tmpdir() });
+  assert.equal(status, 2);
+  assert.match(stderr, /Scenario 6 has no review start/);
+});
+test("the command refuses another project, and prints nothing private", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "training-"));
+  try {
+    const { env, manifest } = classroomSetup("productionref");
+    await writeFile(path.join(dir, "targets.json"), JSON.stringify(manifest));
+    const roster = { workspaceId: "11111111-1111-4111-8111-111111111111", staff: [{ email: "someone@example.org" }] };
+    await writeFile(path.join(dir, "roster.json"), JSON.stringify(roster));
+    await writeFile(path.join(dir, "broken.json"), '{ "staff": someone@example.org');
+    const settings = { cwd: dir, env: { ...env, VITALLY_TARGET_MANIFEST: path.join(dir, "targets.json") } };
+
+    const other = command([...argv(), "--apply"], settings);
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, /TARGET_REJECTED/);
+    const broken = command(argv({ "--roster": "broken.json" }), settings);
+    assert.equal(broken.status, 2);
+    assert.match(broken.stderr, /TRAINING_USAGE.*roster file/);
+    for (const { stdout, stderr } of [other, broken]) assert.doesNotMatch(stdout + stderr, /@|secret|postgresql/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
