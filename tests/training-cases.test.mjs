@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { callRpcsTogether } from "../tools/admin/act-as.mjs";
+import { errorLine } from "../tools/admin/training-cases.mjs";
+import { ensurePracticeStaff } from "../tools/admin/training-staff.mjs";
 import {
   TRAINING_PROJECT_REF,
   TRAINING_SEASON,
@@ -387,6 +389,33 @@ test("the command refuses scenario 6 at Pending review before reading the roster
   const { status, stderr } = command(argv({ "--start": "review", "--scenario": "6" }), { cwd: tmpdir() });
   assert.equal(status, 2);
   assert.match(stderr, /Scenario 6 has no review start/);
+});
+test("an error is printed as its code and what to do next, never its own words", () => {
+  const error = (code, cause) => Object.assign(new Error("postgresql://someone@example.org"), { code, cause });
+  assert.equal(
+    errorLine(error("CONNECTION_FAILED")),
+    "CONNECTION_FAILED: Could not connect. Check NODE_EXTRA_CA_CERTS, the database password in .env.admin and your network, then run the same command again.",
+  );
+  // Lost after connecting.
+  assert.equal(
+    errorLine(error("ECONNRESET")),
+    "ECONNRESET: The command failed. Run the same command again to finish it.",
+  );
+  assert.equal(errorLine(error("FORBIDDEN")), "FORBIDDEN: The command failed. Stop here and ask the developer.");
+});
+test("a practice account that can't be created says what to check", async () => {
+  const rowsFor = (text) => (text.includes("as taken") ? [{ taken: false }] : text.includes("is_site_coordinator") ? [{ user_id: "u" }] : []);
+  const client = { query: async (text) => ({ rows: rowsFor(text) }) };
+  const createUser = async () => ({ data: {}, error: { code: "bad_jwt", message: "secret" } });
+  await assert.rejects(
+    ensurePracticeStaff(client, { admin: { auth: { admin: { createUser } } }, workspaceId: "w", siteCoordinator: "c" }),
+    {
+      code: "TRAINING_SETUP",
+      message:
+        "Practice Office's account could not be created (bad_jwt). This run added no cases. " +
+        "Check VITALLY_ADMIN_AUTH_KEY in .env.admin, then run the same command again.",
+    },
+  );
 });
 test("the command refuses another project, and prints nothing private", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "training-"));

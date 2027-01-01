@@ -676,11 +676,12 @@ test("practice cases against real Supabase", async (t) => {
           start: "waiting",
           step: received,
           acted: (id) => f.act(admin, id, "CLOSE_CASE", { confirmed: true, reason: "duplicate" }),
+          says: "Someone has already closed this case, so it was left as it is.",
         },
         // Still at the stage the next step expects, with another preparer.
         reassigned: { start: "review", step: (copy) => `verified:${copy.cards[1]}`, acted: (id, copy) => reassign(copy) },
       };
-      for (const [name, { start, step, acted }] of Object.entries(situations)) {
+      for (const [name, { start, step, acted, says = SET_ASIDE }] of Object.entries(situations)) {
         const options = { seed: `aside-${name}`, only: ["3"], start };
         const [first, second] = plan(options);
         await assert.rejects(
@@ -690,7 +691,7 @@ test("practice cases against real Supabase", async (t) => {
         const id = await caseOf(first);
         await acted(id, first);
         const before = await rowsOf(id);
-        const ending = `: set aside (client number ${(await caseRow(first)).client_number}). ${SET_ASIDE}`;
+        const ending = `: set aside (client number ${(await caseRow(first)).client_number}). ${says}`;
 
         const dry = [];
         assert.equal((await run({ ...options, apply: false }, { log: (line) => dry.push(line) })).setAside, 1);

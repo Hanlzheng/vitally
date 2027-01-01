@@ -115,5 +115,8 @@
     "info1098T": true
   },
   "notReceived": [],
-  "answerKeyNotes": ["Ask whether a parent can claim them. Pending review copies still say Not sure, so the reviewer should catch it."]
+  "answerKeyNotes": [
+    "Ask whether a parent can claim them. Pending review copies still say Not sure, so the reviewer should catch it.",
+    "On Pending review copies, the volunteer section leaves Education credit unticked until that is settled."
+  ]
 }

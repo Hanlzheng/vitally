@@ -42,7 +42,7 @@ const refused = (message) => failure("TRAINING_REFUSED", message);
 // What the operator does about an error that isn't explained in its own words.
 // A dropped connection reaches us as a socket error, as Postgres ending the
 // session, or as pg's own errors, which have no code.
-const RETRY_CODES = /^(CONFLICT|PAUSED|CONNECTION_FAILED|ECONN\w+|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|08\w{3}|57P0[1-3]|40001|40P01)$/;
+const RETRY_CODES = /^(CONFLICT|PAUSED|ECONN\w+|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|08\w{3}|57P0[1-3]|40001|40P01)$/;
 const PG_DISCONNECTED = /^(Connection terminated|Client (has encountered a connection error|was closed))/;
 function nextStep(error) {
   for (let e = error; e; e = e.cause)
@@ -160,6 +160,7 @@ async function readEarlierRuns(client, { workspaceId, people, copies, labelIds, 
     caseId: null,
     clientNumber: null,
     setAside: false,
+    closed: false,
   }));
   const { rows: receipts } = await client.query(
     `select actor_user_id, action_id, target_id from public.action_receipts
@@ -189,6 +190,7 @@ async function readEarlierRuns(client, { workspaceId, people, copies, labelIds, 
   for (const state of existing) {
     const stored = byId.get(state.caseId);
     state.clientNumber = stored?.client_number ?? null;
+    state.closed = stored?.stage === "closed";
     if (stored && !isDone(state)) {
       const next = state.steps.find((step) => !isDone(state, step));
       state.setAside = !isAsExpected(next, stored, people);
@@ -229,6 +231,7 @@ async function takeStep(client, people, state, step) {
   const readCase = async () => {
     const { rows } = await client.query(`select ${CASE_COLUMNS} from public.cases c where c.id = $1`, [state.caseId]);
     state.clientNumber = rows[0]?.client_number ?? state.clientNumber;
+    state.closed = rows[0]?.stage === "closed";
     return isAsExpected(step, rows[0], people) ? rows[0] : null;
   };
   try {
@@ -302,10 +305,10 @@ const WORDS = {
 function copyLine(state, standing, apply) {
   if (standing !== "setAside") return `${describe(state.copy)}: ${WORDS[apply ? "applied" : "planned"][standing]}`;
   const number = state.clientNumber ? ` (client number ${state.clientNumber})` : "";
-  return (
-    `${describe(state.copy)}: set aside${number}. Someone has already worked on this case, so it was left as it is. ` +
-    "Ask an Admin to close it if it isn't needed."
-  );
+  const why = state.closed
+    ? "Someone has already closed this case, so it was left as it is."
+    : "Someone has already worked on this case, so it was left as it is. Ask an Admin to close it if it isn't needed.";
+  return `${describe(state.copy)}: set aside${number}. ${why}`;
 }
 
 function summary({ created, finished, unchanged, setAside }, apply) {
@@ -419,11 +422,19 @@ async function main(argv, env) {
   }
 }
 
+/** What the command prints for an error. */
+export function errorLine(error) {
+  const code = error.code ?? "SERVER_ERROR";
+  // Any message but the tools' own could hold private details: only its code.
+  if (String(code).startsWith("TRAINING_") || code === "TARGET_REJECTED") return `${code}: ${error.message}`;
+  // openDatabase gives every failure to connect this one code.
+  if (code === "CONNECTION_FAILED")
+    return `${code}: Could not connect. Check NODE_EXTRA_CA_CERTS, the database password in .env.admin and your network, then run the same command again.`;
+  return `${code}: The command failed. ${nextStep(error)}`;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url))
   main(process.argv.slice(2), process.env).catch((error) => {
-    // Any message but the tools' own could hold private details: print its code.
-    const code = error.code ?? "SERVER_ERROR";
-    const own = String(code).startsWith("TRAINING_") || code === "TARGET_REJECTED";
-    console.error(`${code}: ${own ? error.message : `The command failed. ${nextStep(error)}`}`);
-    process.exitCode = code === "TRAINING_USAGE" ? 2 : 1;
+    console.error(errorLine(error));
+    process.exitCode = error.code === "TRAINING_USAGE" ? 2 : 1;
   });

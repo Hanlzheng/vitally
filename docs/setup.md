@@ -1216,6 +1216,9 @@ training project, and every season but 2027. It sends no email and deletes nothi
   name if it differs.
 - Find your site coordinator's person key: the `personKey` of their entry in the roster file, the one
   with `"siteCoordinator": true`. The command sets up the two practice staff in that person's name.
+- Run the command from the main checkout, so the CSV is kept there.
+- Choose a quiet time, and ask Admins to leave cases in **Screening** alone until the command finishes.
+  Half-built cases are visible there.
 
 #### Add the cases
 
@@ -1252,6 +1255,8 @@ training project, and every season but 2027. It sends no email and deletes nothi
    ```
 
    This adds 30 cases: 5 copies of each of the six scenarios. They wait in **Unclaimed** for a preparer.
+   It takes a few minutes. If nothing is printed for a few minutes, for example after the computer slept,
+   press Ctrl+C and run the same command again.
 
 5. **Add cases for reviewers, if you want them.** Add `--start review`. Do a dry run first, then use
    `--apply`:
@@ -1294,8 +1299,8 @@ NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
   adds a case twice.
 - **Cases that volunteers have worked on stay as they are.** The command doesn't touch a finished copy.
   If someone worked on a copy before it was finished, the command sets it aside: it leaves the case as it
-  is, says so, and gives the client number if there is one. If you don't need that case, ask an Admin to
-  close it. It isn't in the CSV.
+  is, says so, and gives the client number if there is one. If you don't need that case and it is still
+  open, ask an Admin to close it. It isn't in the CSV.
 
 #### If you change a scenario file later
 

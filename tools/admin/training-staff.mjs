@@ -101,7 +101,11 @@ async function ensureBannedUser(client, admin, { name, email }) {
     const { error } = user
       ? await admin.auth.admin.updateUserById(user.id, { ban_duration: BAN })
       : await admin.auth.admin.createUser({ email, email_confirm: true, ban_duration: BAN });
-    if (error) throw setupError(`${name}'s account could not be ${user ? "banned" : "created"} (${error.code ?? error.status ?? "SERVER_ERROR"}).`);
+    if (error)
+      throw setupError(
+        `${name}'s account could not be ${user ? "banned" : "created"} (${error.code ?? error.status ?? "SERVER_ERROR"}). ` +
+          "This run added no cases. Check VITALLY_ADMIN_AUTH_KEY in .env.admin, then run the same command again.",
+      );
   }
   const stored = await readAuthUser(client, email);
   if (!stored?.banned) throw setupError(`${name}'s account isn't banned from signing in. Nothing more was done.`);
