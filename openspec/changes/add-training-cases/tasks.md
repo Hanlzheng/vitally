@@ -26,4 +26,4 @@
 
 - [x] 5.1 Add "Practice cases for training" to `docs/setup.md`: commands, training instructions, next-year note
 - [x] 5.2 Add the modules to `docs/developer/backend.md`
-- [ ] 5.3 Run the local checks, push, and get a green full CI run on the final commit
+- [x] 5.3 Run the local checks, push, and get a green full CI run on the final commit
