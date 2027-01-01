@@ -218,6 +218,16 @@ export async function loadTrainingFiles(dir = FILES_DIR) {
   const lists = await read("lists.json");
   const names = (await readdir(dir)).filter((name) => /^scenario-.*\.json$/.test(name)).sort();
   const scenarios = await Promise.all(names.map(read));
+  const files = (id) => scenarios.filter((scenario) => scenario.id === id).length;
+  const missing = SCENARIO_IDS.filter((id) => files(id) === 0);
+  const repeated = SCENARIO_IDS.filter((id) => files(id) > 1);
+  if (missing.length || repeated.length)
+    throw failure(
+      "TRAINING_SCENARIO",
+      ["There must be one file for each scenario.", missing.length && `Missing: ${missing.join(", ")}.`, repeated.length && `Repeated: ${repeated.join(", ")}.`]
+        .filter(Boolean)
+        .join(" "),
+    );
   for (const scenario of scenarios) checkScenario(scenario, lists);
   return { lists, scenarios };
 }

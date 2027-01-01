@@ -33,8 +33,8 @@
     "irs_language_pref": ["none"],
     "pecf": ["none"],
     "vc_review": "yes",
-    "vc_tp_date": "2027-01-02",
-    "vc_sp_date": "2027-01-02",
+    "vc_tp_date": "2027-01-01",
+    "vc_sp_date": "2027-01-01",
     "has_household_members": "yes",
     "inc_wages": "yes",
     "inc_wages_job_count": "2",
@@ -102,8 +102,8 @@
     }
   ],
   "employers": [
-    { "for": "client", "list": "pa" },
-    { "for": "spouse", "list": "pa" }
+    { "for": "client", "list": "warehouse" },
+    { "for": "spouse", "list": "homeCare" }
   ],
   "sets": {
     "A": {
@@ -158,12 +158,12 @@
     }
   },
   "volunteerFields": {
-    "household1QualifyingChild": "yes",
+    "household1QualifyingChild": "no",
     "household1OwnSupport": "no",
     "household1LowIncome": "yes",
     "household1SupportProvided": "yes",
     "household1CostOfHome": "yes",
-    "household2QualifyingChild": "yes",
+    "household2QualifyingChild": "no",
     "household2OwnSupport": "no",
     "household2LowIncome": "yes",
     "household2SupportProvided": "yes",

@@ -167,23 +167,37 @@
     { "street": "5140 Ambercroft Street", "city": "Philadelphia", "state": "PA", "zip": "19139" }
   ],
   "employers": {
-    "pa": [
+    "restaurant": [
       { "name": "Example Noodle House", "address": "905 Lanternfield Street, Philadelphia, PA 19107" },
-      {
-        "name": "Sample Street Market and Kitchen",
-        "address": "1120 Quillbrook Street, Philadelphia, PA 19147"
-      },
-      { "name": "Practice Staffing Partners", "address": "1650 Paperbirch Street, Philadelphia, PA 19103" },
-      { "name": "Pretend Foods Group", "address": "2901 Pocketwatch Street, Philadelphia, PA 19134" },
-      { "name": "Make-Believe Hospitality Group", "address": "318 Saltbox Lane, Philadelphia, PA 19106" },
-      { "name": "Fictional Family Services", "address": "5502 Candlewright Avenue, Philadelphia, PA 19120" },
-      { "name": "Placeholder Market Company", "address": "7204 Larkspindle Avenue, Philadelphia, PA 19149" },
-      { "name": "Imaginary Corner Stores", "address": "1408 Marrowgate Street, Philadelphia, PA 19148" },
-      {
-        "name": "Invented Community Partners",
-        "address": "4225 Feathergrass Street, Philadelphia, PA 19104"
-      },
-      { "name": "Example Supply and Catering", "address": "1907 Fernhollow Street, Philadelphia, PA 19122" }
+      { "name": "Pretend Dumpling Kitchen", "address": "1120 Quillbrook Street, Philadelphia, PA 19147" },
+      { "name": "Sample Garden Restaurant", "address": "1408 Marrowgate Street, Philadelphia, PA 19148" },
+      { "name": "Make-Believe Diner", "address": "318 Saltbox Lane, Philadelphia, PA 19106" },
+      { "name": "Imaginary Grill and Bakery", "address": "2210 Gooseberry Row, Philadelphia, PA 19130" },
+      { "name": "Placeholder Seafood House", "address": "1630 Tinderbox Street, Philadelphia, PA 19125" }
+    ],
+    "warehouse": [
+      { "name": "Example Cold Storage", "address": "3350 Pocketwatch Street, Philadelphia, PA 19134" },
+      { "name": "Sample Freight Warehouse", "address": "6801 Driftpenny Street, Philadelphia, PA 19135" },
+      { "name": "Pretend Parcel Depot", "address": "10610 Starling Mill Road, Philadelphia, PA 19116" },
+      { "name": "Fictional Wholesale Supply", "address": "4620 Harrowmint Street, Philadelphia, PA 19124" },
+      { "name": "Placeholder Pallet Company", "address": "8350 Mapleknot Avenue, Philadelphia, PA 19136" },
+      { "name": "Invented Distribution Center", "address": "9805 Windlepath Road, Philadelphia, PA 19115" }
+    ],
+    "homeCare": [
+      { "name": "Example Home Care", "address": "5502 Candlewright Avenue, Philadelphia, PA 19120" },
+      { "name": "Sample Home Health Services", "address": "7204 Larkspindle Avenue, Philadelphia, PA 19149" },
+      { "name": "Pretend Visiting Aides", "address": "6418 Buttonwillow Avenue, Philadelphia, PA 19111" },
+      { "name": "Fictional Family Home Care", "address": "4225 Feathergrass Street, Philadelphia, PA 19104" },
+      { "name": "Imaginary Elder Care at Home", "address": "7915 Clovercrest Lane, Philadelphia, PA 19152" },
+      { "name": "Placeholder Care Partners", "address": "1650 Paperbirch Street, Philadelphia, PA 19103" }
+    ],
+    "shop": [
+      { "name": "Example Corner Store", "address": "1907 Fernhollow Street, Philadelphia, PA 19122" },
+      { "name": "Sample Street Market", "address": "1415 Copperkettle Street, Philadelphia, PA 19146" },
+      { "name": "Pretend Shoe Shop", "address": "702 Inkwell Lane, Philadelphia, PA 19123" },
+      { "name": "Fictional Gift Shop", "address": "2305 Thimblewood Street, Philadelphia, PA 19145" },
+      { "name": "Placeholder Pharmacy and Sundries", "address": "5311 Ambercroft Street, Philadelphia, PA 19139" },
+      { "name": "Imaginary Book and Toy Shop", "address": "5718 Bellwether Row, Philadelphia, PA 19143" }
     ],
     "nj": [
       { "name": "Example Harbor Offices", "address": "212 Tidewhistle Street, Camden, NJ 08102" },

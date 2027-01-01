@@ -29,7 +29,7 @@
     "irs_language_pref": ["none"],
     "pecf": ["none"],
     "vc_review": "yes",
-    "vc_tp_date": "2027-01-02",
+    "vc_tp_date": "2027-01-01",
     "has_household_members": "no",
     "inc_wages": "yes",
     "inc_wages_job_count": "1",
@@ -74,7 +74,7 @@
   "spouse": false,
   "household": [],
   "employers": [
-    { "for": "client", "list": "pa" }
+    { "for": "client", "list": "restaurant" }
   ],
   "sets": {
     "A": {

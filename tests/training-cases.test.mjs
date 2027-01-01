@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { callRpcsTogether } from "../tools/admin/act-as.mjs";
 import {
   TRAINING_PROJECT_REF,
@@ -141,6 +145,9 @@ test("sets name the same amounts, and W-2 taxes add up", () => {
         assert.equal(set[`${w2} box 4`], (Number(set[`${w2} box 3`]) * 0.062).toFixed(2));
         assert.equal(set[`${w2} box 6`], (Number(set[`${w2} box 5`]) * 0.0145).toFixed(2));
         assert.equal(set[`${w2} box 15`], "PA");
+        for (const box of ["3", "5", "16"]) assert.equal(set[`${w2} box ${box}`], set[`${w2} box 1`], `${s.id}: box ${box}`);
+        assert.equal(set[`${w2} box 18`], s.id === "4" ? "0.00" : set[`${w2} box 1`], s.id);
+        assert.ok(Math.abs(Number(set[`${w2} box 17`]) - Number(set[`${w2} box 1`]) * 0.0307) <= 0.0051, s.id);
         const local = { 4: 0, 6: 0.0374 }[s.id] ?? 0.037375;
         assert.ok(Math.abs(Number(set[`${w2} box 19`]) - Number(set[`${w2} box 1`]) * local) <= 0.0051, s.id);
       }
@@ -149,9 +156,33 @@ test("sets name the same amounts, and W-2 taxes add up", () => {
     }
   }
 });
-test("nothing looks like an SSN or an email, and phones are fictional", () => {
+test("scenario 1's code TT is the premium half of its overtime pay", () => {
+  const premiums = Object.values(files.scenarios[0].sets).map((set) => set["W-2 box 12 TT (overtime premium)"]);
+  assert.deepEqual(premiums, ["560.00", "750.00", "405.00"]);
+});
+test("nobody signs after January 1, 2027, the first day a copy can be made", () => {
+  for (const { key, answers } of everything) {
+    assert.equal(answers.vc_tp_date, "2027-01-01", key);
+    assert.equal(answers.vc_sp_date, answers.marital_status === "married" ? "2027-01-01" : undefined, key);
+  }
+});
+test("scenario 2's children are nobody else's qualifying child", () => {
+  const { volunteerFields } = files.scenarios[1];
+  assert.equal(volunteerFields.household1QualifyingChild, "no");
+  assert.equal(volunteerFields.household2QualifyingChild, "no");
+});
+test("each job has employers of its own kind", () => {
+  const kinds = files.scenarios.map((s) => s.employers.map((e) => `${e.for}:${e.list}`));
+  assert.deepEqual(kinds, [
+    ["client:restaurant"], ["client:warehouse", "spouse:homeCare"], [], ["client:nj"], ["client:shop"], ["client:shop"],
+  ]);
+  const names = Object.values(files.lists.employers).flat().map((e) => e.name);
+  assert.equal(new Set(names).size, names.length);
+});
+test("nothing looks like an SSN, an employer ID or an email, and phones are fictional", () => {
   const text = JSON.stringify([files, everything]);
   assert.doesNotMatch(text, /\b\d{3}-\d{2}-\d{4}\b/);
+  assert.doesNotMatch(text, /\b\d{2}-\d{7}\b/);
   assert.doesNotMatch(text, /@/);
   for (const { answers } of everything) assert.match(answers.tp_phone, /^21555501\d\d$/);
 });
@@ -193,7 +224,9 @@ test("the lists have the planned sizes and no name on two lists of one kind", ()
   const { last, first, spouse, child, addresses, employers } = files.lists;
   for (const list of Object.values(last)) assert.equal(list.length, 16);
   for (const list of Object.values(first)) assert.equal(list.length, 15);
-  assert.deepEqual([spouse, child, addresses, employers.pa, employers.nj].map((l) => l.length), [12, 12, 24, 10, 6]);
+  assert.deepEqual([spouse, child, addresses].map((l) => l.length), [12, 12, 24]);
+  assert.deepEqual(Object.keys(employers), ["restaurant", "warehouse", "homeCare", "shop", "nj"]);
+  for (const list of Object.values(employers)) assert.equal(list.length, 6);
   const lasts = Object.values(last).flat();
   const firsts = [...Object.values(first).flat(), ...spouse, ...child];
   assert.equal(new Set(lasts).size, lasts.length);
@@ -256,6 +289,20 @@ test("a mistake in a scenario file is refused with the file's id and the key", (
   assert.throws(broken((s) => { s.notReceived = ["w2.nobody"]; }), refusal(/^Scenario 1: w2\.nobody\b/));
   assert.throws(broken((s) => { s.names.last = "welsh"; }), refusal(/^Scenario 1: names\b/));
   assert.throws(broken((s) => { s.employers[0].list = "de"; }), refusal(/^Scenario 1: employers\b/));
+});
+
+test("a folder without every scenario is refused, naming the missing ones", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "training-"));
+  try {
+    await cp(fileURLToPath(new URL("../tools/admin/training/", import.meta.url)), dir, { recursive: true });
+    assert.deepEqual(await loadTrainingFiles(dir), files);
+    await rm(path.join(dir, "scenario-4-works-in-new-jersey.json"));
+    await assert.rejects(loadTrainingFiles(dir), { code: "TRAINING_SCENARIO", message: /\b4\b/ });
+    await cp(path.join(dir, "scenario-5-college-student.json"), path.join(dir, "scenario-5-copy.json"));
+    await assert.rejects(loadTrainingFiles(dir), { code: "TRAINING_SCENARIO", message: /\b4\b.*\b5\b/ });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 const fullCommand = {
