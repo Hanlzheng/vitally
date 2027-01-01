@@ -6,6 +6,16 @@ import {
   TRAINING_SEASON,
   assertTrainingTarget,
 } from "../tools/admin/training-target.mjs";
+import {
+  checkScenario,
+  csvFor,
+  handOffDate,
+  loadTrainingFiles,
+  parseTrainingArgs,
+  planCopies,
+  stepId,
+} from "../tools/admin/training-plan.mjs";
+import { checkValue, findQuestion, missingToSubmit, visibleAnswers, withTaxYear } from "../src/intake-catalogue.mjs";
 
 // A complete classroom configuration for `ref` in which every setting agrees.
 function classroomSetup(ref) {
@@ -98,3 +108,220 @@ test("callRpcsTogether rolls back every call when one is refused", async () => {
   assert.equal(client.log.at(-1), "rollback");
   assert.equal(client.log.includes("commit"), false);
 });
+
+// The scenario files and the plan of copies.
+const files = await loadTrainingFiles();
+const plan = (options) => planCopies({ ...files, seed: "jan-3", copies: 20, start: "waiting", ...options });
+const everything = [...plan({}), ...plan({ start: "review" })];
+
+test("every copy of every scenario is a complete 2026 intake", () => {
+  assert.deepEqual(files.scenarios.map((s) => s.id), ["1", "2", "3", "4", "5", "6"]);
+  assert.equal(everything.length, 20 * 6 + 20 * 5);
+  withTaxYear(2026, () => {
+    for (const { key, answers } of everything) {
+      assert.deepEqual(missingToSubmit(2, answers, answers), [], key);
+      for (const [id, value] of Object.entries(answers)) {
+        assert.ok(findQuestion(2, id), `${key}: ${id}`);
+        assert.equal(checkValue(findQuestion(2, id), value), null, `${key}: ${id}`);
+      }
+      assert.ok(answers.work_states && answers.same_bank_account, key);
+    }
+  });
+});
+test("sets name the same amounts, and W-2 taxes add up", () => {
+  for (const s of files.scenarios) {
+    const sets = Object.values(s.sets);
+    assert.ok(sets.length === 2 || sets.length === 3, s.id);
+    for (const set of sets) {
+      assert.deepEqual(Object.keys(set), Object.keys(sets[0]), s.id);
+      for (const w2 of ["W-2", "W-2 (spouse)"]) {
+        if (!set[`${w2} box 1`]) continue;
+        assert.equal(set[`${w2} box 4`], (Number(set[`${w2} box 3`]) * 0.062).toFixed(2));
+        assert.equal(set[`${w2} box 6`], (Number(set[`${w2} box 5`]) * 0.0145).toFixed(2));
+        assert.equal(set[`${w2} box 15`], "PA");
+        const local = { 4: 0, 6: 0.0374 }[s.id] ?? 0.037375;
+        assert.ok(Math.abs(Number(set[`${w2} box 19`]) - Number(set[`${w2} box 1`]) * local) <= 0.0051, s.id);
+      }
+      // A scholarship below the tuition keeps scenario 5 simple.
+      if (s.id === "5") assert.ok(Number(set["1098-T box 5"]) < Number(set["1098-T box 1"]));
+    }
+  }
+});
+test("nothing looks like an SSN or an email, and phones are fictional", () => {
+  const text = JSON.stringify([files, everything]);
+  assert.doesNotMatch(text, /\b\d{3}-\d{2}-\d{4}\b/);
+  assert.doesNotMatch(text, /@/);
+  for (const { answers } of everything) assert.match(answers.tp_phone, /^21555501\d\d$/);
+});
+test("the same seed repeats, more copies only add, another seed differs", () => {
+  assert.deepEqual(plan({ copies: 5 }), plan({ copies: 5 }));
+  const few = plan({ copies: 3 });
+  const more = new Map(plan({ copies: 5 }).map((c) => [c.key, c]));
+  for (const copy of few) assert.deepEqual(more.get(copy.key), copy);
+  const names = (copies) => copies.map((c) => c.client.name);
+  assert.notDeepEqual(names(plan({ seed: "feb-1" })), names(plan({})));
+});
+test("no two copies of a seed share a client name, and none holds a digit", () => {
+  const names = everything.map((c) => c.client.name);
+  assert.equal(new Set(names).size, names.length);
+  for (const name of names) assert.doesNotMatch(name, /\d/);
+});
+test("the notes name the packet", () => {
+  const one = plan({ only: ["1"] })[0];
+  assert.equal(one.answers.additional_notes, `Practice packet 1-${one.set}. Employer: ${one.employers[0].name}.`);
+  const widow = plan({ only: ["3"] })[0];
+  assert.equal(widow.answers.additional_notes, `Practice packet 3-${widow.set}.`);
+});
+test("scenario 6 leaves the 1099-G out and has no review start", () => {
+  assert.ok(!plan({ only: ["6"] })[0].cards.includes("1099g_unemployment.household"));
+  assert.throws(() => plan({ only: ["6"], start: "review" }), { code: "TRAINING_USAGE" });
+});
+test("scenario 1 has no tips", () => {
+  const one = plan({ only: ["1"] })[0];
+  assert.equal(one.answers.inc_tips, "no");
+  assert.ok(!one.cards.includes("tip_records.household"));
+});
+test("the hand-off date is never before the season", () => {
+  assert.equal(handOffDate("2026-12-31"), "2027-01-01");
+  assert.equal(handOffDate("2027-01-01"), "2027-01-01");
+  assert.equal(handOffDate("2027-01-03"), "2027-01-03");
+});
+
+test("the lists have the planned sizes and no name on two lists of one kind", () => {
+  const { last, first, spouse, child, addresses, employers } = files.lists;
+  for (const list of Object.values(last)) assert.equal(list.length, 16);
+  for (const list of Object.values(first)) assert.equal(list.length, 15);
+  assert.deepEqual([spouse, child, addresses, employers.pa, employers.nj].map((l) => l.length), [12, 12, 24, 10, 6]);
+  const lasts = Object.values(last).flat();
+  const firsts = [...Object.values(first).flat(), ...spouse, ...child];
+  assert.equal(new Set(lasts).size, lasts.length);
+  assert.equal(new Set(firsts).size, firsts.length);
+});
+test("sets rotate, so any run of copies is balanced", () => {
+  const sets = plan({ only: ["1"], copies: 6 }).map((c) => c.set);
+  assert.deepEqual([...sets.slice(0, 3)].sort(), ["A", "B", "C"]);
+  assert.deepEqual(sets.slice(3), sets.slice(0, 3));
+});
+test("a family shares the client's last name, and its people and employers differ", () => {
+  for (const copy of everything) {
+    const { answers, client, spouse, household, employers } = copy;
+    assert.equal(client.name, `${answers.tp_first_name} ${answers.tp_last_name}`, copy.key);
+    assert.equal(answers.vc_tp_signature, client.name);
+    assert.equal(spouse?.name, answers.sp_first_name && `${answers.sp_first_name} ${answers.tp_last_name}`);
+    assert.equal(spouse?.name, answers.vc_sp_signature);
+    assert.deepEqual(household.map((m) => m.name), (answers.hh ?? []).map((m) => `${m.first_name} ${answers.tp_last_name}`));
+    const people = [client, spouse, ...household].filter(Boolean).map((p) => p.name);
+    assert.equal(new Set(people).size, people.length, copy.key);
+    assert.equal(new Set(employers.map((e) => e.name)).size, employers.length, copy.key);
+    for (const member of answers.hh ?? []) assert.match(member.member_id, /^[0-9a-f]{32}$/);
+  }
+  const ids = everything.flatMap((c) => (c.answers.hh ?? []).map((m) => m.member_id));
+  assert.equal(new Set(ids).size, ids.length);
+  const couple = plan({ only: ["2"] })[0];
+  assert.equal(
+    couple.answers.additional_notes,
+    `Practice packet 2-${couple.set}. Employers: ${couple.employers[0].name}; ${couple.employers[1].name}.`,
+  );
+});
+test("a copy holds no answer to a question its client isn't asked", () => {
+  withTaxYear(2026, () => {
+    for (const { key, answers } of everything) assert.deepEqual(visibleAnswers(2, answers), answers, key);
+  });
+});
+test("a step's id is a UUID fixed by the copy and the step", () => {
+  const [one, two] = plan({ copies: 2, only: ["1"] });
+  assert.match(stepId(one, "create"), /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(stepId(one, "create"), stepId({ key: one.key }, "create"));
+  assert.notEqual(stepId(one, "create"), stepId(one, "submit"));
+  assert.notEqual(stepId(one, "create"), stepId(two, "create"));
+});
+
+test("a mistake in a scenario file is refused with the file's id and the key", () => {
+  const broken = (change) => {
+    const scenario = structuredClone(files.scenarios[0]);
+    change(scenario);
+    return () => checkScenario(scenario, files.lists);
+  };
+  const refusal = (message) => ({ code: "TRAINING_SCENARIO", message });
+  assert.doesNotThrow(broken(() => {}));
+  assert.throws(broken((s) => { s.answers.inc_tips = "maybe"; }), refusal(/^Scenario 1: inc_tips\b/));
+  assert.throws(broken((s) => { s.answers.inc_lottery = "no"; }), refusal(/^Scenario 1: inc_lottery\b/));
+  assert.throws(broken((s) => { s.answers.divorce_date = "2022-05-16"; }), refusal(/^Scenario 1: divorce_date\b/));
+  assert.throws(broken((s) => { delete s.answers.inc_tips; }), refusal(/^Scenario 1: inc_tips\b/));
+  assert.throws(broken((s) => { delete s.sets.B["W-2 box 4"]; }), refusal(/^Scenario 1: W-2 box 4\b/));
+  assert.throws(broken((s) => { s.sets.C["W-2 box 7"] = "1.00"; }), refusal(/^Scenario 1: W-2 box 7\b/));
+  assert.throws(broken((s) => { s.volunteerFields.incomeW2 = true; }), refusal(/^Scenario 1: volunteerFields\b.*incomeW2/));
+  assert.throws(broken((s) => { s.notReceived = ["w2.nobody"]; }), refusal(/^Scenario 1: w2\.nobody\b/));
+  assert.throws(broken((s) => { s.names.last = "welsh"; }), refusal(/^Scenario 1: names\b/));
+  assert.throws(broken((s) => { s.employers[0].list = "de"; }), refusal(/^Scenario 1: employers\b/));
+});
+
+const fullCommand = {
+  "--roster": "roster.json", "--site-coordinator": "coordinator", "--seed": "jan-3", "--copies": "5",
+};
+const argv = (changes = {}) =>
+  Object.entries({ ...fullCommand, ...changes }).flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
+test("the command line is read, and is a dry run without --apply", () => {
+  const expected = {
+    rosterPath: "roster.json", siteCoordinator: "coordinator", seed: "jan-3", copies: 5,
+    start: "waiting", only: undefined, apply: false,
+  };
+  assert.deepEqual(parseTrainingArgs(argv()), expected);
+  assert.deepEqual(parseTrainingArgs([...argv(), "--apply"]), { ...expected, apply: true });
+  assert.deepEqual(
+    parseTrainingArgs(argv({ "--start": "review", "--scenario": "1,3", "--copies": "20" })),
+    { ...expected, start: "review", only: ["1", "3"], copies: 20 },
+  );
+});
+test("a command line with any mistake is refused", () => {
+  const mistakes = [
+    ...Object.keys(fullCommand).map((flag) => argv({ [flag]: undefined })),
+    ...["0", "21", "2.5", "", "x"].map((copies) => argv({ "--copies": copies })),
+    ...["7", "1,1", "", "1,", "1, 2"].map((scenario) => argv({ "--scenario": scenario })),
+    argv({ "--start": "reviewing" }),
+    ...["jan 3", "jan/3", "Jan-3", "", "a".repeat(41)].map((seed) => argv({ "--seed": seed })),
+    [...argv(), "--seed", "jan-3"],
+    [...argv(), "--apply", "--apply"],
+    [...argv(), "--aply"],
+    [...argv(), "--start"],
+    // An option without its value must not swallow --apply.
+    [...argv({ "--seed": undefined }), "--seed", "--apply"],
+  ];
+  for (const mistake of mistakes)
+    assert.throws(() => parseTrainingArgs(mistake), { code: "TRAINING_USAGE" }, mistake.join(" "));
+});
+
+test("the CSV has a row per copy and every scenario's amounts", () => {
+  const [one] = plan({ only: ["1"] });
+  const [two] = plan({ only: ["2"] });
+  const csv = csvFor([{ copy: one, clientNumber: "2027-0001" }, { copy: two, clientNumber: "2027-0002" }], files.scenarios);
+  const [header, ...rows] = parseCsv(csv);
+  const fixed = (
+    "clientNumber,scenario,title,set,start,firstName,lastName,dateOfBirth,street,city,state,zip,phone," +
+    "spouseName,spouseDateOfBirth,householdMembers,householdDatesOfBirth," +
+    "employer1,employer1Address,employer2,employer2Address"
+  ).split(",");
+  const amounts = [...new Set(files.scenarios.flatMap((s) => Object.keys(Object.values(s.sets)[0])))];
+  assert.deepEqual(header, [...fixed, ...amounts]);
+  assert.equal(rows.length, 2);
+  const [first, second] = rows.map((row) => Object.fromEntries(header.map((name, i) => [name, row[i]])));
+  assert.equal(first.clientNumber, "2027-0001");
+  assert.equal(`${first.firstName} ${first.lastName}`, one.client.name);
+  assert.equal(first.street, one.answers.addr_street);
+  assert.equal(first.employer1Address, one.employers[0].address);
+  assert.equal(first.employer2, "");
+  assert.equal(first["W-2 box 1"], one.amounts["W-2 box 1"]);
+  assert.equal(first["1099-INT box 1"], "");
+  assert.equal(second["1099-INT box 1"], two.amounts["1099-INT box 1"]);
+  assert.equal(second.spouseName, two.spouse.name);
+  assert.equal(second.spouseDateOfBirth, "1987-01-25");
+  assert.equal(second.householdMembers, two.household.map((m) => m.name).join("; "));
+  assert.equal(second.householdDatesOfBirth, "2014-06-11; 2018-02-27");
+  assert.equal(second.employer2, two.employers[1].name);
+});
+
+// Cells of a toCsv file, without the BOM; a quoted cell may hold commas.
+function parseCsv(text) {
+  return text.replace(/^\uFEFF/, "").trimEnd().split("\r\n").map((line) =>
+    [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => m[1]?.replaceAll('""', '"') ?? m[2]));
+}
