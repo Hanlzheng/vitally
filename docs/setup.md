@@ -1217,7 +1217,8 @@ training project, and every season but 2027. It sends no email and deletes nothi
 - Find your site coordinator's person key: the `personKey` of their entry in the roster file, the one
   with `"siteCoordinator": true`. The command sets up the two practice staff in that person's name.
 - Run the command from the main checkout, so the CSV is kept there.
-- Choose a quiet time, and ask Admins to leave cases in **Screening** alone until the command finishes.
+- Choose a quiet time. Ask Admins to leave cases in **Screening**, and Practice Preparer's cases, alone until
+  the command finishes.
   Half-built cases are visible there.
 
 #### Add the cases
@@ -1308,7 +1309,7 @@ After `--apply`, what you do depends on what you changed:
 
 - **Only the amounts in `sets`, such as a W-2 box: run the same command again with `--apply`.** The cases
   don't hold these amounts, so only the CSV changes.
-- **Anything else: use a new seed.** The old cases stay on the site, so an Admin closes the ones you don't
+- **Anything else, except `answerKeyNotes`: use a new seed.** The old cases stay on the site, so an Admin closes the ones you don't
   want.
 
 With the old seed, the command refuses if an answer or a name has changed. It checks every copy of the
