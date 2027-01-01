@@ -1212,6 +1212,8 @@ training project, and every season but 2027. It sends no email and deletes nothi
 - Check that the labels **City Tax** and **Multi-state** exist. Every workspace starts with them, but an
   Admin can rename them. Scenario 1 uses City Tax, and scenario 4 uses both. If a label is missing, the
   command stops and names it.
+- Find your roster file. The commands below call it `.vitally-roster.classroom.json`. Use your own file's
+  name if it differs.
 - Find your site coordinator's person key: the `personKey` of their entry in the roster file, the one
   with `"siteCoordinator": true`. The command sets up the two practice staff in that person's name.
 
@@ -1287,9 +1289,9 @@ NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
 
 - **To add more cases,** use the same seed with a larger `--copies`. Going from 5 to 8 adds 3 more of
   each scenario. Or use a new seed for a new group.
-- **If a run stopped,** read the message. If it says to ask the developer, stop and ask. Otherwise run the
-  same command again. It finishes the case it was working on and adds the rest. It never adds a case
-  twice.
+- **If a run stopped,** do what the message says. Run the same command again only if it says to, or after
+  you fix what it names. The command then finishes the case it was working on and adds the rest. It never
+  adds a case twice.
 - **Cases that volunteers have worked on stay as they are.** The command doesn't touch a finished copy.
   If someone worked on a copy before it was finished, the command sets it aside: it leaves the case as it
   is, says so, and gives the client number if there is one. If you don't need that case, ask an Admin to
@@ -1299,14 +1301,15 @@ NODE_EXTRA_CA_CERTS="$HOME/.vitally/supabase-ca.crt" \
 
 After `--apply`, what you do depends on what you changed:
 
-- **An answer, a name, a client address or an employer's name: use a new seed.** With the old seed, the
-  command refuses and says to run with a new one. The old cases stay on the site, so an Admin closes the
-  ones you don't want.
 - **Only the amounts in `sets`, such as a W-2 box: run the same command again with `--apply`.** The cases
   don't hold these amounts, so only the CSV changes.
+- **Anything else: use a new seed.** The old cases stay on the site, so an Admin closes the ones you don't
+  want.
 
-The check covers every copy of the seed. If you change an answer in scenario 1, a run for scenario 3
-under that seed is refused too.
+With the old seed, the command refuses if an answer or a name has changed. It checks every copy of the
+seed, so a changed answer in scenario 1 also stops a run for scenario 3. **It doesn't notice a change to
+`labels`, `notReceived`, `volunteerFields` or an employer's address,** so use a new seed for those
+yourself.
 
 #### The CSV for the papers
 
@@ -1326,14 +1329,17 @@ employers and amounts. Use it to make the W-2s and other papers.
 
 Each scenario file has notes for the trainer under `answerKeyNotes`, at the end of the file. They say
 what a volunteer should notice, for example that scenario 6's 1099-G is missing and must be requested.
-The command doesn't put them on the case or in the CSV, so volunteers don't see them there. Give them to
-the person running training.
+The command doesn't put them on the case or in the CSV. Give them to the person running training. This
+repository is public, so anyone who looks up the scenario files on GitHub can read the notes.
 
 #### For the person running training
 
-**Match each case to its papers.** The client's Additional notes name the packet and any employers, for
-example "Practice packet 1-B. Employer: Pretend Dumpling Kitchen." That means scenario 1, set B. In the
-CSV, find the row with the case's client number.
+**Match each case to its papers.** Each case has a note that names its packet and any employers, for
+example "Practice packet 1-B. Employer: Pretend Dumpling Kitchen." That means scenario 1, set B. To find
+it, open the case's **Intake answers**. Under **What the client told us**, open the last section,
+**Anything else**. The note is the answer to "Anything else you'd like the volunteer to know?" Scenario 3
+uses the senior wording: "Is there anything else you want the volunteer to know?" In the CSV, find the
+row with the case's client number.
 
 **Ask the site lead for the answer-key notes** before the session.
 
@@ -1341,7 +1347,9 @@ CSV, find the row with the case's client number.
 and nobody can sign in as them.
 
 - When a reviewer asks for corrections on a Pending review case, it goes back to Practice Preparer, who
-  can't sign in. An Admin reassigns it to a real preparer.
+  can't sign in. An Admin reassigns it to a real preparer: on **Volunteers**, open the **Workload** tab,
+  open Practice Preparer's row, and press **Reassign** beside the case. The new preparer can't be that
+  case's reviewer.
 - Practice Office and Practice Preparer count in the audience of every update to all volunteers, or to
   their role. They never read or confirm it.
 - Don't assign cases to Practice Preparer.
@@ -1353,14 +1361,20 @@ and nobody can sign in as them.
 
 #### Next year
 
-- **Close the leftover practice cases first,** including unclaimed ones. Start next season is refused
-  while any case is open.
-- **The command stops working after Start next season.** It runs only in season 2027, and Start next
-  season deactivates both practice accounts.
+- **Finish the leftover practice cases first,** including unclaimed ones. Start next season is refused
+  while any case is open, and also for open follow-ups and for help requests that are claimed or on a
+  case. An Admin can close most cases from the case page. Some need more:
+  - **Ready to exit** and **Ready to e-file:** the only reason offered is Withdrawn. Closing this way opens
+    an office follow-up, so resolve that too. So does closing a case that is on hold for signing.
+  - **E-filed:** it can't be closed. Record the filing result first. Once the case is Accepted, it no longer
+    counts as open. If it is Rejected, close it.
+- **The command stops working after Start next season.** It runs only in season 2027. Start next season
+  also deactivates both practice accounts and leaves them off the new Roster.
 - **The scenario files are for tax year 2026 only.** To use the command again, a developer updates the
   scenario files and the season in `tools/admin/training-target.mjs` together. The earliest hand-off date
-  must move to the new season with them; the code takes it from that season. An Admin also reactivates
-  both accounts.
+  must move to the new season with them; the code takes it from that season.
+- **Then a site coordinator brings back both practice staff.** On the new Roster, press **Add a
+  volunteer**, pick each one and save. Only then can you press **Reactivate**.
 
 <a id="7-hosting-pending"></a>
 
